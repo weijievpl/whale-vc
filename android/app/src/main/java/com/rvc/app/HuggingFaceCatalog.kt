@@ -41,7 +41,7 @@ internal class MirrorHosts(val all: List<String>) {
 /**
  * HuggingFace 公开接口的地址规矩和读法（纯 JVM）。读出来的是和魔搭一样的卡片与文件记录，后面共用同一条下载、转换、安装的路。
  *
- * 列表里没有简介，但带着每个仓库的文件名：简介那一行就如实写里面有什么；一个能导入的都没有的，不列出来，只报个数。
+ * 列表里没有简介，但带着每个仓库的文件名：简介那一行就如实写里面有什么；一个能导入的都没有的也记在卡片上，要不要藏起来由页面定。
  */
 internal object HuggingFaceCatalog {
     const val HOME = "huggingface.co"
@@ -95,19 +95,12 @@ internal object HuggingFaceCatalog {
         }
         val cards = mutableListOf<ModelScopeCatalog.ModelCard>()
         val issues = mutableListOf<String>()
-        var skipped = 0
         for (i in 0 until array.length()) {
-            val item = array.optJSONObject(i) ?: JSONObject()
-            val card = readCard(item)
-            val inside = Inside.of(item)
-            when {
-                card == null -> issues += "第${i + 1}条缺少安全的模型仓库标识"
-                inside != null && !inside.importable -> skipped++
-                else -> cards += card
-            }
+            val card = readCard(array.optJSONObject(i) ?: JSONObject())
+            if (card == null) issues += "第${i + 1}条缺少安全的模型仓库标识" else cards += card
         }
         val next = nextCursor(link)
-        return ModelScopeCatalog.SearchResult(cards, issues, received = array.length(), next = next, last = next == null, skipped = skipped)
+        return ModelScopeCatalog.SearchResult(cards, issues, received = array.length(), next = next, last = next == null)
     }
 
     /** 读不懂时返回 null。 */
@@ -117,6 +110,7 @@ internal object HuggingFaceCatalog {
         val parts = (item.text("id") ?: item.text("modelId")).orEmpty().split('/')
         if (parts.size != 2 || !parts.all(ModelScopeCatalog::isSafeSegment)) return null
         val (owner, name) = parts
+        val inside = Inside.of(item)
         val tags = item.optJSONArray("tags")?.let { list -> (0 until list.length()).mapNotNull { list.opt(it) as? String } }.orEmpty()
         return ModelScopeCatalog.ModelCard(
             repoId = "$owner/$name",
@@ -125,7 +119,7 @@ internal object HuggingFaceCatalog {
             author = item.text("author") ?: owner,
             downloads = item.number("downloads"),
             likes = item.number("likes"),
-            description = Inside.of(item)?.words(),
+            description = inside?.words(),
             // 带冒号的是「语言、数据集、许可」这类登记项，不是作者写的标签。
             tags = tags.filterNot { ':' in it }.take(100),
             license = tags.firstOrNull { it.startsWith("license:") }?.removePrefix("license:")?.trim()?.takeIf { it.isNotEmpty() },
@@ -134,12 +128,16 @@ internal object HuggingFaceCatalog {
             avatarUrl = AuthorFacePolicy.lookup(owner),
             source = CommunitySource.HUGGINGFACE,
             needsAccount = item.opt("gated").let { it == true || it is String },
+            inside = inside?.kinds,
         )
     }
 
     /** 仓库里有几个能用的文件，只看名字；对方没给清单时没有这一项。 */
     private class Inside(val pth: Int, val zip: Int, val index: Int) {
-        val importable: Boolean get() = pth + zip > 0
+        val kinds: Set<ModelScopeCatalog.FileKind>
+            get() = setOfNotNull(
+                ModelScopeCatalog.FileKind.PTH.takeIf { pth > 0 }, ModelScopeCatalog.FileKind.ZIP.takeIf { zip > 0 }, ModelScopeCatalog.FileKind.INDEX.takeIf { index > 0 },
+            )
 
         fun words(): String = "里面有 " + listOfNotNull(
             "$pth 个 .pth".takeIf { pth > 0 }, "$zip 个 .zip".takeIf { zip > 0 }, "$index 个索引".takeIf { index > 0 },

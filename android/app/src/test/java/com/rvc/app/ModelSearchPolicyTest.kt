@@ -10,7 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 第二波 5a：音色库两个标签各记各的搜索词、社区广场首次进入自动搜、标题下控件压成两行。 */
+/** 第二波 5a：音色库两个标签各记各的搜索词；社区广场什么时候自动搜，见 [CommunityPlazaTest]。 */
 class ModelSearchPolicyTest {
 
     private fun source(rel: String) = File("src/main/java/com/rvc/app/$rel").readText().replace("\r\n", "\n")
@@ -37,7 +37,7 @@ class ModelSearchPolicyTest {
             listOf(ModelSearchPolicy.MINE, ModelSearchPolicy.COMMUNITY).map { ModelSearchPolicy.TABS[it] })
         assertEquals(2, ModelSearchPolicy.TABS.size)
         assertEquals("搜索我的音色", ModelSearchPolicy.hint(ModelSearchPolicy.MINE))
-        assertEquals("搜索社区广场（留空搜 RVC）", ModelSearchPolicy.hint(ModelSearchPolicy.COMMUNITY))
+        assertEquals("搜音色，或贴魔搭 / HF 链接", ModelSearchPolicy.hint(ModelSearchPolicy.COMMUNITY))
     }
 
     @Test
@@ -51,23 +51,12 @@ class ModelSearchPolicyTest {
     }
 
     @Test
-    fun screenAutoSearchesCommunity() {
-        val screen = source("GlassRealModelScreen.kt")
-        val effect = screen.substringAfter("LaunchedEffect(sourceTab) {").substringBefore("\n    }\n")
-        assertTrue("切到魔搭按策略自动搜", effect.contains("ModelSearchPolicy.shouldAutoSearch(lastCommunityQuery, ") && effect.contains("searchModels()"))
-        val search = screen.substringAfter("fullSpan(\"search\")").substringBefore("when (sourceTab) {")
-        assertTrue("筛选收进搜索行", search.contains("ModelFilterButton("))
-        assertTrue(search.contains("ModelSearchPolicy.hint(sourceTab)"))
-        assertFalse("不再单独占一整行筛选胶囊", screen.contains("fullSpan(\"filters\")"))
-    }
-
-    @Test
     fun filterButtonReusesChipsInABlurFreePopup() {
         val library = source("GlassModelLibrary.kt")
         val button = library.substringAfter("internal fun ModelFilterButton(").substringBefore("/** 筛选胶囊的小箭头")
         assertTrue(button.contains("androidx.compose.ui.window.Popup("))
         assertTrue("浮层复用原筛选胶囊（保留 Role.Tab 读屏语义）", button.contains("ModelFilterChips(selected, onSelect)"))
-        assertTrue(button.contains("stateDescription = \"筛选：\${selected.label}\""))
+        assertTrue(button.contains("stateDescription = \"筛选：\${selected.label}\",") && button.contains("this.stateDescription = said"))
         for (banned in listOf("blur(", "RenderEffect", "Haze", "layerBackdrop", "Color(0x", "▾", "▴")) {
             assertFalse("筛选胶囊不得出现 $banned", button.contains(banned))
         }

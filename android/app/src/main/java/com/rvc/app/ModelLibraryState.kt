@@ -269,9 +269,6 @@ object ModelLibraryGeometry {
     fun gridBottomPaddingDp(miniBarVisible: Boolean, baseBottomDp: Float = PAGE_BASE_BOTTOM_DP): Float =
         baseBottomDp.coerceAtLeast(0f) + if (miniBarVisible) MINI_BAR_HEIGHT_DP + MINI_BAR_GAP_DP else 0f
 
-    /** 顶部遮罩下沿的渐隐高度：滚动内容在这里淡出，不硬切。 */
-    const val TOP_FADE_DP = 12f
-
     /**
      * 音色库顶部安全区：Shell 给的状态栏留白之外，再保证落在收起态灵动岛（贴挖孔 6dp + 40dp）之下留 8dp，
      * 与顶部提示胶囊同一套几何（[NoticeGeometry]）。顶部 Tab 不论常规态还是滚到顶都不再压到状态栏与灵动岛。
@@ -341,7 +338,7 @@ object ModelSearchPolicy {
 
     fun hint(tab: Int): String = when (tab) {
         MINE -> "搜索我的音色"
-        else -> "搜索社区广场（留空搜 $DEFAULT_COMMUNITY_QUERY）"
+        else -> "搜音色，或贴魔搭 / HF 链接"
     }
 }
 

@@ -357,14 +357,12 @@ class CommunitySearchTest {
     @Test fun aSiteThatTurnsPagesByMarkGetsItsMarkBack() = runBlocking {
         val lanes = listOf(CommunityLane(CommunitySource.HUGGINGFACE, "rvc"))
         val asked = ArrayList<CommunityAsk>()
-        fun answer(name: String, next: String?) = ModelScopeCatalog.SearchResult(listOf(there(name, 1)), emptyList(), received = 20, next = next, last = next == null, skipped = 3)
+        fun answer(name: String, next: String?) = ModelScopeCatalog.SearchResult(listOf(there(name, 1)), emptyList(), received = 20, next = next, last = next == null)
         val one = CommunityResults.of(lanes).next(SortBy.STARS) { asked += it; answer("a", "MARK") }
         assertEquals("先列出 1 个，往下还有", CommunityCardText.found(one, searching = false))
         val two = one.next(SortBy.STARS) { asked += it; answer("b", null) }
         assertEquals(listOf(CommunityAsk(lanes[0], 1, null), CommunityAsk(lanes[0], 2, "MARK")), asked)
         assertFalse("对方说这是最后一页，满 20 条也停", two.more)
-        assertEquals("另有 6 个仓库里没有能导入的文件，没有列出来。", CommunityCardText.skipped(two))
-        assertNull(CommunityCardText.skipped(CommunityResults()))
     }
 
     @Test fun aNamedRepoIsLookedForOnEverySite() = runBlocking {
@@ -408,11 +406,42 @@ class CommunitySearchTest {
 
     @Test fun tagsSayOnlyWhatTheRepoSaid() {
         val rich = card { put("Tags", JSONArray(listOf("rvc", "Voice-Conversion", "singing-voice-conversion", "feiyu"))).put("Downloads", 13_992).put("Stars", 41).put("LastUpdatedTime", 1711714611L).put("License", "Apache License 2.0") }
-        assertEquals(listOf("RVC", "变声", "下载 1.3 万", "收藏 41", "2024-03-29 更新", "Apache License 2.0"), CommunityCardText.tags(rich, ZoneOffset.UTC).map { it.text })
+        assertEquals(listOf("RVC", "唱歌", "变声", "下载 1.3 万 · 收藏 41", "Apache License 2.0"), CommunityCardText.tags(rich).map { it.text })
+        assertTrue("按更新时间排的时候，写上哪天更新的", "2024-03-29 更新" in CommunityCardText.tags(rich, dated = true, zone = ZoneOffset.UTC).map { it.text })
         val bare = card { put("License", "") }
         assertEquals("没有的不写，许可没写要提醒", listOf("没写许可" to CommunityHue.AMBER), CommunityCardText.tags(bare).map { it.text to it.hue })
         assertEquals(CommunityHue.AMBER, CommunityCardText.tags(card { put("License", "other") }).single().hue)
         assertTrue("再长的许可名也不撑满一行", CommunityCardText.tags(card { put("License", "x".repeat(300)) }).single().text.length <= 25)
+    }
+
+    @Test fun anEnglishRepoIsReadableAtAGlance() {
+        fun tags(name: String, inside: Set<ModelScopeCatalog.FileKind>?) = CommunityCardText.tags(card(name = name).copy(inside = inside, license = "mit")).map { it.text }
+        assertEquals(listOf("RVC v2", "女声", "动漫", "含 .zip", "mit"), tags("Anime_Girl_RVC_v2", setOf(ModelScopeCatalog.FileKind.ZIP)))
+        assertEquals("RVC2 也是第二代", "RVC v2", tags("RVC2_Keqing", null).first())
+        assertEquals("40k 里没有 v2", "RVC", tags("tomori-rvc-40k", null).first())
+        assertEquals("导入不了的，第一眼就要看到", "没有能导入的文件", tags("rvc-ops", emptySet()).first())
+        assertEquals("名字里没提 RVC 的不替它说", listOf("mit"), tags("MYSIR_DFY_YU1", null))
+    }
+
+    @Test fun onlyHopelessReposCountAsUnusable() {
+        val plain = card()
+        assertTrue("不知道里面有什么的，不能说不行", plain.usable)
+        assertFalse("写着加密的", card { put("ChineseName", "精选女声 RVC 加密音色库 #2") }.usable)
+        assertFalse("只有索引", plain.copy(inside = setOf(ModelScopeCatalog.FileKind.INDEX)).usable)
+        assertTrue(plain.copy(inside = setOf(ModelScopeCatalog.FileKind.ZIP)).usable)
+        assertFalse("整个仓库才 5 MB，装不下一个音色", card { put("StorageSize", 5_722_210L) }.usable)
+        assertTrue("最小的真音色也有 55 MB", card { put("StorageSize", 55_177_950L) }.usable)
+        assertTrue("0 是对方没统计，不是空的", card { put("StorageSize", 0) }.usable)
+    }
+
+    @Test fun translationIsOfferedOnlyForForeignIntros() {
+        fun foreign(text: String) = CommunityCardText.foreign(card { put("Description", text) })
+        assertTrue(foreign("A soft female voice trained on 30 minutes of clean audio"))
+        assertTrue(foreign("ソフトなこえのモデルです。ごじゆうにどうぞ"))
+        assertFalse(foreign("RVC v2 训练的女声模型，40k 采样率"))
+        assertFalse("只有一两个词的，不用翻", foreign("rmvpe 40k"))
+        assertFalse(foreign(""))
+        assertFalse("里面有什么是鲸变写的，本来就是中文", CommunityCardText.foreign(there("x", 1).copy(description = "里面有 1 个 .pth、1 个索引")))
     }
 
     @Test fun cardsShowCountsDateAndLicence() {

@@ -241,7 +241,8 @@ import xml.etree.ElementTree as ET
 # T-150 PR 2：两家社区一起搜、HuggingFace 地址与解析、镜像切换、索引防误选，新增 26 条
 # T-150 PR 3：启动后查更新的时机、只认更高的 versionCode、跳过与稍后、下载安装接续、更新摘要，以及分页帧统计的长帧分位
 # T-152 PR 1：试机抽屉行键、两个入口共用一份更新下载、索引配对与搜索收尾的回归
-DEFAULT_MIN_TESTS = 2825
+# T-152 PR 2：社区广场的中英对照、收藏与留存、秒开和悄悄换新、导入不了的藏起来、头像按大小解码
+DEFAULT_MIN_TESTS = 2854
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

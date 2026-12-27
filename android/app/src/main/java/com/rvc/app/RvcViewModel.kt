@@ -812,6 +812,21 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** 这次打开是装好后的头一次。横竖屏切换会重走一遍启动，所以记在这里，不能只看上面那个标记。 */
     private var firstOpen = false
 
+    /** 音色页停在哪；页面重建后回到原处。 */
+    internal val libraryPlace = LibraryPlace()
+
+    /** 社区广场：搜到哪、翻到哪、收藏了什么，离开再回来都还在。 */
+    internal val plaza by lazy {
+        val app = getApplication<Application>()
+        CommunityPlaza(
+            scope = viewModelScope,
+            shelf = PlazaShelf(starsFile = { File(app.filesDir, "community_stars.json") }, lists = { File(app.cacheDir, "community_lists") }),
+            search = { ask, sort -> ModelHubNetwork.searchCommunity(ask, sort) },
+            look = { source, owner, name -> ModelHubNetwork.findCommunityRepo(source, owner, name) },
+            notice = ::postNotice,
+        )
+    }
+
     /** 更新包的下载和安装，全应用就这一份：启动后的抽屉和设置里的「检查更新」都从这里走。 */
     internal val updates by lazy {
         val app = getApplication<Application>()

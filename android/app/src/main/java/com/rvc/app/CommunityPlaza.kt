@@ -1,0 +1,294 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app
+
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** 搜索框右边那颗胶囊里选的：搜哪家（null 是两家一起）、怎么排、要不要藏起导入不了的。 */
+internal data class PlazaPick(
+    val source: CommunitySource? = null,
+    val sort: ModelScopeCatalog.SortBy = ModelScopeCatalog.SortBy.DOWNLOADS,
+    val onlyUsable: Boolean = true,
+) {
+    val sources: List<CommunitySource> get() = source?.let(::listOf) ?: CommunitySource.entries
+
+    /** 胶囊上的字。 */
+    val label: String get() = "${source?.short ?: ALL} · ${sort.label}"
+
+    companion object {
+        const val ALL = "全部"
+    }
+}
+
+/** 一份搜索结果是按什么搜来的。三样都一样，才算同一份。 */
+internal data class PlazaQuery(val words: String, val source: CommunitySource?, val sort: ModelScopeCatalog.SortBy) {
+    companion object {
+        /** 什么都没打、什么都没选时看到的那一份。 */
+        val FIRST = PlazaPick().let { PlazaQuery(ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY, it.source, it.sort) }
+    }
+}
+
+/** 留着的一份结果，[at] 是哪一刻问来的。 */
+internal data class PlazaHeld(val results: CommunityResults, val at: Long) {
+    /** 十分钟内、几家都答上来了的，拿出来直接用；不然先摆出来，再悄悄问一遍新的。 */
+    fun fresh(now: Long): Boolean = results.issues.isEmpty() && now - at in 0 until FRESH_MS
+
+    companion object {
+        const val FRESH_MS = 10 * 60_000L
+    }
+}
+
+/** 社区广场现在的样子。 */
+internal data class PlazaView(
+    val pick: PlazaPick = PlazaPick(),
+    /** 上一次真正拿去搜的字；输入框里没搜的半截字不算。null 是还没搜过。 */
+    val asked: String? = null,
+    val results: CommunityResults = CommunityResults(),
+    val searching: Boolean = false,
+    val loadingMore: Boolean = false,
+    /** 一张都没有时，为什么。 */
+    val error: String? = null,
+    /** 想换成新的，没连上：摆着的还是以前搜到的那份。 */
+    val old: Boolean = false,
+    /** 收藏的仓库，后收藏的在前。 */
+    val stars: List<ModelScopeCatalog.ModelCard> = emptyList(),
+    /** 正在看收藏，不是在看搜索结果。 */
+    val starsOpen: Boolean = false,
+    /** 贴链接直接找到的那一个，等页面打开它。 */
+    val direct: ModelScopeCatalog.ModelCard? = null,
+) {
+    /** 该摆出来的卡片。指名道姓找来的和自己收藏的，不替人藏。 */
+    val cards: List<ModelScopeCatalog.ModelCard> =
+        if (starsOpen) stars else if (pick.onlyUsable && results.lanes.isNotEmpty()) results.cards.filter { it.usable } else results.cards
+
+    /** 藏起来几个。 */
+    val hidden: Int get() = if (starsOpen) 0 else results.cards.size - cards.size
+
+    private val starred: Set<String> = stars.mapTo(HashSet()) { it.key }
+
+    fun isStarred(card: ModelScopeCatalog.ModelCard): Boolean = card.key in starred
+}
+
+/**
+ * 社区广场的搜索、翻页、收藏和留存（纯 JVM）。跟着 ViewModel 走，离开这一页、屏幕转一下都不会没掉。
+ *
+ * 搜过的先从内存、再从手机里拿出来摆上，十分钟以上的再悄悄问一遍新的换上去；换不成就还是这一份。
+ * 只在 [scope] 那一个线程上改状态；读写手机里的文件在 [disk] 上排队做。
+ */
+internal class CommunityPlaza(
+    private val scope: CoroutineScope,
+    private val shelf: PlazaShelf,
+    private val search: suspend (CommunityAsk, ModelScopeCatalog.SortBy) -> ModelScopeCatalog.SearchResult,
+    private val look: suspend (source: CommunitySource, owner: String, name: String) -> ModelScopeCatalog.ModelCard?,
+    private val notice: (String) -> Unit = {},
+    private val now: () -> Long = System::currentTimeMillis,
+    private val disk: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
+) {
+    private val _view = MutableStateFlow(PlazaView())
+    val view: StateFlow<PlazaView> = _view.asStateFlow()
+
+    /** 正在路上的那一次。换了词、来源或排序就取消它，不让旧请求占着网络，也不让它的结果盖住新的。 */
+    private var job: Job? = null
+
+    /** 眼前这份是按什么搜的；贴链接找来的没有。 */
+    private var shown: PlazaQuery? = null
+
+    /** 换来源、换排序时接着搜的词。 */
+    private var words = ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY
+    private var warming: Job? = null
+
+    private val held: MutableMap<PlazaQuery, PlazaHeld> = object : LinkedHashMap<PlazaQuery, PlazaHeld>(16, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<PlazaQuery, PlazaHeld>): Boolean = size > KEEP
+    }
+
+    /** 收藏和默认那份列表先从手机里读出来，等真的打开时就不用等。 */
+    fun warmUp(): Job = warming ?: scope.launch {
+        val (stars, first) = withContext(disk) { shelf.stars() to shelf.list(PlazaQuery.FIRST) }
+        _view.update { it.copy(stars = stars) }
+        if (first != null && PlazaQuery.FIRST !in held) held[PlazaQuery.FIRST] = first
+    }.also { warming = it }
+
+    /** 切到社区广场。头一次自动搜一遍；打了新词还没搜，就替他搜了；不然还是刚才那份。 */
+    fun enter(typed: String) {
+        warmUp()
+        if (ModelSearchPolicy.shouldAutoSearch(_view.value.asked, typed)) submit(typed) else freshen()
+    }
+
+    /** 又看到这一页了：太久的悄悄换新，手上有事就不打扰。 */
+    fun freshen() {
+        val query = shown ?: return
+        val ready = held[query] ?: return
+        if (job?.isActive != true && !ready.fresh(now())) job = scope.launch { renew(query) }
+    }
+
+    /** 点了搜索，或者点了常用词。眼前这份再搜一次，就是要新的。 */
+    fun submit(typed: String) {
+        val text = ModelSearchPolicy.communityQuery(typed)
+        // 从收藏那边切回来的，只是想接着看，不算「再搜一次」。
+        val again = text == _view.value.asked && !_view.value.starsOpen
+        _view.update { it.copy(asked = text, starsOpen = false) }
+        when (val input = ModelScopeCatalog.readInput(text)) {
+            is ModelScopeCatalog.Input.Repo -> open(input)
+            is ModelScopeCatalog.Input.Words -> list(input.text, again)
+            ModelScopeCatalog.Input.BadLink -> {
+                begin()
+                _view.update { it.copy(error = "这个链接不是模型页。要的是 modelscope.cn/models/作者/仓库名，或 huggingface.co/作者/仓库名 这样的。") }
+            }
+        }
+    }
+
+    fun pick(next: PlazaPick) {
+        val was = _view.value.pick
+        if (next == was) return
+        _view.update { it.copy(pick = next, starsOpen = false, asked = it.asked ?: words) }
+        if (next.source != was.source || next.sort != was.sort) list(words)
+    }
+
+    fun more() {
+        val from = _view.value
+        if (from.searching || from.loadingMore || !from.results.more) return
+        val query = shown ?: return
+        job?.cancel()
+        _view.update { it.copy(loadingMore = true) }
+        job = scope.launch {
+            // 没拿到的那一路停在原处，按钮还在，可以再点。
+            val got = ask(from.results, query.sort)
+            _view.update { it.copy(results = got, loadingMore = false, error = it.error.takeIf { got.cards.isEmpty() }) }
+            keep(query, PlazaHeld(got, held[query]?.at ?: now()))
+        }
+    }
+
+    fun openStars(open: Boolean) = _view.update { it.copy(starsOpen = open) }
+
+    /** 收藏或取消。已经存的那份还没读出来时，等读完再改，不会把以前收藏的冲掉。 */
+    fun star(card: ModelScopeCatalog.ModelCard) {
+        val ready = warmUp()
+        scope.launch {
+            ready.join()
+            val before = _view.value.stars
+            val next = if (before.any { it.key == card.key }) before.filterNot { it.key == card.key } else (listOf(card) + before)
+            if (next.size > PlazaShelf.MAX_STARS) return@launch notice("最多收藏 ${PlazaShelf.MAX_STARS} 个，先取消几个不用的")
+            _view.update { it.copy(stars = next) }
+            if (!withContext(disk) { shelf.keepStars(next) }) notice("收藏没能存下来，手机空间可能不够")
+        }
+    }
+
+    /** 页面已经打开 [PlazaView.direct] 了。 */
+    fun directOpened() = _view.update { it.copy(direct = null) }
+
+    /** 上一次的不要了，从头开始。 */
+    private fun begin() {
+        job?.cancel()
+        shown = null
+        _view.update { it.copy(results = CommunityResults(), searching = false, loadingMore = false, error = null, old = false, direct = null) }
+    }
+
+    /** 按词搜。[force] 是眼前就是这一份、还要再搜一次。 */
+    private fun list(text: String, force: Boolean = false) {
+        begin()
+        words = text
+        val pick = _view.value.pick
+        val query = PlazaQuery(text, pick.source, pick.sort)
+        shown = query
+        val ready = held[query]
+        if (ready != null) show(ready) else _view.update { it.copy(searching = true) }
+        if (ready != null && !force && ready.fresh(now())) return
+        job = scope.launch {
+            if (ready != null) return@launch renew(query, asked = force)
+            val kept = withContext(disk) { shelf.list(query) }
+            if (kept == null) return@launch first(query)
+            held[query] = kept
+            show(kept)
+            if (!kept.fresh(now())) renew(query)
+        }
+    }
+
+    private fun show(ready: PlazaHeld) = _view.update { it.copy(results = ready.results, searching = false, error = why(ready.results)) }
+
+    private suspend fun first(query: PlazaQuery) {
+        val got = ask(CommunityResults.of(CommunityTopic.lanes(query.words, sources(query))), query.sort)
+        _view.update { it.copy(results = got, searching = false, error = why(got)) }
+        keep(query, PlazaHeld(got, now()))
+    }
+
+    /** 不出声地再问一遍。眼前的先不动，问到了再换；[asked] 是人点的，没问到要说一声。 */
+    private suspend fun renew(query: PlazaQuery, asked: Boolean = false) {
+        val fresh = CommunityResults.of(CommunityTopic.lanes(query.words, sources(query))).next(query.sort) { search(it, query.sort) }
+        currentCoroutineContext().ensureActive()
+        if (fresh.cards.isEmpty()) {
+            _view.update { it.copy(old = true) }
+            if (asked) notice(CommunityCardText.trouble(fresh)?.lineSequence()?.first() ?: "这次没搜到新的，先看之前的")
+            return
+        }
+        val next = _view.value.results.renewed(fresh)
+        _view.update { it.copy(results = next, error = null, old = false) }
+        keep(query, PlazaHeld(next, now()))
+    }
+
+    /** 接着 [from] 往后拿一批，到一点摆一点。 */
+    private suspend fun ask(from: CommunityResults, sort: ModelScopeCatalog.SortBy): CommunityResults {
+        val mine = currentCoroutineContext()
+        val got = from.next(sort, early = { part -> mine.ensureActive(); _view.update { it.copy(results = part) } }) { search(it, sort) }
+        mine.ensureActive()
+        return got
+    }
+
+    private fun sources(query: PlazaQuery) = query.source?.let(::listOf) ?: CommunitySource.entries
+
+    private suspend fun keep(query: PlazaQuery, ready: PlazaHeld) {
+        if (ready.results.cards.isEmpty()) return
+        held[query] = ready
+        withContext(disk) { shelf.keep(query, ready) }
+    }
+
+    /** 一条都没有时才占一张卡说为什么；有结果、只是其中一家没答上来的，写在「加载更多」下面。 */
+    private fun why(results: CommunityResults): String? =
+        if (results.cards.isNotEmpty()) null else CommunityCardText.trouble(results) ?: "换个词试试。"
+
+    /** 粘贴了链接，或写的是「作者/仓库名」：不用搜，直接找它。链接是哪家的就问哪家，没写明的按选中的来源问。 */
+    private fun open(repo: ModelScopeCatalog.Input.Repo) {
+        begin()
+        val repoId = "${repo.namespace}/${repo.name}"
+        // 接着去换排序、换来源的话，按这个名字搜。
+        words = repo.name
+        _view.update { it.copy(searching = true) }
+        job = scope.launch {
+            val found = CommunityResults.find(repo.link?.let(::listOf) ?: _view.value.pick.sources, repoId) { source -> look(source, repo.namespace, repo.name) }
+            currentCoroutineContext().ensureActive()
+            // 哪家都没有这个仓库：不是链接的话，可能本来就是个带斜杠的搜索词。
+            if (found.cards.isEmpty() && found.issues.isEmpty() && repo.link == null) return@launch searchInstead(repoId)
+            _view.update {
+                it.copy(
+                    results = found, searching = false, direct = found.cards.singleOrNull(),
+                    error = if (found.cards.isNotEmpty()) null else CommunityCardText.trouble(found) ?: "没有这个仓库，可能已经删除，或没有公开。",
+                )
+            }
+        }
+    }
+
+    private suspend fun searchInstead(text: String) {
+        words = text
+        val pick = _view.value.pick
+        val query = PlazaQuery(text, pick.source, pick.sort)
+        shown = query
+        first(query)
+    }
+
+    companion object {
+        /** 内存里留几份。 */
+        const val KEEP = 12
+    }
+}

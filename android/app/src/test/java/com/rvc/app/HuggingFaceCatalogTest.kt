@@ -66,13 +66,13 @@ class HuggingFaceCatalogTest {
         assertEquals(card, HuggingFaceCatalog.parseRepo(repo("YukiKaze1337/DaFeiYu_rvc_v2_40k", "README.md", "dafeiyu.pth", "added_dafeiyu.index").toString()))
     }
 
-    @Test fun reposWithNothingToImportAreCountedNotShown() {
+    @Test fun reposWithNothingToImportAreMarked() {
         val got = search(
             repo("a/llm", "model.safetensors", "config.json"), repo("a/checkpoint", "G_2333333.pth", "D_2333333.pth"),
             repo("a/index-only", "x.index"), repo("a/zip", "音色.ZIP"), repo("a/unknown") { remove("siblings") },
         )
-        assertEquals("没给清单的不知道有没有，照样列", listOf("zip", "unknown"), got.models.map { it.name })
-        assertEquals(3, got.skipped)
+        assertEquals("没给清单的不知道有没有，不能算不行", listOf("zip", "unknown"), got.models.filter { it.usable }.map { it.name })
+        assertEquals(listOf(emptySet<FileKind>(), emptySet<FileKind>(), setOf(FileKind.INDEX), setOf(FileKind.ZIP), null), got.models.map { it.inside })
         assertEquals(5, got.received)
         assertNull("不知道就不写", got.models.last().description)
         assertFalse("整页都没有能导入的，不是没读懂", search(repo("a/llm", "x.bin")).failed)

@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -65,6 +64,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.withStarted
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -100,7 +101,8 @@ internal fun GlassRealModelScreen(
         vm.downloadProgress.map { DownloadProgressPolicy.bucket(it) }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = 0)
     val pthImportCancellable by vm.pthImportCancellable.collectAsStateWithLifecycle()
-    var sourceTab by remember { mutableIntStateOf(0) }
+    val place = vm.libraryPlace
+    var sourceTab by place::tab
     var manageTarget by remember { mutableStateOf<RoleInfo?>(null) }
     var passportOf by remember { mutableStateOf<RoleInfo?>(null) }
     val justImported by vm.importedVoice.collectAsStateWithLifecycle()
@@ -129,9 +131,10 @@ internal fun GlassRealModelScreen(
         }
     }
     var libraryFilter by remember { mutableStateOf(LibraryFilter.ALL) }
-    // 两个标签各记各的搜索词：「我的音色」边打边筛，「社区广场」按它去搜（留空则搜默认词）。
-    var queries by remember { mutableStateOf(ModelSearchPolicy.Queries()) }
-    var lastCommunityQuery by remember { mutableStateOf<String?>(null) }
+    var queries by place::queries
+    // 搜索、翻页和收藏都在 ViewModel 里：离开这一页、屏幕转一下，回来还是原样。
+    val plaza = vm.plaza
+    val community by plaza.view.collectAsStateWithLifecycle()
     var showFilters by remember { mutableStateOf(false) }
     var showImportChooser by remember { mutableStateOf(false) }
     var showParams by remember { mutableStateOf(false) }
@@ -149,38 +152,21 @@ internal fun GlassRealModelScreen(
     var communityProgressText by remember { mutableStateOf("正在准备…") }
     var communityProgressPercent by remember { mutableIntStateOf(0) }
 
-    var githubInput by remember {
-        mutableStateOf(AppPrefs.of(context, PrefStore.MAIN)
-            .getString(PREF_GITHUB_CATALOG, null)
-            ?: GitHubModelSource.fromRepository("${GitHubModelSource.DEFAULT_OWNER}/${GitHubModelSource.DEFAULT_REPO}")?.catalogUrl
-            ?: ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL)
-    }
+    // 目录地址和自己加的音色源都在后台读，读到之前先用官方的。
+    var githubInput by remember { mutableStateOf(ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL) }
     // 复审 #8：条目 / 来源 / 最近成功官方列表 / 请求代际作为一个值原子发布。
     var catalogView by remember { mutableStateOf(CatalogSources.View()) }
     var githubError by remember { mutableStateOf<String?>(null) }
     var githubLoading by remember { mutableStateOf(false) }
     // PR 4：自定义模型仓库订阅（默认空：只有官方源）。
-    var customSources by remember {
-        mutableStateOf(CatalogSources.decode(AppPrefs.of(context, PrefStore.MAIN).getString(CatalogSources.PREF_KEY, null)))
-    }
+    var customSources by remember { mutableStateOf(emptyList<CatalogSources.Source>()) }
+    var sourcesLoaded by remember { mutableStateOf(false) }
     var customIssues by remember { mutableStateOf(emptyList<String>()) }
     var showSources by remember { mutableStateOf(false) }
     // 「试机音色」抽屉，和它里面显示的那句话。
     var showStarters by remember { mutableStateOf(false) }
     var starterSaid by remember { mutableStateOf<String?>(null) }
     var sourcesChanged by remember { mutableStateOf(false) }
-    var community by remember { mutableStateOf(CommunityResults()) }
-    var communitySort by remember { mutableStateOf(ModelScopeCatalog.SortBy.DOWNLOADS) }
-    // 只看哪一家；null 是两家一起搜。
-    var communitySource by remember { mutableStateOf<CommunitySource?>(null) }
-    // 上一次真正拿去搜的词：换排序、换来源、加载更多都接着它，不受输入框里没搜的半截字影响。
-    var communityWords by remember { mutableStateOf(ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY) }
-    val searchGate = remember { LatestRequestGate() }
-    var loadingMore by remember { mutableStateOf(false) }
-    var modelError by remember { mutableStateOf<String?>(null) }
-    var modelLoading by remember { mutableStateOf(false) }
-    // 正在路上的那次搜索：换了词、来源或排序就取消它，不让旧请求占着网络。
-    var searchJob by remember { mutableStateOf<Job?>(null) }
     var modelFiles by remember { mutableStateOf(emptyList<ModelHubNetwork.ModelScopeFile>()) }
     var filesWhole by remember { mutableStateOf(false) }
     var filesError by remember { mutableStateOf<String?>(null) }
@@ -243,17 +229,22 @@ internal fun GlassRealModelScreen(
     /** [force] = 订阅设置变了：即使上一次还在加载也重新发起（旧请求的结果按代际作废）。 */
     fun refreshBuiltInModels(force: Boolean = false) {
         if (githubLoading && !force) return
-        githubInput = AppPrefs.of(context, PrefStore.MAIN)
-            .getString(PREF_GITHUB_CATALOG, ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL)
-            ?: ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL
         val begun = CatalogSources.beginRefresh(catalogView)
         catalogView = begun
         val gen = begun.requestGen
         githubLoading = true
         githubError = null
-        val officialUrl = githubInput
-        val enabledSources = customSources.filter { it.enabled }
         scope.launch {
+            val (url, saved) = withContext(Dispatchers.IO) {
+                (AppPrefs.of(context, PrefStore.MAIN).getString(PREF_GITHUB_CATALOG, null) ?: ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL) to
+                    CatalogSources.decode(AppPrefs.of(context, PrefStore.MAIN).getString(CatalogSources.PREF_KEY, null))
+            }
+            githubInput = url
+            // 只有头一次拿存着的那份；之后以页面上改过的为准。
+            if (!sourcesLoaded) customSources = saved
+            sourcesLoaded = true
+            val officialUrl = githubInput
+            val enabledSources = customSources.filter { it.enabled }
             // 官方与已启用的自定义源并行拉取；合并时官方优先、同 id 先到先得（自定义条目不能冒名覆盖官方音色）。
             val (official, customs) = withContext(Dispatchers.IO) {
                 coroutineScope {
@@ -322,91 +313,6 @@ internal fun GlassRealModelScreen(
         detailModel = null; communityModel = null; selectedPth = null; selectedIndex = null
     }
 
-    fun communitySources(): List<CommunitySource> = communitySource?.let(::listOf) ?: CommunitySource.entries
-
-    /** 接着 [from] 往后拿一批，到一点摆一点；[token] 过期后，还在路上的旧请求回来也不算数。返回 false 就是过期了。 */
-    suspend fun fetchCommunity(from: CommunityResults, token: Long): Boolean {
-        val sort = communitySort
-        val got = from.next(sort, early = { part -> if (searchGate.isCurrent(token)) community = part }) { ask -> ModelHubNetwork.searchCommunity(ask, sort) }
-        if (!searchGate.isCurrent(token)) return false
-        community = got
-        return true
-    }
-
-    /** 开始新的一次搜索，上一次的不要了。 */
-    fun beginSearch(): Long {
-        searchJob?.cancel()
-        searchJob = null
-        return searchGate.begin()
-    }
-
-    /** 从第一页重新搜。 */
-    fun searchWords(words: String) {
-        val token = beginSearch()
-        communityWords = words
-        modelLoading = true
-        loadingMore = false
-        modelError = null
-        searchJob = scope.launch {
-            if (!fetchCommunity(CommunityResults.of(CommunityTopic.lanes(words, communitySources())), token)) return@launch
-            // 一条都没有时才占一张卡说为什么；有结果、只是其中一家没答上来的，写在「加载更多」下面。
-            modelError = if (community.cards.isEmpty()) CommunityCardText.trouble(community) ?: "换个词试试。" else null
-            modelLoading = false
-        }
-    }
-
-    fun loadMoreModels() {
-        if (modelLoading || loadingMore || !community.more) return
-        val token = beginSearch()
-        loadingMore = true
-        searchJob = scope.launch {
-            // 没拿到的那一路停在原处，按钮还在，可以再点。
-            if (!fetchCommunity(community, token)) return@launch
-            if (community.cards.isNotEmpty()) modelError = null
-            loadingMore = false
-        }
-    }
-
-    /** 粘贴了链接，或写的是「作者/仓库名」：不用搜，直接打开它的文件列表。链接是哪家的就问哪家，没写明的按选中的来源问。 */
-    fun openRepo(repo: ModelScopeCatalog.Input.Repo) {
-        val token = beginSearch()
-        val repoId = "${repo.namespace}/${repo.name}"
-        // 接着去换排序、换来源的话，按这个名字搜。
-        communityWords = repo.name
-        modelLoading = true
-        loadingMore = false
-        modelError = null
-        searchJob = scope.launch {
-            val found = CommunityResults.find(repo.link?.let(::listOf) ?: communitySources(), repoId) { source ->
-                ModelHubNetwork.findCommunityRepo(source, repo.namespace, repo.name)
-            }
-            if (!searchGate.isCurrent(token)) return@launch
-            // 哪家都没有这个仓库：不是链接的话，可能本来就是个带斜杠的搜索词。
-            if (found.cards.isEmpty() && found.issues.isEmpty() && repo.link == null) return@launch searchWords(repoId)
-            community = found
-            modelError = if (found.cards.isNotEmpty()) null else CommunityCardText.trouble(found) ?: "没有这个仓库，可能已经删除，或没有公开。"
-            modelLoading = false
-            found.cards.singleOrNull()?.let(::openModel)
-        }
-    }
-
-    fun searchModels() {
-        // 搜索词留空时按默认词检索，绝不因为空词让社区广场一片空白。
-        val communityQuery = ModelSearchPolicy.communityQuery(queries[ModelSearchPolicy.COMMUNITY])
-        lastCommunityQuery = communityQuery
-        when (val input = ModelScopeCatalog.readInput(communityQuery)) {
-            is ModelScopeCatalog.Input.Repo -> openRepo(input)
-            is ModelScopeCatalog.Input.Words -> searchWords(input.text)
-            ModelScopeCatalog.Input.BadLink -> {
-                beginSearch()
-                modelLoading = false
-                loadingMore = false
-                community = CommunityResults()
-                modelError = "这个链接不是模型页。要的是 modelscope.cn/models/作者/仓库名，或 huggingface.co/作者/仓库名 这样的。"
-            }
-        }
-    }
-
     LaunchedEffect(lastInstalledRoleId) {
         val id = lastInstalledRoleId ?: return@LaunchedEffect
         VoicePlazaController.consumeLastInstalledRole(id)
@@ -422,6 +328,8 @@ internal fun GlassRealModelScreen(
     LaunchedEffect(catalogView.entries, catalogView.lastOfficial, roles) { vm.linkBuiltinCatalog(catalogView.known) }
     LaunchedEffect(sourceTab) {
         showFilters = false
+        // 这一页会提前在后台搭好：真的打开之前，不联网也不读文件。
+        lifecycleOwner.withStarted { }
         // 两个试机音色随安装包带着，先摆出来，不等网络。
         if (catalogView.bundled.isEmpty()) {
             val bundled = withContext(Dispatchers.IO) { runCatching { StarterVoices.bundled(context) }.getOrDefault(emptyList()) }
@@ -429,8 +337,16 @@ internal fun GlassRealModelScreen(
         }
         // 首次打开音色库静默拉一次官方目录，老用户以前装的音色才能及时对账回填。
         if (catalogView.requestGen == 0L) refreshBuiltInModels()
-        // 【第二波 5a】首次进入社区广场自动搜一次；之后只有搜索词改了还没搜，才在切入时重搜，否则保留上次结果。
-        if (sourceTab == ModelSearchPolicy.COMMUNITY && !modelLoading && ModelSearchPolicy.shouldAutoSearch(lastCommunityQuery, queries[ModelSearchPolicy.COMMUNITY])) searchModels()
+        if (sourceTab == ModelSearchPolicy.COMMUNITY) plaza.enter(queries[ModelSearchPolicy.COMMUNITY]) else plaza.warmUp()
+    }
+    // 从别的页或别的应用回来：列表还是那份，放太久了才悄悄换新。
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { if (place.tab == ModelSearchPolicy.COMMUNITY) plaza.freshen() }
+    }
+    LaunchedEffect(community.direct) {
+        val found = community.direct ?: return@LaunchedEffect
+        openModel(found)
+        plaza.directOpened()
     }
     // 打开抽屉时再拉一次新；两个试机音色不等它。
     LaunchedEffect(showStarters) { if (showStarters) refreshBuiltInModels() }
@@ -514,7 +430,7 @@ internal fun GlassRealModelScreen(
     val side = ModelLibraryGeometry.PAGE_SIDE_PADDING_DP.dp
     // 【镂空悬浮底栏】Shell 给的底部留白 = 胶囊占高 + 手势条 + 安全余量；网格末尾与贴底浮条都以它为准。
     val barClearanceDp = contentPadding.calculateBottomPadding().value
-    // 顶部安全区：状态栏之外再让开收起态灵动岛；滚动内容在这条遮罩下淡出，不再压到 Tab 与状态栏图标。
+    // 顶部安全区：状态栏之外再让开收起态灵动岛。内容滚上去时和别的页一样，只有外壳那层状态栏渐隐。
     val topClearance = ModelLibraryGeometry.topClearanceDp(contentPadding.calculateTopPadding().value).dp
     val floatingBottom = FloatingBarGeometry.floatingBottomDp(barClearanceDp).dp
     // 键盘升降时高度逐帧在变：算成「收不收」这一个结果，只在变了的那一下重画浮条。
@@ -527,6 +443,7 @@ internal fun GlassRealModelScreen(
 
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
+            state = rememberLibraryGrid(place),
             columns = GridCells.Fixed(columns),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
@@ -540,20 +457,9 @@ internal fun GlassRealModelScreen(
             verticalArrangement = Arrangement.spacedBy(ModelLibraryGeometry.GRID_SPACING_DP.dp),
         ) {
             fullSpan("header") {
-                ModelLibraryHeader(if (mine) "共 ${roles.size} 个音色" else CommunityCardText.found(community, modelLoading)) { GlobalChannelPill(vm, onClick = onGoVmic) }
+                ModelLibraryHeader(if (mine) "共 ${roles.size} 个音色" else CommunityCardText.header(community)) { GlobalChannelPill(vm, onClick = onGoVmic) }
             }
             fullSpan("tabs") { WhaleSegmentedControl(ModelSearchPolicy.TABS, sourceTab, { sourceTab = it }) }
-            if (!mine) {
-                fullSpan("community-sources") {
-                    val picks = listOf<CommunitySource?>(null) + CommunitySource.entries
-                    ChoiceChips(picks.map { it?.label ?: "全部" }, picks.indexOf(communitySource), onClickLabel = { "搜索来源换成「$it」" }) { index ->
-                        if (picks[index] != communitySource) {
-                            communitySource = picks[index]
-                            searchWords(communityWords)
-                        }
-                    }
-                }
-            }
             // 【第二波 5a】标题下的控件由三行（Tab / 搜索 / 筛选胶囊排）压成两行：筛选收进搜索框右侧的一颗胶囊，
             // 点开浮出原筛选胶囊排；首屏多露一行音色。
             fullSpan("search") {
@@ -563,11 +469,17 @@ internal fun GlassRealModelScreen(
                         { queries = queries.with(sourceTab, it) },
                         ModelSearchPolicy.hint(sourceTab),
                         Modifier.weight(1f),
-                        onSearch = if (mine) null else ::searchModels,
+                        onSearch = if (mine) null else ({ plaza.submit(queries[ModelSearchPolicy.COMMUNITY]) }),
+                        unsent = !mine && queries[sourceTab].isNotBlank() && ModelSearchPolicy.shouldAutoSearch(community.asked, queries[sourceTab]),
                     )
                     if (!mine) {
-                        // 这一行直接压在雾面背景上（下面没有卡片）：按钮用正文黑，主色字留给卡片与弹层里的动作。
-                        ModelActionPill(if (modelLoading) "搜索中…" else "搜索", onClick = ::searchModels)
+                        CommunityFilterButton(
+                            pick = community.pick,
+                            expanded = showFilters,
+                            onToggle = { showFilters = !showFilters },
+                            onPick = plaza::pick,
+                            onDismiss = { showFilters = false },
+                        )
                     } else {
                         ModelFilterButton(
                             selected = libraryFilter,
@@ -650,71 +562,60 @@ internal fun GlassRealModelScreen(
                 else -> {
                     fullSpan("community-topics") {
                         val topics = CommunityTopic.entries
-                        ChoiceChips(topics.map { it.label }, topics.indexOf(CommunityTopic.of(lastCommunityQuery)), onClickLabel = { "搜索$it" }) { index ->
-                            queries = queries.with(ModelSearchPolicy.COMMUNITY, topics[index].word)
-                            searchModels()
+                        val lit = if (community.starsOpen) 0 else CommunityTopic.of(community.asked)?.let { topics.indexOf(it) + 1 } ?: -1
+                        ChoiceChips(listOf(STARS) + topics.map { it.label }, lit, onClickLabel = { if (it == STARS) "看收藏的仓库" else "搜索$it" }, firstGlyph = WhaleGlyph.STARRED) { index ->
+                            if (index == 0) {
+                                plaza.openStars(!community.starsOpen)
+                            } else {
+                                queries = queries.with(ModelSearchPolicy.COMMUNITY, topics[index - 1].word)
+                                plaza.submit(topics[index - 1].word)
+                            }
                         }
                     }
-                    fullSpan("community-sort") {
-                        val sorts = ModelScopeCatalog.SortBy.entries
-                        WhaleSegmentedControl(
-                            sorts.map { it.label }, sorts.indexOf(communitySort),
-                            onSelect = { index ->
-                                if (sorts[index] != communitySort) {
-                                    communitySort = sorts[index]
-                                    searchWords(communityWords)
+                    val cards = community.cards
+                    if (community.starsOpen) {
+                        if (cards.isEmpty()) fullSpan("community-error") { ModelEmptyCard("还没有收藏", "点仓库卡片右上角的星，常用的就留在这里，下次一点就到。") }
+                    } else if (community.error != null) {
+                        fullSpan("community-error") { ModelEmptyCard(if (community.results.issues.isEmpty()) "这次没有搜到" else "这次没搜成", community.error.orEmpty()) }
+                    } else if (cards.isEmpty() && community.hidden > 0) {
+                        fullSpan("community-error") { ModelEmptyCard("搜到的都导入不了", CommunityCardText.hidden(community).orEmpty()) }
+                    }
+                    val dated = community.pick.sort == ModelScopeCatalog.SortBy.UPDATED && !community.starsOpen
+                    items(cards.size, key = { cards[it].key }, contentType = { "community-card" }) { index ->
+                        val model = cards[index]
+                        CommunityCard(model, starred = community.isStarred(model), dated = dated, onStar = { plaza.star(model) }, onClick = { openModel(model) })
+                    }
+                    if (!community.starsOpen) {
+                        val results = community.results
+                        if (results.more && !community.searching) {
+                            fullSpan("community-more") {
+                                val busy = community.loadingMore || results.waiting.isNotEmpty()
+                                WhaleButton(
+                                    if (busy) "正在加载…" else if (results.cards.isEmpty() && results.issues.isNotEmpty()) "再试一次" else "加载更多", plaza::more,
+                                    Modifier.fillMaxWidth(), enabled = !busy,
+                                )
+                            }
+                        } else if (results.turned) {
+                            fullSpan("community-end") {
+                                Text("已经到底了。", color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro)
+                            }
+                        }
+                        // 一张卡都没有时，原因已经写在上面那张卡里了。
+                        val trouble = CommunityCardText.trouble(results).takeIf { results.cards.isNotEmpty() && !community.loadingMore }
+                            ?: "这次没连上，摆着的是之前搜到的。".takeIf { community.old }
+                        val hidden = CommunityCardText.hidden(community).takeIf { cards.isNotEmpty() }
+                        if (trouble != null || hidden != null) {
+                            fullSpan("community-foot") {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    trouble?.let { Text(it, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro) }
+                                    hidden?.let { Text(it, color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro) }
                                 }
-                            },
-                            onClickLabel = { "按「$it」排序" },
-                        )
-                    }
-                    fullSpan("community-note") {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("搜到的是魔搭（modelscope.cn）和 HuggingFace 上别人公开的模型，下载前请确认可以使用。",
-                                color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
-                            Text("知道是哪个仓库，可以直接粘贴它的链接，或输入「作者/仓库名」。",
-                                color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro)
-                        }
-                    }
-                    modelError?.let { message -> fullSpan("community-error") { ModelEmptyCard(if (community.issues.isEmpty()) "这次没有搜到" else "这次没搜成", message) } }
-                    items(community.cards.size, key = { community.cards[it].key }, contentType = { "community-card" }) { index ->
-                        val model = community.cards[index]
-                        CommunityCard(model, onClick = { openModel(model) })
-                    }
-                    if (community.more) {
-                        fullSpan("community-more") {
-                            val busy = loadingMore || community.waiting.isNotEmpty()
-                            WhaleButton(
-                                if (busy) "正在加载…" else if (community.cards.isEmpty() && community.issues.isNotEmpty()) "再试一次" else "加载更多", ::loadMoreModels,
-                                Modifier.fillMaxWidth(), enabled = !busy && !modelLoading,
-                            )
-                        }
-                    } else if (community.turned) {
-                        fullSpan("community-end") {
-                            Text("已经到底了。", color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro)
-                        }
-                    }
-                    // 一张卡都没有时，原因已经写在上面那张卡里了。
-                    val trouble = CommunityCardText.trouble(community).takeIf { community.cards.isNotEmpty() && !loadingMore }
-                    val skipped = CommunityCardText.skipped(community)
-                    if (trouble != null || skipped != null) {
-                        fullSpan("community-foot") {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                trouble?.let { Text(it, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro) }
-                                skipped?.let { Text(it, color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro) }
                             }
                         }
                     }
                 }
             }
         }
-
-        // 顶部安全区遮罩：状态栏与灵动岛下方实铺页面底色，滚上去的卡片与 Tab 在这里淡出，不再压到状态栏图标。
-        val topFade = ModelLibraryGeometry.TOP_FADE_DP.dp
-        Box(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(topClearance + topFade)
-                .background(GlassPalette.libraryTopScrim(topClearance / (topClearance + topFade))),
-        )
 
         LibraryDock {
             val task = libraryTask.value
@@ -868,7 +769,7 @@ internal fun GlassRealModelScreen(
             )
         }
     }
-    if (showSources) {
+    if (showSources && sourcesLoaded) {
         CatalogSourcesDialog(
             sources = customSources,
             officialUrl = githubInput,
@@ -927,6 +828,9 @@ internal fun GlassRealModelScreen(
     detailModel?.let { model ->
         ModelScopeDetailDialog(
             model = model,
+            starred = community.isStarred(model),
+            onStar = { plaza.star(model) },
+            onSay = vm::postNotice,
             files = modelFiles,
             loading = filesLoading,
             error = filesError,
@@ -957,6 +861,9 @@ internal fun GlassRealModelScreen(
 @Composable
 private fun ModelScopeDetailDialog(
     model: ModelScopeCatalog.ModelCard,
+    starred: Boolean,
+    onStar: () -> Unit,
+    onSay: (String) -> Unit,
     files: List<ModelHubNetwork.ModelScopeFile>,
     loading: Boolean,
     error: String?,
@@ -983,9 +890,17 @@ private fun ModelScopeDetailDialog(
                         Text(model.displayName ?: model.name, color = GlassPalette.Ink, fontSize = WhaleType.Headline, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("${model.source.label} · ${model.author ?: model.namespace} · ${CommunityCardText.stats(model)} · ${CommunityCardText.updated(model)}", color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
                     }
+                    StarKey(starred, model.displayName ?: model.name, onStar)
                 }
                 Text(model.description.orEmpty().ifBlank { "暂无简介" }, color = GlassPalette.Ink2, fontSize = WhaleType.Micro, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text(CommunityCardText.license(model), color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val context = LocalContext.current
+                    ModelActionPill("查看原页", onClick = { if (!RepoLinks.openPage(context, model)) onSay("没找到浏览器，打不开原页") })
+                    if (remember(model) { CommunityCardText.foreign(model) }) {
+                        ModelActionPill("翻译简介", onClick = { if (!RepoLinks.translate(context, CommunityCardText.intro(model).orEmpty())) onSay("没找到能翻译的应用") })
+                    }
+                }
+                Text("这是${model.source.label}上别人公开的模型，下载前请确认可以使用。${CommunityCardText.license(model)}", color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
                 if (model.needsAccount) Text(CommunityFit.NEEDS_ACCOUNT, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
                 ModelInput(filter, onFilter, "按文件名筛选")
                 if (loading) {
@@ -1053,6 +968,9 @@ private fun ModelScopeDetailDialog(
 /** 底部浮条自成一个重组范围：任务文字变了只重组这一条，上面的网格不动。 */
 @Composable
 private fun LibraryDock(content: @Composable () -> Unit) = content()
+
+/** 常用词最前面那颗：不是搜索，是看自己收藏的。 */
+private const val STARS = "收藏"
 
 /** 音色卡只和音色卡互相复用：滚出屏幕的卡片换个音色就能再用，不会被拿去改成标题行，反过来也一样。 */
 private const val VOICE_CARD = "voice-card"

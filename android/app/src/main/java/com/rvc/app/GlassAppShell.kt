@@ -285,6 +285,13 @@ fun GlassAppShell(
             openTab(step.tab)
         }
     }
+    // 音色页内容最多，头一次点过去现搭会顿一下：首页稳下来、主线程空着时，先在后台把它搭好（看不见，也不联网）。
+    LaunchedEffect(visitedTabs) {
+        delay(PREPARE_AFTER_MS)
+        awaitMainThreadIdle()
+        val voices = pages.indexOf(GlassTab.MODEL)
+        if (voices !in visitedTabs) visitedTabs.add(voices)
+    }
     // Shell 是唯一消费 edge-to-edge 安全区的地方，子页面不能重复追加状态栏/底栏 inset。
     val density = LocalDensity.current
     val safeInsets = WindowInsets.safeDrawing

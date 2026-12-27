@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -40,12 +42,12 @@ import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
- * 社区里搜到的一个仓库：谁做的、是什么、从哪来、能不能用。不配封面图，也没有播放键——还没下载，没有可放的声音。
+ * 社区里搜到的一个仓库：谁做的、是什么、从哪来、能不能用，右上角的星可以收藏。不配封面图，也没有播放键——还没下载，没有可放的声音。
  * 作者没写的（简介、许可、下载量）就不写，不拿套话补。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun CommunityCard(card: ModelScopeCatalog.ModelCard, onClick: () -> Unit) {
+internal fun CommunityCard(card: ModelScopeCatalog.ModelCard, starred: Boolean, dated: Boolean, onStar: () -> Unit, onClick: () -> Unit) {
     val shape = RoundedCornerShape(GlassPalette.coverCardRadius().dp)
     val interaction = remember { MutableInteractionSource() }
     val author = card.author ?: card.namespace
@@ -56,11 +58,12 @@ internal fun CommunityCard(card: ModelScopeCatalog.ModelCard, onClick: () -> Uni
             .border(1.dp, GlassPalette.libraryCardRim(), shape)
             .materialPress(shape, interaction, 1.dp)
             .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClickLabel = "查看仓库文件", onClick = onClick)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(start = 16.dp, top = 8.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             AuthorFace(author, card.avatarUrl)
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     card.displayName ?: card.name, color = GlassPalette.Ink, fontSize = WhaleType.Headline, fontWeight = FontWeight(700),
@@ -68,12 +71,14 @@ internal fun CommunityCard(card: ModelScopeCatalog.ModelCard, onClick: () -> Uni
                 )
                 Text(author, color = GlassPalette.Ink2, fontSize = WhaleType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            Spacer(Modifier.width(8.dp))
             HueTag(card.source.label, card.source.hue)
+            StarKey(starred, card.displayName ?: card.name, onStar)
         }
         val intro = remember(card) { CommunityCardText.intro(card) }
-        if (intro != null) Text(intro, color = GlassPalette.Ink2, fontSize = WhaleType.Callout, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        val tags = remember(card) { CommunityCardText.tags(card) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (intro != null) Text(intro, Modifier.padding(end = 16.dp), color = GlassPalette.Ink2, fontSize = WhaleType.Callout, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val tags = remember(card, dated) { CommunityCardText.tags(card, dated) }
+        FlowRow(Modifier.padding(end = 16.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             tags.forEach { HueTag(it.text, it.hue) }
         }
     }
@@ -84,7 +89,8 @@ internal fun CommunityCard(card: ModelScopeCatalog.ModelCard, onClick: () -> Uni
 private fun AuthorFace(name: String, url: String?) {
     val faces = AuthorFaces.of(LocalContext.current)
     val side = 40.dp
-    val targetPx = with(LocalDensity.current) { side.roundToPx() }
+    // 按 48dp 解码，原图再大也只占这么点内存。
+    val targetPx = with(LocalDensity.current) { 48.dp.roundToPx() }
     val request = remember(url, targetPx) { CoverRequest(url, targetPx) }
     val face by key(url) { faces.observe(request, 0L) }
     val image = face.image

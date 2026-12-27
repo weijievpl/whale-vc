@@ -18,6 +18,9 @@ object ModelScopeCatalog {
     const val MAX_FILES = 5_000
     const val MAX_FILE_BYTES = 2L * 1024 * 1024 * 1024
     const val DEFAULT_PAGE_SIZE = 20
+
+    /** 一个 RVC 音色的 .pth 至少四五十 MB，整个仓库还没有这么大的，里面不会有。 */
+    const val SMALLEST_REPO = 16L * 1024 * 1024
     private const val MAX_PAGE_SIZE = 100
 
     /** Official ModelScope site/API hosts; LFS CDN hosts are separately regex-gated below. */
@@ -71,9 +74,20 @@ object ModelScopeCatalog {
         val source: CommunitySource = CommunitySource.MODELSCOPE,
         /** 作者要求先登录、同意条款才给下载。鲸变不碰账号，所以这里下载不了。 */
         val needsAccount: Boolean = false,
+        /** 里面有哪几种能认的文件；对方没给文件名的（魔搭）为 null，不知道。 */
+        val inside: Set<FileKind>? = null,
+        /** 整个仓库多大；对方没说的为 null。 */
+        val bytes: Long? = null,
     ) {
         /** 两家可能有同名的仓库，认的时候要连着是哪一家。 */
         val key: String get() = "$source:$repoId"
+
+        /** 标题里写明是加密的：得用作者自己的软件打开，鲸变导入不了。 */
+        val locked: Boolean get() = "加密" in name || displayName?.contains("加密") == true
+
+        /** 看起来能导入。只有明摆着不行的才算不行：写着加密，列出来的文件里没有，或者小得装不下一个音色。 */
+        val usable: Boolean
+            get() = !locked && (inside == null || FileKind.PTH in inside || FileKind.ZIP in inside) && (bytes == null || bytes >= SMALLEST_REPO)
     }
 
     data class ModelFile(
@@ -96,11 +110,9 @@ object ModelScopeCatalog {
         val next: String? = null,
         /** 对方明说这是不是最后一页；没说时为 null，按条数算。 */
         val last: Boolean? = null,
-        /** 里面没有能导入的文件、所以没列出来的仓库数。 */
-        val skipped: Int = 0,
     ) {
         /** 整页都没读懂。和「搜到了 0 个」不是一回事。 */
-        val failed: Boolean get() = models.isEmpty() && skipped == 0 && issues.isNotEmpty()
+        val failed: Boolean get() = models.isEmpty() && issues.isNotEmpty()
     }
 
     data class FilesResult(val files: List<ModelFile>, val rejected: List<String>, val issues: List<String>)
@@ -253,6 +265,8 @@ object ModelScopeCatalog {
             displayName = item.string("chineseName", "chinese_name")?.takeIf { it.isNotBlank() },
             updatedAtSec = item.long("lastUpdatedTime", "gmtModified")?.takeIf { it > 0L },
             avatarUrl = AuthorFacePolicy.address(if (team != null) organization?.string("avatar") else item.string("avatar")),
+            // 0 是对方没统计，不是空的。
+            bytes = item.long("storageSize")?.takeIf { it > 0L },
         )
         return ReadCard(card, null)
     }

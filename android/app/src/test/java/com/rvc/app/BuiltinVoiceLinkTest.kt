@@ -84,6 +84,15 @@ class BuiltinVoiceLinkTest {
     }
 
     @Test
+    fun picturesAreDecodedCloseToTheirShownSize() {
+        assertEquals("48dp、三倍屏，原图 1024：缩到四分之一", 4, RoleAvatar.sampleSize(1024, 1024, 144))
+        assertEquals("按短边算，不能糊", 2, RoleAvatar.sampleSize(4000, 300, 144))
+        assertEquals("本来就小的不缩", 1, RoleAvatar.sampleSize(88, 88, 144))
+        assertEquals("刚好两倍", 2, RoleAvatar.sampleSize(288, 288, 144))
+        assertEquals("还没量出大小时也不会一直除下去", 512, RoleAvatar.sampleSize(512, 512, 0))
+    }
+
+    @Test
     fun cardsStayEqualHeightAndTabsClearTheIsland() {
         assertEquals("猫白灵：权重 + 索引共 140 MB，单行", "140 MB · apache-2.0", ModelLibraryGeometry.builtinSizeLabel(55_225_035L, 92_566_459L, "apache-2.0"))
         assertEquals("1 MB · mit", ModelLibraryGeometry.builtinSizeLabel(1_000L, null, "mit"))
