@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -133,18 +134,21 @@ private fun fetchFace(url: String): ByteArray? {
     }
     try {
         if (connection.responseCode != HttpURLConnection.HTTP_OK || connection.contentLengthLong > AuthorFacePolicy.MAX_BYTES) return null
-        val out = ByteArrayOutputStream()
-        val buffer = ByteArray(8 * 1024)
-        connection.inputStream.use { input ->
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) return out.toByteArray()
-                out.write(buffer, 0, count)
-                if (out.size() > AuthorFacePolicy.MAX_BYTES) return null
-            }
-        }
+        return connection.inputStream.use(::readFace)
     } finally {
         connection.disconnect()
+    }
+}
+
+/** 读到头；超过 [AuthorFacePolicy.MAX_BYTES] 就不要了。 */
+private fun readFace(input: InputStream): ByteArray? {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(8 * 1024)
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) return out.toByteArray()
+        out.write(buffer, 0, count)
+        if (out.size() > AuthorFacePolicy.MAX_BYTES) return null
     }
 }
 
