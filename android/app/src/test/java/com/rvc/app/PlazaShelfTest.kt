@@ -109,6 +109,109 @@ class PlazaShelfTest {
         assertTrue(shelf.list(query.copy(words = "词${PlazaShelf.MAX_LISTS + 5}")) != null)
     }
 
+    /** 一份写不下的旧收藏：每一条都带着又长又多的标签，像早先的版本那样照直写出来。 */
+    private fun heavy(count: Int): String = JSONObject().put("cards", JSONArray((0 until count).map { i ->
+        JSONObject().put("src", "MODELSCOPE").put("id", "u/r$i").put("name", "r$i").put("url", "https://modelscope.cn/models/u/r$i").put("intro", "说".repeat(600))
+            .put("tags", JSONArray((0 until 20).map { "$it" + "标".repeat(154) }))
+    })).toString()
+
+    private fun aside() = stars.parentFile!!.listFiles { file -> file.name.endsWith(".bak") }!!.sortedBy { it.name }
+
+    @Test fun aFileTooBigToReadIsReadPieceByPieceAndKept() {
+        stars.parentFile!!.mkdirs()
+        stars.writeText(heavy(190))
+        assertTrue("真的超过了", stars.length() > PlazaShelf.MAX_BYTES)
+        val original = stars.readBytes()
+        val found = shelf.stars()
+        assertEquals((0 until 190).map { "u/r$it" }, found.map { it.repoId })
+        assertEquals("捡回来的连简介都在", "说".repeat(600), found.last().description)
+        assertFalse(shelf.starsWhole)
+        assertTrue("只读不写，原件一个字节都不动", original.contentEquals(stars.readBytes()) && aside().isEmpty())
+        assertTrue(shelf.keepStars(listOf(rich) + found))
+        assertTrue(shelf.starsWhole && stars.length() <= PlazaShelf.MAX_BYTES)
+        assertTrue("写新的之前，原件先抄了一份", original.contentEquals(aside().single().readBytes()))
+        assertEquals(listOf(rich.key) + found.map { it.key }, PlazaShelf({ stars }, { lists }).stars().map { it.key })
+    }
+
+    @Test fun aBrokenFileGivesBackEveryEntryStillWhole() {
+        val names = { shelf.stars().map { it.repoId } }
+        stars.parentFile!!.mkdirs()
+        val whole = heavy(3)
+        fun at(i: Int) = whole.indexOf("\"id\":\"u/r$i\"").also { check(it > 0) }
+        // 断在最后一条中间：前面的都在；最后一条的名字还认不认得出，要看断在哪。
+        stars.writeText(whole.substring(0, whole.length - 60))
+        assertEquals(listOf("u/r0", "u/r1"), names().take(2))
+        // 开头没了，第一条跟着没了，后面的不受连累。
+        stars.writeText(whole.substring(at(0) + 6))
+        assertEquals(listOf("u/r1", "u/r2"), names().takeLast(2))
+        // 中间坏了一块，正好从一段字的半截接上：坏的那条不要了，后面的照样认得。
+        val hurt = whole.indexOf("说", whole.lastIndexOf('{', at(1)))
+        stars.writeText(whole.replaceRange(hurt + 5, hurt + 300, "\u0000".repeat(700)))
+        assertEquals("u/r0" to "u/r2", names().first() to names().last())
+        // 断电后尾巴常常是一片零。
+        stars.writeText(whole.substring(0, at(2)) + "\u0000".repeat(5_000))
+        assertEquals(listOf("u/r0", "u/r1"), names().take(2))
+        assertFalse(shelf.starsWhole)
+        // 只剩来源和名字，也够找回这个仓库。
+        stars.writeText("""{"cards":[{"src":"HUGGINGFACE","id":"alice/voices","intro":"断在""" + "这里")
+        shelf.stars().single().let {
+            assertEquals("HUGGINGFACE:alice/voices", it.key)
+            assertEquals("https://huggingface.co/alice/voices", it.modelUrl)
+        }
+    }
+
+    @Test fun anUnreadableFileIsNeverWrittenOverUntilACopyExists() {
+        stars.parentFile!!.mkdirs()
+        for ((round, text) in listOf("<html>", "{}", "{\"cards\":[{\"src\":\"NEXT_YEAR\",\"id\":\"a/b\"}]}", "x".repeat(3_000_000)).withIndex()) {
+            stars.writeText(text)
+            stars.setLastModified(1_700_000_000_000L + round * 10_000L)
+            val again = PlazaShelf({ stars }, { lists })
+            // 没先读过就直接存，也得先看一眼原来的。
+            assertTrue(again.keepStars(listOf(bare)))
+            assertEquals(text, aside().last().readText())
+            assertEquals(listOf(bare), again.stars())
+            assertTrue(again.starsWhole)
+        }
+        assertEquals("只留最近两份", 2, aside().size)
+        stars.writeText("坏的")
+        stars.setLastModified(1_800_000_000_000L)
+        File(stars.path + ".1800000000000.bak.part/x").mkdirs()
+        val stuck = PlazaShelf({ stars }, { lists })
+        assertFalse("抄不出来就不写", stuck.keepStars(listOf(bare)))
+        assertEquals("坏的", stars.readText())
+    }
+
+    @Test fun noFileAndAnEmptyListAreNotDamage() {
+        assertTrue(shelf.starsWhole)
+        assertTrue(shelf.keepStars(emptyList()))
+        assertEquals(emptyList<Any>(), shelf.stars())
+        assertTrue(shelf.starsWhole)
+        assertTrue(shelf.keepStars(listOf(bare)))
+        assertTrue("好好的文件，不用备份", aside().isEmpty())
+    }
+
+    @Test fun aListTooBigToReadBackIsNotWritten() {
+        val small = PlazaHeld(results(), clock)
+        shelf.keep(query, small)
+        val many = (0 until 200).map { bare.copy(repoId = "bob/b$it", modelUrl = "https://modelscope.cn/models/bob/b$it", tags = List(20) { "标".repeat(200) }) }
+        val lane = CommunityLane(CommunitySource.MODELSCOPE, "RVC")
+        shelf.keep(query, PlazaHeld(CommunityResults(many, linkedMapOf(lane to CommunityPage(many, page = 10, more = true))), clock))
+        assertEquals("少翻几页时存的那份还在，还能接着翻", small, shelf.list(query))
+        assertTrue(lists.listFiles()!!.all { it.length() <= PlazaShelf.MAX_BYTES })
+    }
+
+    @Test fun aRepeatedEntryInASavedListComesBackOnce() {
+        shelf.keep(query, PlazaHeld(results(), clock))
+        val file = lists.listFiles()!!.single()
+        val saved = JSONObject(file.readText())
+        val cards = saved.getJSONArray("cards")
+        repeat(2) { cards.put(cards.getJSONObject(0)) }
+        val keys = saved.getJSONArray("lanes").getJSONObject(0).getJSONArray("keys")
+        keys.put(keys.getString(0))
+        file.writeText(saved.toString())
+        assertEquals(PlazaHeld(results(), clock), shelf.list(query))
+    }
+
     @Test fun nowhereToWriteIsReportedNotThrown() {
         root.mkdirs()
         File(root, "data").writeText("占住了")

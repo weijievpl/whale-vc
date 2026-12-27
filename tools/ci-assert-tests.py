@@ -243,7 +243,8 @@ import xml.etree.ElementTree as ET
 # T-152 PR 1：试机抽屉行键、两个入口共用一份更新下载、索引配对与搜索收尾的回归
 # T-152 PR 2：社区广场的中英对照、收藏与留存、秒开和悄悄换新、导入不了的藏起来、头像按大小解码
 # T-152 PR 3：真折射底栏的启用条件、弯折范围、字和图标的清楚程度、水滴拉长与帧率无关
-DEFAULT_MIN_TESTS = 2864
+# T-154：收藏文件 2 MiB 的边界、坏文件和超限文件找回、没存成退回原样、搜索缓存上限与去重、离开后不再弹出链接找到的仓库
+DEFAULT_MIN_TESTS = 2876
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

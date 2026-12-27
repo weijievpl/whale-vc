@@ -33,6 +33,10 @@ class CommunityPlazaTest {
     private var answer: suspend (CommunityAsk) -> ModelScopeCatalog.SearchResult = { ask -> page(ask, "a", "b") }
     private var look: (CommunitySource, String) -> ModelScopeCatalog.ModelCard? = { _, _ -> null }
 
+    /** 设了它，按链接找仓库就要等到它放行。 */
+    private var slow: CompletableDeferred<Unit>? = null
+    private var looking = false
+
     @After fun cleanUp() {
         root.deleteRecursively()
     }
@@ -54,7 +58,12 @@ class CommunityPlazaTest {
             use(
                 CommunityPlaza(
                     scope, PlazaShelf({ File(root, "data/stars.json") }, { File(root, "lists") }) { clock },
-                    search = { ask, sort -> asked += ask to sort; answer(ask) }, look = { source, owner, name -> look(source, "$owner/$name") },
+                    search = { ask, sort -> asked += ask to sort; answer(ask) }, look = { source, owner, name ->
+                        looking = true
+                        slow?.await()
+                        looking = false
+                        look(source, "$owner/$name")
+                    },
                     notice = { said += it }, now = { clock }, disk = Dispatchers.Unconfined,
                 ),
             )
@@ -236,8 +245,9 @@ class CommunityPlazaTest {
         plaza.settle()
         assertEquals("u/library", plaza.view.value.direct?.repoId)
         assertEquals("指名要看的不藏", listOf("library"), plaza.names)
-        plaza.directOpened()
-        assertNull("只打开一次", plaza.view.value.direct)
+        assertEquals("u/library", plaza.takeDirect()?.repoId)
+        assertNull("只打开一次", plaza.takeDirect())
+        assertNull(plaza.view.value.direct)
         assertEquals(emptyList<Any>(), asked)
         clock += PlazaHeld.FRESH_MS * 2
         plaza.freshen()
@@ -246,6 +256,33 @@ class CommunityPlazaTest {
         plaza.pick(PlazaPick(sort = SortBy.STARS))
         plaza.settle()
         assertEquals("接着换排序，按它的名字搜", setOf("library"), phrases().toSet())
+    }
+
+    @Test fun aLinkIsNotOpenedOnceSomeoneHasGoneElsewhere() = app { plaza ->
+        val link = "https://modelscope.cn/models/u/library"
+        look = { source, _ -> card(source, "library") }
+        // 找到了，页面还没来得及打开，人已经去看收藏了。
+        plaza.submit(link)
+        plaza.settle()
+        plaza.openStars(true)
+        assertNull(plaza.takeDirect())
+        // 还没找到，就去看收藏或者「我的」了：迟到的结果只摆在列表里，切回来也不弹。
+        for (away in listOf<() -> Unit>({ plaza.openStars(true) }, { plaza.leave() })) {
+            val gate = CompletableDeferred<Unit>()
+            slow = gate
+            plaza.submit(link)
+            until("正在找") { looking }
+            away()
+            gate.complete(Unit)
+            plaza.settle()
+            plaza.openStars(false)
+            assertNull(plaza.view.value.direct)
+            assertEquals(listOf("library"), plaza.names)
+        }
+        slow = null
+        plaza.submit(link)
+        plaza.settle()
+        assertEquals("重新贴一次，照样直接打开", "u/library", plaza.takeDirect()?.repoId)
     }
 
     @Test fun aSlashThatIsNoRepoIsJustAWord() = app { plaza ->
@@ -305,6 +342,104 @@ class CommunityPlazaTest {
             plaza.star(card(CommunitySource.MODELSCOPE, "x"))
             until("说一声") { said.isNotEmpty() }
             assertTrue("没能存下来" in said.single())
+            assertTrue("没存成就不能亮着星", plaza.view.value.stars.isEmpty())
         }
+    }
+
+    @Test fun aFailedStarLeavesTheOldOnesAsTheyWere() {
+        val old = listOf("b", "a").map { card(CommunitySource.MODELSCOPE, it) }
+        app { plaza ->
+            old.reversed().forEach(plaza::star)
+            until("先收两个") { plaza.view.value.stars == old }
+            val blocked = File(root, "data/stars.json.part/x").apply { mkdirs() }
+            plaza.star(card(CommunitySource.MODELSCOPE, "c"))
+            plaza.star(old.first())
+            until("两次都没存成") { said.size == 2 }
+            assertEquals("多的收回去，少的补回来", old, plaza.view.value.stars)
+            blocked.parentFile!!.deleteRecursively()
+            plaza.star(card(CommunitySource.MODELSCOPE, "c"))
+            until("腾出地方就又能存了") { plaza.view.value.stars.size == 3 }
+        }
+        app { plaza ->
+            plaza.warmUp().join()
+            assertEquals(listOf("c", "b", "a"), plaza.view.value.stars.map { it.name })
+        }
+    }
+
+    private val starsFile = File(root, "data/stars.json")
+
+    /** 185 条写得满满的收藏，全写出来正好 [bytes] 个字节。最后收藏的那条的名字用来凑数。 */
+    private fun starsWeighing(bytes: Long): List<ModelScopeCatalog.ModelCard> {
+        val full = (0 until 185).map { i ->
+            card(CommunitySource.MODELSCOPE, "r$i").copy(description = "说".repeat(600), tags = List(20) { "$it" + "标".repeat(152) })
+        }
+        val bench = File(root, "bench.json")
+        assertTrue(PlazaShelf({ bench }, { root }).keepStars(full))
+        val short = bytes - bench.length()
+        assertTrue("先得装得下，才好往上凑：还差 $short", short > 0)
+        return listOf(full[0].copy(name = full[0].name + "x".repeat(short.toInt()))) + full.drop(1)
+    }
+
+    /** 存到正好 [bytes] 个字节，重启，再收藏一条，再重启：一条都不能少。 */
+    private fun starAcrossRestarts(bytes: Long, check: (saved: List<ModelScopeCatalog.ModelCard>, wanted: List<ModelScopeCatalog.ModelCard>) -> Unit) {
+        val wanted = starsWeighing(bytes)
+        assertTrue(PlazaShelf({ starsFile }, { root }).keepStars(wanted.drop(1)))
+        app { plaza ->
+            plaza.star(wanted[0])
+            until("收下第 185 条") { plaza.view.value.stars.size == wanted.size }
+            until("存好了") { PlazaShelf({ starsFile }, { root }).stars().size == wanted.size }
+        }
+        assertTrue("写得出就读得回", starsFile.length() <= PlazaShelf.MAX_BYTES)
+        check(PlazaShelf({ starsFile }, { root }).stars(), wanted)
+        val one = card(CommunitySource.HUGGINGFACE, "one-more")
+        app { plaza ->
+            plaza.star(one)
+            until("再收一条") { plaza.view.value.stars.size == wanted.size + 1 }
+        }
+        app { plaza ->
+            plaza.warmUp().join()
+            assertEquals("又重启一次，旧的一条不少，顺序也没变", listOf(one.key) + wanted.map { it.key }, plaza.view.value.stars.map { it.key })
+        }
+        assertTrue(starsFile.length() <= PlazaShelf.MAX_BYTES)
+        assertTrue("从头到尾没出过岔子", said.isEmpty())
+    }
+
+    @Test fun oneByteUnderTheLimitIsKeptInFull() = starAcrossRestarts(PlazaShelf.MAX_BYTES - 1) { saved, wanted ->
+        assertEquals(PlazaShelf.MAX_BYTES - 1, starsFile.length())
+        assertEquals(wanted, saved)
+    }
+
+    @Test fun exactlyTheLimitIsKeptInFull() = starAcrossRestarts(PlazaShelf.MAX_BYTES) { saved, wanted ->
+        assertEquals(PlazaShelf.MAX_BYTES, starsFile.length())
+        assertEquals(wanted, saved)
+    }
+
+    @Test fun oneByteOverDropsOnlyTheOldestIntro() = starAcrossRestarts(PlazaShelf.MAX_BYTES + 1) { saved, wanted ->
+        assertEquals("最早收藏的那条少记一段简介，别的都不动", wanted.dropLast(1) + wanted.last().copy(description = null), saved)
+    }
+
+    @Test fun aFileAlreadyOverTheLimitLosesNobodyWhenOneMoreIsStarred() {
+        val old = (0 until 190).map { card(CommunitySource.MODELSCOPE, "r$it") }
+        val tags = org.json.JSONArray(List(20) { "$it" + "标".repeat(154) })
+        starsFile.parentFile!!.mkdirs()
+        starsFile.writeText(org.json.JSONObject().put("cards", org.json.JSONArray(old.map {
+            org.json.JSONObject().put("src", it.source.name).put("id", it.repoId).put("name", it.name).put("url", it.modelUrl).put("intro", "说".repeat(600)).put("tags", tags)
+        })).toString())
+        val original = starsFile.readBytes()
+        assertTrue("预置的这份真的超了：${original.size}", original.size > PlazaShelf.MAX_BYTES)
+        val one = card(CommunitySource.HUGGINGFACE, "one-more")
+        app { plaza ->
+            plaza.star(one)
+            until("收下新的") { plaza.view.value.stars.size == old.size + 1 }
+        }
+        assertTrue("跟人说一声：$said", "找回了 190 个" in said.single())
+        val copy = starsFile.parentFile!!.listFiles { file -> file.name.endsWith(".bak") }!!.single()
+        assertTrue("原来那份一个字节不差地留着", original.contentEquals(copy.readBytes()))
+        assertTrue(starsFile.length() <= PlazaShelf.MAX_BYTES)
+        app { plaza ->
+            plaza.warmUp().join()
+            assertEquals(listOf(one.key) + old.map { it.key }, plaza.view.value.stars.map { it.key })
+        }
+        assertEquals("修好了，下次不再说", 1, said.size)
     }
 }
