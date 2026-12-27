@@ -13,6 +13,7 @@ import org.junit.Test
 /** T-121 源码守卫：材质档只有一个来源，三档之间只差画多画少，哪一档都不模糊、不离屏。 */
 class MaterialTierGuardTest {
 
+    private val BAR_LENS = "ui/liquid/BarLens.kt"
     private val root = File("src/main/java/com/rvc/app")
     private fun src(rel: String): String = File(root, rel).readText().replace("\r\n", "\n")
     private fun sources(): Map<String, String> = root.walkTopDown()
@@ -44,11 +45,17 @@ class MaterialTierGuardTest {
         assertTrue("会渐变的投影同样听档位的", src("MaterialSurface.kt").contains("if (GlassPalette.flatMaterial()) this else graphicsLayer {\n        shadowElevation = elevation.value.toPx()"))
     }
 
-    /** 红线：三档都没有模糊、没有背景采样、没有离屏层；许可证页里的库名不算。 */
+    /**
+     * 红线：三档都没有模糊、没有离屏层；许可证页里的库名不算。
+     * 背景采样只有一个例外：老板点名（T-152）给底栏那颗胶囊做真折射，全在 BarLens.kt 里，别的文件一律不许用。
+     */
     @Test fun nothingBlursOrRendersOffscreen() {
         for (banned in listOf("dev.chrisbanes.haze", "hazeEffect", "rememberHazeState", "layerBackdrop(", "createBlurEffect", "renderEffect =", ".blur(", "CompositingStrategy.Offscreen", "fadeVerticalEdges(", "BlendMode.DstIn")) {
-            assertEquals("全站禁止 $banned", emptySet<String>(), usersOf(banned))
+            val allowed = if (banned == "layerBackdrop(") setOf(BAR_LENS) else emptySet()
+            assertEquals("全站禁止 $banned", allowed, usersOf(banned))
         }
+        assertEquals("采样背景的库只有底栏能用", setOf(BAR_LENS), usersOf("com.kyant.backdrop"))
+        assertEquals("折射只由外壳交给底栏", setOf(BAR_LENS, "GlassAppShell.kt"), usersOf("rememberBarLens("))
     }
 
     /** 画法放在顶层：捕获不到局部变量，引用也永远是同一个，重组时缓存才不会作废；画笔只在建缓存时新建，不在每帧里。 */

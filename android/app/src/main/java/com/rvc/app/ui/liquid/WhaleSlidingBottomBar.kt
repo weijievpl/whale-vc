@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,12 +24,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,14 +52,17 @@ import com.rvc.app.materialEdge
 import com.rvc.app.materialShadow
 import com.rvc.app.ui.design.WhaleHaptic
 import com.rvc.app.ui.design.rememberWhaleHaptics
+import kotlin.math.round
 import kotlinx.coroutines.launch
 
 @Composable
-fun WhaleSlidingBottomBar(
+internal fun WhaleSlidingBottomBar(
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
     tabsCount: Int,
     modifier: Modifier = Modifier,
+    /** 有它就是真折射的玻璃；为 null 时是原来那颗微透的胶囊。 */
+    lens: BarLens? = null,
     content: @Composable (index: Int, selected: Boolean) -> Unit,
 ) {
     val count = tabsCount.coerceAtLeast(1)
@@ -77,13 +83,14 @@ fun WhaleSlidingBottomBar(
     val viewConfiguration = LocalViewConfiguration.current
     val liquidGlass = GlassPalette.layeredGlass()
     val barShape = RoundedCornerShape(32.dp)
+    val barLook = if (lens != null) barLook() else null
     BoxWithConstraints(
         // 【镂空悬浮底栏】柔和投影画在裁切之外，与从下方穿过的页面内容分层；不是模糊，也不离屏。
         modifier.fillMaxSize()
             .materialShadow(14.dp, barShape, GlassPalette.floatingBarShadow())
             .clip(barShape)
-            .background(GlassPalette.liquidCapsuleBaseBrush())
-            .materialEdge(barShape, rim = 1.dp)
+            // 真折射的玻璃自己带底色和亮边，不用再画这两层。
+            .then(if (lens == null) Modifier.background(GlassPalette.liquidCapsuleBaseBrush()).materialEdge(barShape, rim = 1.dp) else Modifier)
             .border(1.dp, GlassPalette.liquidCapsuleRimBrush(), barShape)
             .pointerInput(count) {
                 awaitEachGesture {
@@ -179,11 +186,18 @@ fun WhaleSlidingBottomBar(
                 launch { scaleY.animateTo(1f, spring) }
             }
         }
-        Box(
-            Modifier.align(Alignment.CenterStart)
-                .width(itemWidth - 6.dp)
-                .padding(vertical = 5.dp)
-                .fillMaxHeight()
+        val slotWidthPx = widthPx / count
+        if (lens != null && barLook != null) {
+            // 单独一层，记住同一个修饰：图标变色、水滴滑动都不会让整条玻璃重画。
+            val glass = remember(lens, barLook) { Modifier.barLens(lens, barLook, 32.dp) }
+            Spacer(Modifier.matchParentSize().then(glass))
+        }
+        val seat = Modifier.align(Alignment.CenterStart)
+            .width(itemWidth - 6.dp)
+            .padding(vertical = 5.dp)
+            .fillMaxHeight()
+        if (lens == null) Box(
+            seat
                 // State is read only by the layer block: finger motion updates the RenderNode
                 // without recomposing or remeasuring the bar and its four tab contents.
                 .graphicsLayer {
@@ -204,8 +218,7 @@ fun WhaleSlidingBottomBar(
                     },
                 ),
         )
-        val slotWidthPx = widthPx / count
-        Row(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize().seenThroughDroplet(lens)) {
             repeat(count) { index ->
                 Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) {
                     WhaleBottomBarTab(
@@ -223,6 +236,32 @@ fun WhaleSlidingBottomBar(
                     )
                 }
             }
+        }
+        if (lens != null && barLook != null) {
+            // 水滴压在图标上面，里面的图标和字是透过它看到的。
+            var stretch by remember { mutableFloatStateOf(0f) }
+            val tail = remember { DropletTail() }
+            val dropletLook = dropletLook()
+            val droplet = remember(lens, barLook, dropletLook) {
+                Modifier.dropletLens(lens, barLook, dropletLook, 28.dp) {
+                    this.scaleX = scaleX.value * DropletTail.wide(stretch)
+                    this.scaleY = scaleY.value * DropletTail.thin(stretch)
+                }
+            }
+            LaunchedEffect(dragging, settled, slotWidthPx) {
+                var before = withFrameNanos { it }
+                do {
+                    val now = withFrameNanos { it }
+                    stretch = tail.follow(if (dragging) dragOffsetPx else offsetPx.value, slotWidthPx, (now - before) / 1e9f)
+                    before = now
+                } while (dragging || offsetPx.isRunning || stretch > 0f)
+            }
+            Box(
+                // 停在整像素上，透过水滴看到的字才不发虚。
+                seat.graphicsLayer { translationX = round((if (dragging) dragOffsetPx else offsetPx.value) + 3.dp.toPx()) }
+                    .then(droplet)
+                    .border(1.dp, GlassPalette.liquidLensRimBrush(), RoundedCornerShape(28.dp)),
+            )
         }
     }
 }

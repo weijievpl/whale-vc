@@ -684,6 +684,10 @@ object GlassPalette {
         return Brush.verticalGradient(colors = listOf(capsuleTop().copy(alpha = alpha), Surface.copy(alpha = alpha)))
     }
 
+    /** 真折射底栏的底色：和微透胶囊同一个颜色；中间一样厚，靠边变薄（见 [com.rvc.app.ui.liquid.BarLensPolicy]）。 */
+    fun barLensTint(): Color = capsuleTop()
+    fun barLensVeil(): Float = FloatingBarGeometry.capsuleAlpha(isLight())
+
     /** 胶囊描边：浅色液态玻璃用一圈极淡墨线，叠在白卡片上也看得清轮廓；其余沿用各自的描边。 */
     fun liquidCapsuleRimBrush(): Brush = when {
         !layeredGlass() -> SolidColor(LineStrong)

@@ -63,7 +63,7 @@ The WhaleVC liquid-glass navigation and floating-island UI are independently imp
 | androidx.activity:activity-compose | AndroidX | Apache-2.0 | Compose Activity 集成 |
 | androidx.lifecycle:lifecycle-viewmodel-compose | AndroidX | Apache-2.0 | ViewModel + Compose 集成 |
 | androidx.navigationevent:navigationevent-compose | AndroidX | Apache-2.0 | Overlay 组件返回事件分发 |
-| io.github.kyant0:backdrop-android:2.0.0 | Kyant0/AndroidLiquidGlass | Apache-2.0 | 原版Backdrop Compose运行库；本项目锁定2.0.0，不包含2.0.2 |
+| io.github.kyant0:backdrop-android:2.0.0 | Kyant0/AndroidLiquidGlass | Apache-2.0 | 原版Backdrop Compose运行库；本项目锁定2.0.0，不包含2.0.2；v0.9.8 起只用于底部导航胶囊的背景采样（`ui/liquid/BarLens.kt`），折射着色器为本项目自写 |
 | io.github.kyant0:capsule:2.1.3 | Kyant0/Capsule (https://github.com/Kyant0/Capsule) | Apache-2.0 | 依赖 POM 声明 Apache-2.0 |
 | dev.chrisbanes.haze:haze:1.5.3 | Chris Banes/Haze (https://github.com/chrisbanes/haze) | Apache-2.0 | 依赖 POM 声明 Apache-2.0 |
 | com.materialkolor:material-kolor:2.1.1 | Jordond/MaterialKolor (https://github.com/jordond/materialkolor) | MIT | 依赖 POM 声明 MIT |

@@ -40,7 +40,6 @@ class GlassPaletteColorGuardTest {
         "com/rvc/app/ui/design/WhaleGlassCard.kt" to (0 to 7),
         "com/rvc/app/ui/design/WhaleStatusPill.kt" to (4 to 0),
         "com/rvc/app/ui/design/WhaleTitaniumEasterEgg.kt" to (0 to 1),
-        "com/rvc/app/ui/liquid/WhaleLiquidGlass.kt" to (0 to 0),
     )
 
     private val hexLiteral = Regex("0x[0-9A-Fa-f]{8}")
