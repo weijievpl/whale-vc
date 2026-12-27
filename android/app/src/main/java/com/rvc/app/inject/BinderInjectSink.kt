@@ -3,9 +3,10 @@ package com.rvc.app.inject
 /** Binder 推送端口（WhaleShizukuLauncher 实现；单测注入假实现）。 */
 interface BinderPushPort {
     fun livePush(pcm: ShortArray)
-    /** PR-D3C：按区间推送，生产实现复用预分配字节缓冲，避免每块分配。默认实现仅供测试替身。 */
-    fun livePush(pcm: ShortArray, offset: Int, len: Int) {
+    /** PR-D3C：按区间推送，生产实现复用预分配字节缓冲，避免每块分配。默认实现仅供测试替身。返回对面收下了没有。 */
+    fun livePush(pcm: ShortArray, offset: Int, len: Int): Boolean {
         livePush(pcm.copyOfRange(offset, offset + len))
+        return true
     }
     fun isBound(): Boolean
 }
@@ -43,13 +44,14 @@ class BinderInjectSink(
                 // Mono s16le uses 2 Binder bytes/sample; stereo expansion happens in shell.
                 val chunk = minOf(remain, maxChunkBytes / 2)
                 // PR-D3C：直接按区间推送，不再为每个分块 new ShortArray。
-                port.livePush(pcm, off, chunk) // 内部 transact 失败时静默吞掉（见 livePush）
+                val taken = port.livePush(pcm, off, chunk)
                 if (!port.isBound()) {
                     // binder 已死：撤 registered（调用方 VirtualMicEngine.writeRvcOutput 的门禁会看到），本帧按丢弃计
                     onBinderDead()
                     return 0
                 }
-                sent += chunk
+                // 事务没成但注入进程还在：这一块丢了，不能算送到。
+                if (taken) sent += chunk
                 off += chunk
                 remain -= chunk
             }

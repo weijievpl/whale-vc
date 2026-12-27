@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -43,6 +44,11 @@ private const val OLD_VOICE = "旧版音色无法使用，请用原来的 .pth �
 private const val NEED_SHIZUKU = "请先在 Shizuku 里授权鲸变，或改用 Root、仅试听"
 /** 通道在这台手机上接通过一次：之后再接不上就是断了，不是还没设置。 */
 private const val CHANNEL_WORKED = "channel_worked_once"
+
+/** 多久核对一次通道（只读内存）；不在了多久才算真断；每几次问一回注入进程。 */
+private const val ROUTE_LOOK_MS = 500L
+private const val ROUTE_GONE_MS = 3_000L
+private const val ASK_EVERY = 4
 private const val LISTEN_ONLY = "「仅试听」不接管麦克风，需要换成 Shizuku 或 Root"
 
 /**
@@ -2015,6 +2021,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 // 过期停机整体跳过时，绝不让旧协程清新会话 UI 状态。
                 if (teardownRan) {
                     _halActive.value = false
+                    _channel.update { it.closed() }
                     _injectRunning.value = false
                     _injectOpening.value = false
                     _notice.value = noticeMsg
@@ -2100,7 +2107,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             // 警告 / 失败与启动期结束后的运行期事件照常弹（EngineStartNoticeGate）。
             startNoticeGate.begin(android.os.SystemClock.elapsedRealtime())
             _engineStartStatus.value = EngineStartNoticeGate.STARTING_TEXT
-            _channel.value = ChannelTrack()
+            _channel.value = VirtualMicEngine.liveRoute().let { if (it == null) ChannelTrack() else ChannelTrack().opened(it) }
             _micTrouble.value = null
             AppAudioPreview.start(
                 context = getApplication(),
@@ -2157,7 +2164,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     } catch (t: Throwable) {
                         // 自动注入是可选路径：任何探测/后端异常都不能中断已启动的本机变声，但要让人知道对方听不到。
                         debugLog("[一键变声] 自动注入异常，本机试听继续：${t.message ?: t.javaClass.simpleName}")
-                        _channel.update { it.failed(PlainWords.why(t)) }
+                        if (VirtualMicEngine.liveRoute() == null) _channel.update { it.failed(PlainWords.why(t)) }
                     }
                     _channel.update { it.settle() }
                 }
@@ -4591,8 +4598,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun noteChannel(ok: Boolean, err: String?) {
-        _channel.update { if (ok) it.opened() else it.failed(err) }
+        // 刚登记成功就断了也有可能：拿不到活着的通道，就不能算接通。
+        val route = if (ok) VirtualMicEngine.liveRoute() else null
+        _channel.update { if (route != null) it.opened(route) else it.failed(err ?: VirtualMicEngine.lastError) }
         if (ok && !core.prefs.getBoolean(CHANNEL_WORKED, false)) core.prefs.edit().putBoolean(CHANNEL_WORKED, true).apply()
+    }
+
+    /** 「先接通」：不等其他应用录音，现在就把通道打开。 */
+    fun connectChannel() {
+        viewModelScope.launch { setInjectRunning(true)?.let { _notice.value = it } }
     }
 
     /** 「重连 Shizuku」「重新接通」：还差哪一步就带去做哪一步，不差了就当场重接。 */
@@ -4667,7 +4681,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             noteChannel(ok, err)
             _injectRunning.value = ok
             _injectOpening.value = false
-            _notice.value = if (ok) "通道已打开，其他 App 会听到变声后的声音" else "通道打开失败：${PlainWords.reason(err)}"
+            _notice.value = if (ok) "通道已打开，等应用录音；灯变绿才是真的在送声" else "通道打开失败：${PlainWords.reason(err)}"
             if (ok) startInjectWatchdog()
         }
         when (_injectMode.value) {
@@ -4697,26 +4711,57 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      * 但 _injectRunning 这个 StateFlow 只在"用户操作"时更新，之后永远不醒。
      * 用户于是对着一个假状态折腾 —— 这就是"哪哪不对"的直接来源。
      *
-     * 现在每 3 秒核对一次真实状态，一旦发现断开就立刻：
-     *   ① 把 UI 状态改成"未启用（已断开）"
-     *   ② 给出原因（lastError，由 write() 失败路径写入）
+     * 断开的那一刻由 [VirtualMicEngine.lostGen] 直接通知（见 [onRouteLost]），这里是兜底，同时核对声音有没有真的写进去：
+     *   ① 每半秒只读内存：写不进去、或者通道已经不在，绿灯当场撤掉
+     *   ② 每两秒在 IO 线程问一次注入进程是不是还在送声：它活着却停了，这边写多少都进不了对方
      */
     private fun startInjectWatchdog() {
         injectWatchdog?.cancel()
         injectWatchdog = viewModelScope.launch {
+            var gone = 0
+            var looks = 0
+            var asking: kotlinx.coroutines.Job? = null
             while (true) {
-                kotlinx.coroutines.delay(3000)
+                kotlinx.coroutines.delay(ROUTE_LOOK_MS)
                 if (!_injectRunning.value) break
-                if (!VirtualMicEngine.isRunning()) {
-                    val why = VirtualMicEngine.lastError ?: "helper 已退出"
-                    _channel.update { it.failed(why) }
-                    _injectRunning.value = false
-                    _notice.value = "通道已断开：${PlainWords.reason(why)}；请重新打开"
-                    debugLog("[watchdog] 注入通道断开：$why")
+                // 换录音源时会先拆再建，这期间没有通道是正常的。
+                if (_injectOpening.value) { gone = 0; continue }
+                val route = VirtualMicEngine.liveRoute()
+                if (route == null) {
+                    _channel.update { track -> track.route?.let { track.delivered(it.gen, Delivery.STALE) } ?: track }
+                    // 主动停下时也会有一小会儿是这样，满三秒还没人收拾才算断了。
+                    if (++gone * ROUTE_LOOK_MS < ROUTE_GONE_MS) continue
+                    dropRoute(VirtualMicEngine.lastError ?: "helper 已退出")
                     break
+                }
+                gone = 0
+                val delivery = VirtualMicEngine.delivery()
+                _channel.update { it.delivered(route.gen, delivery) }
+                if (++looks % ASK_EVERY == 0 && asking?.isActive != true &&
+                    VirtualMicEngine.currentMode == InjectMode.SHIZUKU
+                ) {
+                    asking = launch(Dispatchers.IO) {
+                        val stopped = WhaleShizukuLauncher.injectorStopped() ?: return@launch
+                        // 问的这会儿可能已经换了一代或正在重开，按代次收，不会误伤新的。
+                        if (!_injectOpening.value) VirtualMicEngine.releaseGenerationForFuse(getApplication(), route.gen, stopped)
+                    }
                 }
             }
         }
+    }
+
+    /** 第 [gen] 代自己断了：绿灯当场撤掉，说清原因。已经换了一代就不理。 */
+    private fun onRouteLost(gen: Int) {
+        if (_channel.value.route?.gen != gen || VirtualMicEngine.runningGeneration() == gen) return
+        val why = VirtualMicEngine.lastError ?: "helper 已退出"
+        dropRoute(why)
+    }
+
+    private fun dropRoute(why: String) {
+        _channel.update { it.failed(why) }
+        _injectRunning.value = false
+        _notice.value = "通道已断开：${PlainWords.reason(why)}；请重新打开"
+        debugLog("[watchdog] 注入通道断开：$why")
     }
 
     /** 连通性自检。 */
@@ -4735,10 +4780,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private fun restoreInjectAuto() {
         _injectAuto.value = core.prefs.getBoolean("inject_auto", true)
     }
-
-    /** 当前正在录音的目标 App（给 UI 显示"正在为谁注入"）。 */
-    private val _injectTargetsLive = MutableStateFlow<List<String>>(emptyList())
-    val injectTargetsLive: StateFlow<List<String>> = _injectTargetsLive.asStateFlow()
 
     private var arbiterJob: kotlinx.coroutines.Job? = null
     private var lastActiveMs = 0L
@@ -4807,7 +4848,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private fun stopArbiter() {
         arbiterJob?.cancel()
         arbiterJob = null
-        _injectTargetsLive.value = emptyList()
+        _channel.update { it.unseen() }
     }
 
     /** 【性能 P8】仲裁循环当前是否事件驱动（tickArbiter 据此决定冷却起算点）。 */
@@ -4834,6 +4875,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun tickArbiter(): Long? = withContext(Dispatchers.IO) {
         val selfUid = getApplication<Application>().applicationInfo.uid
         val activityLines = readRecordActivity()
+        // 读的这一会儿按需接管可能已经关了，迟到的结果不能再写回去。
+        ensureActive()
         if (activityLines == null) {
             // Permission/command failure is not an empty activity snapshot. Preserve any user-open
             // route and skip this poll rather than interpreting denied access as no targets.
@@ -4843,7 +4886,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             _channel.update { it.unread(why) }
             return@withContext null
         }
-        _channel.update { it.read() }
         val active = InjectArbiter.replay(activityLines)
         val targets = InjectArbiter.targets(active, selfUid)
         lastActiveMs = InjectArbiterPacer.lastActiveAfterRead(
@@ -4858,9 +4900,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         takeoverHold.observe(targets, uptimeMs)
         if (targets.isNotEmpty()) arbiterKeepMs = AppCaptureTable.keepMs(targets.map { it.pkg })
         micSightings.observe(targets, inCall = targets.isNotEmpty() && phoneInCallMode(), uptimeMs)
-        _injectTargetsLive.value = targets.map {
-            it.pkg.ifEmpty { "uid=${it.uid}" } + "（${it.src}）"
-        }
 
         val open = VirtualMicEngine.isRunning()
         val action = InjectArbiter.decide(
@@ -4880,6 +4919,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             // T-130：目标刚录完又在通话模式里开录（典型是 QQ 连发语音），现在拆 / 建注入会打断它的录音，先缓一缓。
             val holdMs = takeoverHold.remainingMs(action.targetUids, phoneInCallMode(), uptimeMs)
             if (holdMs > 0L) {
+                _channel.update { track -> track.read(targets, held = targets.filter { track.route?.covers(it) != true }.map { it.uid }.toSet()) }
                 if (!takeoverHeld) {
                     takeoverHeld = true
                     _notice.value = InjectTakeoverHold.NOTICE
@@ -4889,6 +4929,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         takeoverHeld = false
+        _channel.update { it.read(targets) }
         when (action) {
             is InjectArbiter.Action.Open -> {
                 micSightings.onTakeover(targets)
@@ -4927,12 +4968,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 开着变声时，对方听不听得见。全应用只算这一次，见 [MicCheck]。 */
     internal val micCheck: StateFlow<MicCheck.Verdict?> = combine(
-        combine(_halActive, _engineStartStatus, _injectOpening, _injectRunning, _injectMode) { on, starting, opening, injecting, mode ->
-            MicFacts(on, starting != null || opening, mode, injecting, onDemand = false, channel = ChannelTrack())
+        combine(_halActive, _engineStartStatus, _injectOpening, _injectMode) { on, starting, opening, mode ->
+            MicFacts(on, starting != null || opening, mode, onDemand = false, channel = ChannelTrack())
         },
-        _injectAuto, _channel, _micTrouble, _injectTargetsLive,
-    ) { facts, onDemand, channel, mic, live ->
-        MicCheck.judge(facts.copy(onDemand = onDemand, channel = channel, mic = mic, live = live.map { it.substringBefore("（") }))
+        _injectAuto, _channel, _micTrouble,
+    ) { facts, onDemand, channel, mic ->
+        MicCheck.judge(facts.copy(onDemand = onDemand, channel = channel, mic = mic))
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** 仲裁器最近一次建立注入时用的 preset 集合（用于判断"要不要重建"）。 */
@@ -4970,6 +5011,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 RvcAudioService.showReach(getApplication(), verdict)
             }
         }
+        viewModelScope.launch { VirtualMicEngine.lostGen.collect { onRouteLost(it) } }
         restoreInjectAuto()
         restoreInjectComfort()
         restoreAcousticTuning()

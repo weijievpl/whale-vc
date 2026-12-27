@@ -30,27 +30,40 @@ internal enum class ChannelFault { NOT_SET_UP, UNREACHABLE, FAILED, MIC, ENGINE 
 internal data class ChannelLoss(val fault: ChannelFault, val why: String)
 
 /**
- * 这一次开变声以来，通往其他应用的通道走到了哪（纯 JVM）。每一步都由真的发生过的事推进，不靠猜。
+ * 这一次开变声以来，通往其他应用的通道走到了哪（纯 JVM）。全应用只有这一份，每一步都由真的发生过的事推进，不靠猜。
  *
  * [settled]：开变声时那次自动接通已经有结果了。[listening]：读得到其他应用有没有在录音，按需接管才靠得住。
+ * 三组应用分开记：[observed] 看到在录音的，[holding] 看到了但要缓几秒再接管的，[covered] 当前这条通道真的盖住的。
+ * [route] 带着代次：上一代迟到的消息（断了、写成功了）改不动这一代。
  */
 internal data class ChannelTrack(
     val settled: Boolean = false,
     val listening: Boolean = false,
     val loss: ChannelLoss? = null,
+    val route: InjectRoute? = null,
+    val delivery: Delivery = Delivery.PENDING,
+    val observed: List<InjectArbiter.Rec> = emptyList(),
+    val holding: Set<Int> = emptySet(),
     private val missed: Int = 0,
 ) {
-    fun opened() = copy(settled = true, loss = null, missed = 0)
+    /** 正录到变声的应用。 */
+    val covered: List<InjectArbiter.Rec> get() = observed.filter { it.uid !in holding && route?.covers(it) == true }
+
+    /** 连着几次都读不到，不是刚开始还没读。 */
+    val blind: Boolean get() = !listening && missed >= MISSES
+
+    /** 这一代登记成功。声音到没到另算，见 [delivered]。 */
+    fun opened(route: InjectRoute) = copy(settled = true, loss = null, route = route, delivery = Delivery.PENDING, holding = emptySet())
 
     /** 正常关上：用户关的，或者对方录完了。 */
-    fun closed() = copy(settled = true, loss = null)
+    fun closed() = copy(settled = true, loss = null).unrouted()
 
     /** 自动接通走完了。没成的话原因已经记下，这里不动它。 */
     fun settle() = copy(settled = true)
 
     /** Shizuku / Root 现在用不了。[worked] = 以前接通过：那就是断了，不是还没设置。 */
     fun notReady(why: String, worked: Boolean) =
-        copy(settled = true, loss = ChannelLoss(if (worked) ChannelFault.UNREACHABLE else ChannelFault.NOT_SET_UP, why))
+        copy(settled = true, loss = ChannelLoss(if (worked) ChannelFault.UNREACHABLE else ChannelFault.NOT_SET_UP, why)).unrouted()
 
     /** 去接了，没接上；或者接上之后断了。[raw] 是引擎或通道自己的话。 */
     fun failed(raw: String?): ChannelTrack {
@@ -60,22 +73,41 @@ internal data class ChannelTrack(
             said == InputDeadFuse.INPUT_DEAD_REASON || said == BluetoothMicGuard.FUSE_REASON -> ChannelFault.MIC
             else -> ChannelFault.FAILED
         }
-        return copy(settled = true, loss = ChannelLoss(fault, PlainWords.reason(raw)))
+        return copy(settled = true, loss = ChannelLoss(fault, PlainWords.reason(raw))).unrouted()
     }
 
-    /** 读到了其他应用的录音情况：说明 Shizuku / Root 又能用了。接通失败的原因不因此消失，要真接上才算。 */
-    fun read() = copy(
+    /** 第 [gen] 代断了。说的不是当前这一代就不理。 */
+    fun died(gen: Int, raw: String?): ChannelTrack = if (route?.gen == gen) failed(raw) else this
+
+    /** 第 [gen] 代最近有没有写成功。 */
+    fun delivered(gen: Int, now: Delivery): ChannelTrack = if (route?.gen == gen) copy(delivery = now) else this
+
+    /**
+     * 读到了其他应用的录音情况：[seen] 是此刻在录音的，其中 [held] 要缓几秒再接管。
+     * 读得到说明 Shizuku / Root 又能用了；接通失败的原因不因此消失，要真接上才算。
+     */
+    fun read(seen: List<InjectArbiter.Rec> = emptyList(), held: Set<Int> = emptySet()) = copy(
         listening = true,
         missed = 0,
+        observed = seen,
+        holding = held,
         loss = loss?.takeIf { it.fault != ChannelFault.NOT_SET_UP && it.fault != ChannelFault.UNREACHABLE },
     )
 
-    /** 没读到。偶尔一次是手机忙，连着 [MISSES] 次才算断了。 */
+    /**
+     * 没读到。偶尔一次是手机忙，连着 [MISSES] 次，之前看到的就不作数了。
+     * 通道还开着时只是看不见谁在录音，不算断；通道关着，那就是断了。
+     */
     fun unread(why: String): ChannelTrack {
         val times = missed + 1
         if (times < MISSES) return copy(missed = times)
-        return copy(missed = times, listening = false, loss = loss ?: ChannelLoss(ChannelFault.UNREACHABLE, why))
+        return unseen().copy(missed = times, loss = loss ?: if (route == null) ChannelLoss(ChannelFault.UNREACHABLE, why) else null)
     }
+
+    /** 不再看谁在录音了：按需接管关了，或者变声停了。 */
+    fun unseen() = copy(listening = false, missed = 0, observed = emptyList(), holding = emptySet())
+
+    private fun unrouted() = copy(route = null, delivery = Delivery.PENDING, holding = emptySet())
 
     companion object {
         const val MISSES = 3
@@ -87,24 +119,33 @@ internal data class MicFacts(
     /** 引擎还在启动，或者通道正在打开。 */
     val busy: Boolean,
     val mode: InjectMode,
-    val injectRunning: Boolean,
     /** 其他应用一录音就自动接管。 */
     val onDemand: Boolean,
     val channel: ChannelTrack,
     val mic: MicTrouble? = null,
-    /** 正在录音的应用的包名。 */
-    val live: List<String> = emptyList(),
 )
 
 /**
- * 开着变声时，对方到底听不听得见（纯 JVM）。只有三种答案，页头、主卡、灵动岛和通知栏都用这一个，
- * 谁也不许自己另算；答不上来（还在启动、还没查清）就返回 null，不先报喜。
+ * 开着变声时，对方到底听不听得见（纯 JVM）。页头、主卡、底栏、灵动岛、通知栏和开发者卡都用这一个结论，
+ * 谁也不许自己另算；答不上来（还在启动、还没查清）就返回 null，界面上是灰的，不先报喜。
+ *
+ * 只有一种情形亮绿：正在录音的应用都被当前这一代通道盖住，而且刚刚真的写进去过声音。
  */
 internal object MicCheck {
-    enum class Reach(val tone: WhaleTone) { READY(WhaleTone.OK), LISTEN_ONLY(WhaleTone.WARN), BROKEN(WhaleTone.DANGER) }
+    /** [label] 给放不下整句的地方用：页头胶囊、开发者卡。 */
+    enum class Reach(val tone: WhaleTone, val label: String) {
+        SENDING(WhaleTone.OK, "正在送声"),
+        /** 还没有应用在录音，或者没法确认送到了。 */
+        WAITING(WhaleTone.WARN, "还没送出去"),
+        /** 有应用正在录音，录到的是原声。 */
+        MISSED(WhaleTone.WARN, "有应用没接上"),
+        LISTEN_ONLY(WhaleTone.WARN, "仅本机试听"),
+        BROKEN(WhaleTone.DANGER, "对方听不到变声"),
+    }
 
     enum class Fix(val label: String) {
         SETUP("让对方也听到"),
+        CONNECT("先接通"),
         SHIZUKU("重连 Shizuku"),
         CHANNEL("重新接通"),
         BLUETOOTH("检查蓝牙麦"),
@@ -112,24 +153,59 @@ internal object MicCheck {
         MODEL("重载模型"),
     }
 
-    /** [brief] 给灵动岛和通知栏：人在别的应用里，只看得到这一句。一切正常时不用多说，为 null。 */
-    data class Verdict(val reach: Reach, val title: String, val detail: String, val fixes: List<Fix> = emptyList(), val brief: String? = null)
+    /** [brief] 给灵动岛和通知栏：人在别的应用里，只看得到这一句，所以每种结论都得有。 */
+    data class Verdict(val reach: Reach, val title: String, val detail: String, val fixes: List<Fix> = emptyList(), val brief: String = title)
+
+    /** 只有一个点可以亮的地方亮什么颜色：没查清就是灰的。 */
+    fun lamp(reach: Reach?): WhaleTone = reach?.tone ?: WhaleTone.NEUTRAL
 
     fun judge(facts: MicFacts): Verdict? {
+        val channel = facts.channel
         if (!facts.running || facts.busy) return null
         // 麦克风没声音，通道再通对方也听不到，先说它。
-        if (facts.mic != null) return micSilent(facts.mic, facts.injectRunning)
-        if (facts.injectRunning) return ready(facts)
-        if (!facts.channel.settled) return null
+        if (facts.mic != null) return micSilent(facts.mic, channel.route != null)
+        if (!channel.settled) return null
         val takesOver = facts.mode == InjectMode.SHIZUKU || facts.mode == InjectMode.ROOT
-        val loss = facts.channel.loss
+        val loss = channel.loss
         return when {
             !takesOver || loss?.fault == ChannelFault.NOT_SET_UP -> LISTENING
             loss != null -> broken(loss, facts.mode)
-            !facts.onDemand -> LISTENING
-            facts.channel.listening -> ready(facts)
+            channel.observed.isNotEmpty() -> recording(channel)
+            channel.route == null -> if (!facts.onDemand) LISTENING else if (channel.listening) UNCONNECTED else null
+            !facts.onDemand -> UNSEEN
+            channel.listening -> IDLE
+            channel.blind -> UNREADABLE
             else -> null
         }
+    }
+
+    /** 有应用在录音：盖住的和没盖住的分开说，点名只点真的盖住的。 */
+    private fun recording(channel: ChannelTrack): Verdict? {
+        val covered = channel.covered
+        val missed = channel.observed - covered.toSet()
+        if (missed.isEmpty()) return when (channel.delivery) {
+            Delivery.PENDING -> null
+            Delivery.FRESH -> names(covered).let {
+                Verdict(Reach.SENDING, "正向${it}送声", "变声后的声音正在送进$it。想确认效果，先给自己发一条语音听听。")
+            }
+            Delivery.STALE -> Verdict(
+                Reach.WAITING, "声音没有送过去", "通道开着，但这几秒没有声音送进${names(covered)}。一直这样就重新开启变声。", listOf(Fix.RESTART),
+            )
+        }
+        val left = names(missed)
+        val why = if (missed.any { it.uid in channel.holding }) {
+            "它刚录完又进了通话，要等几秒再接管，免得打断录音。先别说话，等这里变绿。"
+        } else {
+            "通道还没有盖住它的录音。先别说话，等这里变绿；一直不变就停下录音再录一次。"
+        }
+        val sending = if (covered.isNotEmpty() && channel.delivery == Delivery.FRESH) "，${names(covered)}已接上" else ""
+        return Verdict(Reach.MISSED, "${left}录到的是原声", why, brief = "${left}录到的是原声$sending")
+    }
+
+    /** 最多点两个名字，叫不出名字的合成一个「其他应用」。 */
+    private fun names(recs: List<InjectArbiter.Rec>): String {
+        val all = recs.map { AppCaptureTable.row(it.pkg)?.name ?: "其他应用" }.distinct()
+        return if (all.size <= 2) all.joinToString("和") else "${all.take(2).joinToString("、")}等 ${recs.size} 个应用"
     }
 
     /** 变声没能开启或中途断了时，能一下解决的直接给按钮；看不准的返回 null，让人去设置里查。 */
@@ -146,24 +222,31 @@ internal object MicCheck {
         Reach.LISTEN_ONLY, "仅本机试听", "声音没有送进其他应用，$ORIGINAL。", listOf(Fix.SETUP), brief = "仅试听，对方听到的是原声",
     )
 
-    private fun ready(facts: MicFacts): Verdict {
-        val names = facts.live.map { AppCaptureTable.row(it)?.name ?: "其他应用" }.distinct()
-        val detail = when {
-            facts.injectRunning && names.isNotEmpty() -> "${names.joinToString("、")}正在用你变声后的声音。"
-            facts.injectRunning -> "已授权，通道已接通，等微信或游戏打开麦克风。"
-            else -> "已授权，微信或游戏一打开麦克风就接上。"
-        }
-        return Verdict(Reach.READY, "已就绪，对方能听到变声", detail)
-    }
+    /** 按需接管候着，但一条通道也没开。人还在鲸变里时直接切走，本机试听会停下（[BackgroundMicPolicy]）。 */
+    private val UNCONNECTED = Verdict(
+        Reach.WAITING, "还没接通其他应用", "现在开口，对方听到的可能是原声。先接通再切应用：直接切走，变声会停下。", listOf(Fix.CONNECT), brief = "还没接通，开口可能是原声",
+    )
 
-    private fun micSilent(mic: MicTrouble, injectRunning: Boolean): Verdict {
-        val now = if (injectRunning) "对方现在听不到你。" else ""
+    private val IDLE = Verdict(
+        Reach.WAITING, "通道接好了，还没有应用录音", "去微信或游戏里打开麦克风。这里变绿，才是真的在送声。", brief = "通道已接通，等应用录音",
+    )
+
+    private val UNSEEN = Verdict(
+        Reach.WAITING, "通道开着，没法确认对方听到什么", "关着按需接管时，看不到哪个应用在录音。先给自己发一条语音听听。", brief = "通道开着，没法确认送到了",
+    )
+
+    private val UNREADABLE = Verdict(
+        Reach.WAITING, "通道开着，没法确认对方听到什么", "暂时读不到哪个应用在录音。先给自己发一条语音听听。", brief = "通道开着，没法确认送到了",
+    )
+
+    private fun micSilent(mic: MicTrouble, connected: Boolean): Verdict {
+        val now = if (connected) "对方现在听不到你。" else ""
         return when (mic) {
             MicTrouble.BLUETOOTH -> Verdict(
-                Reach.BROKEN, "麦克风没有声音", "可能被蓝牙设备占着，断开它，或关掉它的通话音频。$now", listOf(Fix.BLUETOOTH, Fix.RESTART), "麦克风没有声音",
+                Reach.BROKEN, "麦克风没有声音", "可能被蓝牙设备占着，断开它，或关掉它的通话音频。$now", listOf(Fix.BLUETOOTH, Fix.RESTART),
             )
             MicTrouble.SILENT -> Verdict(
-                Reach.BROKEN, "麦克风没有声音", "可能正被别的应用占用，或者在控制中心里被关掉了。$now", listOf(Fix.RESTART), "麦克风没有声音",
+                Reach.BROKEN, "麦克风没有声音", "可能正被别的应用占用，或者在控制中心里被关掉了。$now", listOf(Fix.RESTART),
             )
         }
     }

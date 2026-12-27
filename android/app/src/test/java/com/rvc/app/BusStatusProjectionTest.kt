@@ -7,6 +7,7 @@ package com.rvc.app
 import com.rvc.app.inject.InjectMode
 import com.rvc.app.ui.design.WhaleStatusPillPolicy
 import java.io.File
+import com.rvc.app.ui.design.WhaleTone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -17,10 +18,10 @@ class BusStatusProjectionTest {
     private fun pill(reach: MicCheck.Reach?, running: Boolean = true, mode: InjectMode = InjectMode.SHIZUKU) =
         BusStatusProjection.channelPill(running = running, injectOpening = false, injectMode = mode, reach = reach)
 
-    private fun tile(reach: MicCheck.Reach?, injecting: Boolean = false) =
-        BusStatusProjection.injectTile(running = true, injectRunning = injecting, reach = reach, injectStats = "48.0k/s")
+    private fun tile(reach: MicCheck.Reach?) =
+        BusStatusProjection.injectTile(running = true, reach = reach, injectStats = "48.0k/s")
 
-    /** 仅试听不是坏了，但对方听到的是原声：标黄，不能和「已就绪」一样是绿的。 */
+    /** 仅试听不是坏了，但对方听到的是原声：标黄，不能和「正在送声」一样是绿的。 */
     @Test
     fun listeningOnlyIsAmberEverywhere() {
         assertEquals("仅本机试听" to WhaleStatusPillPolicy.Health.Warn, pill(MicCheck.Reach.LISTEN_ONLY).let { it.label to it.health })
@@ -32,10 +33,31 @@ class BusStatusProjectionTest {
     @Test
     fun aBrokenChannelIsRedAndAReadyOneIsGreen() {
         assertEquals("对方听不到变声" to WhaleStatusPillPolicy.Health.Danger, pill(MicCheck.Reach.BROKEN).let { it.label to it.health })
-        assertEquals("通道已就绪" to WhaleStatusPillPolicy.Health.Normal, pill(MicCheck.Reach.READY).let { it.label to it.health })
+        assertEquals("正在送声" to WhaleStatusPillPolicy.Health.Normal, pill(MicCheck.Reach.SENDING).let { it.label to it.health })
         assertTrue(tile(MicCheck.Reach.BROKEN).warn)
-        assertEquals("按需接管时通道关着也算正常", false, tile(MicCheck.Reach.READY).warn)
-        assertTrue(tile(MicCheck.Reach.READY, injecting = true).on)
+        assertEquals("48.0k/s" to true, tile(MicCheck.Reach.SENDING).let { it.value to it.on })
+    }
+
+    /** 顶栏、主卡、底栏、开发者卡对同一个结论必须是同一种颜色；绿的只有「正在送声」，没查清一律是灰的。 */
+    @Test
+    fun everyLampShowsTheSameVerdict() {
+        val health = mapOf(
+            WhaleTone.OK to WhaleStatusPillPolicy.Health.Normal, WhaleTone.WARN to WhaleStatusPillPolicy.Health.Warn,
+            WhaleTone.DANGER to WhaleStatusPillPolicy.Health.Danger, WhaleTone.NEUTRAL to WhaleStatusPillPolicy.Health.Idle,
+        )
+        for (reach in MicCheck.Reach.entries + null) {
+            val lamp = MicCheck.lamp(reach)
+            val green = reach == MicCheck.Reach.SENDING
+            assertEquals("$reach", green, lamp == WhaleTone.OK)
+            assertEquals("$reach 顶栏", health.getValue(lamp), pill(reach).health)
+            val hero = BusStatusProjection.heroState(true, fault = reach == MicCheck.Reach.BROKEN, starting = false, failedLabel = null, reach = reach)
+            assertEquals("$reach 主卡", lamp, hero.second)
+            assertEquals("$reach 开发者卡", green, tile(reach).on)
+            assertEquals("$reach 只有绿灯和没查清时才光写变声中", green || reach == null, hero.first == "变声中")
+        }
+        assertEquals("启动失败" to WhaleTone.DANGER, BusStatusProjection.heroState(false, false, false, "启动失败", null))
+        assertEquals("启动中" to WhaleTone.INFO, BusStatusProjection.heroState(true, false, true, null, null))
+        assertEquals("待命" to WhaleTone.NEUTRAL, BusStatusProjection.heroState(false, false, false, null, null))
     }
 
     @Test
@@ -97,7 +119,7 @@ class BusStatusProjectionTest {
     fun theChainCardOnlySaysWhatItsIconsCannot() {
         val fast = BusStatusProjection.latencyView(true, 150L, 210L, blockBudgetMs = 300, outRingMs = 60)
         fun notes(
-            running: Boolean = true, rack: Boolean = true, work: Long = 150L, reach: MicCheck.Reach? = MicCheck.Reach.READY,
+            running: Boolean = true, rack: Boolean = true, work: Long = 150L, reach: MicCheck.Reach? = MicCheck.Reach.SENDING,
         ) = BusStatusProjection.stationNotes(running, rack, work, reach).let { listOf(it.rack, it.voice, it.channel) }
 
         assertEquals("没开变声时没有要补充的", null, BusStatusProjection.chainSummary(false, false, fast))
@@ -109,6 +131,8 @@ class BusStatusProjectionTest {
         assertEquals("通道没接通由那一节自己标，标题不再说一遍", null, BusStatusProjection.chainSummary(true, true, fast))
         assertEquals("没接通", notes(reach = MicCheck.Reach.BROKEN)[2])
         assertEquals("仅试听", notes(reach = MicCheck.Reach.LISTEN_ONLY)[2])
+        assertEquals("没送出", notes(reach = MicCheck.Reach.WAITING)[2])
+        assertEquals("没接上", notes(reach = MicCheck.Reach.MISSED)[2])
         val words = notes(reach = MicCheck.Reach.BROKEN, rack = false) + notes(reach = MicCheck.Reach.LISTEN_ONLY) + listOf(fast.badgeLabel, fast.bufferNoteText, fast.singleBlockText, fast.queueLagText, fast.budgetText)
         for (word in words) assertTrue(word, word.isEmpty() || PlainWords.isPlain(word) || Regex("\\d+ ms").matches(word))
     }

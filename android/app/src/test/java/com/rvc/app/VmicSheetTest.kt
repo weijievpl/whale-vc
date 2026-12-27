@@ -21,19 +21,19 @@ class VmicSheetTest {
         mode: InjectMode = InjectMode.SHIZUKU,
         running: Boolean = false,
         opening: Boolean = false,
-        auto: Boolean = true,
-        live: List<String> = emptyList(),
+        verdict: MicCheck.Verdict? = null,
         granted: Boolean = true,
         root: Boolean = true,
-    ) = p.headline(mode, running, opening, auto, live, granted, root)
+    ) = p.headline(mode, running, opening, verdict, granted, root)
 
     @Test
     fun headlineSpeaksPlainLanguageForEveryState() {
-        assertEquals("正在接管", head(running = true, live = listOf("微信", "QQ")).title)
-        assertEquals("微信 / QQ", head(running = true, live = listOf("微信", "QQ")).detail)
-        assertEquals(VmicChannelPolicy.Tone.LIVE, head(running = true, live = listOf("微信")).tone)
-        assertEquals("待命", head(running = true).title)
-        assertEquals("已接管麦克风", head(running = true, auto = false).title)
+        for (reach in MicCheck.Reach.entries) {
+            val line = head(running = true, verdict = MicCheck.Verdict(reach, "标题", "说明"))
+            assertEquals("通道开着不等于送到了：$reach", reach == MicCheck.Reach.SENDING, line.tone == VmicChannelPolicy.Tone.LIVE)
+        }
+        assertEquals("标题" to "说明", head(verdict = MicCheck.Verdict(MicCheck.Reach.WAITING, "标题", "说明")).let { it.title to it.detail })
+        assertEquals("还没查清", VmicChannelPolicy.Tone.BUSY, head(running = true).tone)
         assertEquals("和页头胶囊说同一句话", BusStatusProjection.INJECT_OPENING_PROGRESS, head(opening = true).title)
         assertEquals(VmicChannelPolicy.Tone.WARN, head(granted = false).tone)
         assertEquals(VmicChannelPolicy.Tone.WARN, head(mode = InjectMode.ROOT, root = false).tone)

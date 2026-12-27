@@ -56,7 +56,7 @@ class EngineStartFailureTest {
         assertNull(BusStatusProjection.startFailure(running = false, starting = false, engineStartError = null))
         val bus = src("GlassBusScreen.kt")
         assertTrue(bus.contains("val startFailure = BusStatusProjection.startFailure(running, starting, engineStartError)"))
-        assertTrue(bus.contains("failedLabel != null -> failedLabel"))
+        assertEquals("启动失败", BusStatusProjection.heroState(running = false, fault = false, starting = false, failedLabel = "启动失败", reach = null).first)
         val card = src("BusHomeCards.kt").substringAfter("internal fun BusFailureCard(").substringBefore("\n}\n")
         assertTrue("原因整句常驻恢复卡，不截断", bus.contains("detail = EngineStartFailure.heroDetail(startFailure),\n") &&
             card.contains("Text(detail, fontSize = WhaleType.Callout, color = GlassPalette.Ink)") && !card.contains("maxLines"))

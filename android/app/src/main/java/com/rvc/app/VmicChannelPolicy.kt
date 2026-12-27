@@ -13,7 +13,7 @@ import com.rvc.app.inject.InjectMode
  * 把同一件事说了三遍。现在顶部只有一行大字状态 + 一行补充 + 唯一主开关；不适用当前模式的选项直接不渲染。
  */
 object VmicChannelPolicy {
-    enum class Tone { LIVE, READY, BUSY, OFF, WARN }
+    enum class Tone { LIVE, BUSY, OFF, WARN }
 
     data class Headline(val title: String, val detail: String, val tone: Tone, val showMainSwitch: Boolean)
 
@@ -28,23 +28,24 @@ object VmicChannelPolicy {
 
     fun rootAvailable(rootType: String?): Boolean = rootType?.trim()?.lowercase()?.let { it !in NO_ROOT } ?: false
 
-    fun headline(
+    internal fun headline(
         mode: InjectMode,
         injectRunning: Boolean,
         injectOpening: Boolean,
-        injectAuto: Boolean,
-        liveTargets: List<String>,
+        verdict: MicCheck.Verdict?,
         shizukuGranted: Boolean,
         rootAvailable: Boolean,
     ): Headline = when {
         mode == InjectMode.NORMAL -> Headline("仅本机试听", "不接管其他 App 的麦克风，对方会听到原声", Tone.OFF, showMainSwitch = false)
         injectOpening -> Headline(BusStatusProjection.INJECT_OPENING_PROGRESS, if (mode == InjectMode.ROOT) "Root" else "Shizuku", Tone.BUSY, showMainSwitch = true)
-        injectRunning && liveTargets.isNotEmpty() -> Headline("正在接管", liveTargets.joinToString(" / "), Tone.LIVE, showMainSwitch = true)
-        injectRunning && injectAuto -> Headline("待命", "目标 App 开麦时自动接管", Tone.READY, showMainSwitch = true)
-        injectRunning -> Headline("已接管麦克风", "所有录音都会听到变声后的声音", Tone.LIVE, showMainSwitch = true)
+        // 断了、麦克风没声音：原因和修复按钮在上面那张卡里，这里不重复。
+        verdict != null && verdict.reach == MicCheck.Reach.BROKEN -> Headline(verdict.reach.label, "原因和修法写在上面", Tone.WARN, showMainSwitch = true)
+        verdict != null && verdict.reach != MicCheck.Reach.LISTEN_ONLY ->
+            Headline(verdict.title, verdict.detail, if (verdict.reach == MicCheck.Reach.SENDING) Tone.LIVE else Tone.WARN, showMainSwitch = true)
+        injectRunning -> Headline(BusStatusProjection.CHECKING_PILL, "通道开着，还没确认声音送到了", Tone.BUSY, showMainSwitch = true)
         mode == InjectMode.SHIZUKU && !shizukuGranted -> Headline("未启用", "需要先在 Shizuku 里授权鲸变", Tone.WARN, showMainSwitch = true)
         mode == InjectMode.ROOT && !rootAvailable -> Headline("未启用", "没有获取到 Root 权限", Tone.WARN, showMainSwitch = true)
-        else -> Headline("未启用", "打开后，其他 App 会听到变声后的声音", Tone.OFF, showMainSwitch = true)
+        else -> Headline("未启用", "打开后，有应用录音时就把变声后的声音送过去", Tone.OFF, showMainSwitch = true)
     }
 
     /** 「按需接管」只在真的会接管时出现。 */

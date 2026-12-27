@@ -23,7 +23,7 @@ class PageHeaderUnificationTest {
             BusStatusProjection.channelPill(running = true, injectOpening = opening, injectMode = InjectMode.SHIZUKU, reach = reach, starting = starting)
         val startingPill = pill(starting = true)
         assertEquals(BusStatusProjection.STARTING_PILL, startingPill.label)
-        assertEquals(WhaleStatusPillPolicy.Health.Warn, startingPill.health)
+        assertEquals("还没有结论，和底栏的点一样是灰的", WhaleStatusPillPolicy.Health.Idle, startingPill.health)
         // 启动期结束后通道仍没接上，才如实报出来。
         assertEquals(WhaleStatusPillPolicy.Health.Danger, pill(starting = false).health)
         assertEquals("正在打开通道…", pill(starting = true, opening = true).label)

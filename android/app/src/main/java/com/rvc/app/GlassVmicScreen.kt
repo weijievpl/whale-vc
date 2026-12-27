@@ -84,7 +84,7 @@ private fun VmicSheetBody(vm: RvcViewModel, onGuide: () -> Unit) {
     val injectTargets by vm.injectTargets.collectAsStateWithLifecycle()
     val injectAuto by vm.injectAuto.collectAsStateWithLifecycle()
     val injectComfort by vm.injectComfort.collectAsStateWithLifecycle()
-    val liveTargets by vm.injectTargetsLive.collectAsStateWithLifecycle()
+    val verdict by vm.micCheck.collectAsStateWithLifecycle()
     val rootType by vm.rootType.collectAsStateWithLifecycle()
     val halActive by vm.halActive.collectAsStateWithLifecycle()
     var snapshot by remember { mutableStateOf<VirtualMic.Snapshot?>(null) }
@@ -101,8 +101,7 @@ private fun VmicSheetBody(vm: RvcViewModel, onGuide: () -> Unit) {
             mode = injectMode,
             injectRunning = injectRunning,
             injectOpening = injectOpening,
-            injectAuto = injectAuto,
-            liveTargets = liveTargets,
+            verdict = verdict,
             shizukuGranted = snapshot?.shizukuGranted == true,
             rootAvailable = VmicChannelPolicy.rootAvailable(rootType),
         )
@@ -112,7 +111,7 @@ private fun VmicSheetBody(vm: RvcViewModel, onGuide: () -> Unit) {
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    // 全抽屉唯一的状态点：只在真的接管麦克风时出现。
+                    // 全抽屉唯一的状态点：只在真的往对方那里送声时出现。
                     if (headline.tone == VmicChannelPolicy.Tone.LIVE) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(GlassPalette.Ok))
                         Spacer(Modifier.width(8.dp))
@@ -122,8 +121,7 @@ private fun VmicSheetBody(vm: RvcViewModel, onGuide: () -> Unit) {
                         fontSize = WhaleType.Title,
                         color = GlassPalette.Ink,
                         fontWeight = FontWeight(700),
-                        maxLines = 1,
-                        softWrap = false,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -131,7 +129,7 @@ private fun VmicSheetBody(vm: RvcViewModel, onGuide: () -> Unit) {
                     headline.detail,
                     fontSize = WhaleType.Callout,
                     color = if (headline.tone == VmicChannelPolicy.Tone.WARN) GlassPalette.WarnInk else GlassPalette.Ink2,
-                    maxLines = 2,
+                    maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

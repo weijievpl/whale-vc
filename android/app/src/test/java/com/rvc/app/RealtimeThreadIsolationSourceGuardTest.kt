@@ -49,7 +49,7 @@ class RealtimeThreadIsolationSourceGuardTest {
         assertFalse("生产者不得调用内层 sink", produce.contains("inner."))
         assertTrue(writer.contains("override fun isRunning(): Boolean = !released && !dead"))
         val launcher = src("inject/WhaleShizukuLauncher.kt")
-        val push = body(launcher, "override fun livePush(pcm: ShortArray, offset: Int, len: Int) {", "private val pushScratchLock")
+        val push = body(launcher, "override fun livePush(pcm: ShortArray, offset: Int, len: Int): Boolean {", "private val pushScratchLock")
         assertTrue(push.contains("it.writeByteArray(bytes, 0, need)"))
         assertFalse(push.contains("ByteArray(pcm.size * 2)"))
     }

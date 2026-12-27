@@ -49,7 +49,7 @@ class IslandConsoleLayoutTest {
     fun mainButtonCollapseAndTogglesAreWiredWithSemantics() {
         val src = console()
         val panel = src.substringAfter("fun IslandConsole(").substringBefore("fun IslandCollapsedCapsule(")
-        assertTrue(panel.contains("IslandEngineButton(running = state.engineRunning, stateText = islandStateDescription(state))"))
+        assertTrue(panel.contains("IslandEngineButton(running = state.engineRunning, live = islandDot(state), stateText = islandStateDescription(state))"))
         assertTrue(panel.contains("onCommand(IslandCommand.ToggleEngine)"))
         assertTrue("收起热区 ≥48dp", panel.contains(".heightIn(min = IslandConsoleLayout.MIN_TOUCH_DP.dp)") &&
             panel.contains(".width(IslandConsoleLayout.CLOSE_WIDTH_DP.dp)") && IslandConsoleLayout.CLOSE_WIDTH_DP >= IslandConsoleLayout.MIN_TOUCH_DP)

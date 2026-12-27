@@ -4,6 +4,7 @@
  */
 package com.rvc.app.island
 
+import com.rvc.app.ui.design.WhaleTone
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +50,8 @@ data class IslandSnapshot(
     val voiceRoles: List<Pair<String, String>> = emptyList(),
     /** 持久运行态：唯一写者是 WhaleCommandCoordinator（由 EngineMode 投影）。 */
     val runtimeStatus: String = "鲸变已就绪",
+    /** 状态点的颜色，和首页、底栏同一个结论（[com.rvc.app.MicCheck.lamp]）；写者同上。 */
+    val lamp: WhaleTone = WhaleTone.NEUTRAL,
     /** 瞬态通知：经 [IslandStateBus.notify] 发出，带序号并自动过期。 */
     val notice: IslandNotice? = null,
     val latencyText: String = "",

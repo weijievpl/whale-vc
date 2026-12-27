@@ -13,6 +13,9 @@ import com.rvc.app.inject.MicInjectSink
 import com.rvc.app.inject.ShizukuPushWriter
 import com.rvc.app.inject.TcpInjectSink
 import com.rvc.app.inject.WhaleShizukuLauncher
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * 虚拟声卡注入引擎（真机验证版）。
@@ -176,6 +179,28 @@ object VirtualMicEngine {
     fun runningGeneration(): Int {
         val g = currentGen
         return if (g != 0 && isRunning()) g else 0
+    }
+
+    /** 当前这一代盖得住谁、什么时候登记成功的。和 [registered] 在同一把锁里写。 */
+    @Volatile private var route: InjectRoute? = null
+    @Volatile private var routeOpenedNs = 0L
+
+    /** 还活着的那条通道；没有就是 null。 */
+    internal fun liveRoute(): InjectRoute? = route?.takeIf { it.gen == runningGeneration() }
+
+    /** 当前这一代最近有没有真的写进去过声音。只读内存。 */
+    internal fun delivery(): Delivery =
+        Delivery.of(routeOpenedNs, currentSink?.deliveredAtNs ?: Delivery.NEVER, System.nanoTime())
+
+    /** 最近一次自己断掉的是第几代（注入进程没了、写不进去、熔断）。主动关闭不算。断的那一刻就变，界面不用等下一次核对。 */
+    private val _lostGen = MutableStateFlow(0)
+    internal val lostGen: StateFlow<Int> = _lostGen.asStateFlow()
+
+    private fun binderLost(gen: Int) {
+        val current = synchronized(this) {
+            (registered && currentGen == gen).also { if (it && lastError == null) lastError = "Shizuku binder died" }
+        }
+        if (current) _lostGen.value = gen
     }
 
     /** 诊断日志：写到 filesDir/vmic_diag.log，外部 root 可直接 cat。 */
@@ -400,10 +425,10 @@ object VirtualMicEngine {
      * 生成传给 helper 的 preset 列表。新配置默认覆盖全部六类（含 MIC）；
      * 用户已保存的非空选择由调用方原样传入。空集合沿用兼容兜底 DEFAULT_TARGETS。
      */
-    private fun presetList(targets: List<Target>): String {
-        val effective = targets.ifEmpty { DEFAULT_TARGETS }
-        return effective.map { it.preset }.distinct().joinToString(",")
-    }
+    private fun presetList(targets: List<Target>): String = presetsOf(targets).joinToString(",")
+
+    private fun presetsOf(targets: List<Target>): IntArray =
+        targets.ifEmpty { DEFAULT_TARGETS }.map { it.preset }.distinct().toIntArray()
 
     // ============ 【v0.4.3 / P0-02】统一 Root Shell 执行入口 ============
     //
@@ -961,6 +986,8 @@ object VirtualMicEngine {
                         currentSink = TcpInjectSink(gen)
                         currentGen = gen
                         currentMode = InjectMode.ROOT
+                        route = InjectRoute(gen, uids = null, presets = (presetsOverride ?: presetsOf(targets)).toSet())
+                        routeOpenedNs = System.nanoTime()
                         registered = true
                         true
                     }
@@ -1089,9 +1116,12 @@ object VirtualMicEngine {
                         gen = gen,
                         stillCurrent = { currentGen == gen },
                         onWriterStart = { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) },
+                        onDead = { binderLost(gen) },
                     )
                     currentGen = gen
                     currentMode = InjectMode.SHIZUKU
+                    route = InjectRoute(gen, uids = uids.toSet().ifEmpty { null }, presets = presets.toSet())
+                    routeOpenedNs = System.nanoTime()
                     registered = true
                     lastError = null
                     true
@@ -1152,9 +1182,12 @@ object VirtualMicEngine {
                     lastError = "注入通道已断开（helper 退出）: $msg"
                     diag("write 失败，判定 helper 已退出: $msg")
                 }
+                val gen = currentGen
+                val wasOpen = registered
                 registered = false
                 runCatching { sinkStream?.close() }
                 sinkStream = null
+                if (wasOpen && gen != 0) _lostGen.value = gen
             } else {
                 diag("write 失败但已非当前流（旧代际），忽略: $msg")
             }
@@ -1340,6 +1373,7 @@ object VirtualMicEngine {
         RvcDiagnostics.record("VirtualMicEngine.releaseGenerationForFuse")
         synchronized(this) { if (currentGen == gen) lastError = reason }
         val released = releaseIfOwner(gen, ctx)
+        if (released) _lostGen.value = gen
         WhaleVcTileService.requestSync(ctx)
         return released
     }
