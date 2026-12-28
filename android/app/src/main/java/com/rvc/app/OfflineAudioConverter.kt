@@ -190,7 +190,7 @@ object OfflineAudioConverter {
                 roleDir = roleDir,
                 tier = tier,
                 modelStore = NativeModelStore(),
-                f0Kind = if (prefs.getString("f0_backend", "rmvpe") == "fcpe") 1 else 0,
+                f0Kind = com.rvc.app.nativeengine.F0Choice.engineKind(prefs, context.filesDir),
                 pitchShift = pitch.toFloat(),
                 indexRate = indexRate.coerceIn(0f, 1f),
                 protect = protect.coerceIn(0f, 0.5f),

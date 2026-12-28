@@ -24,6 +24,9 @@ internal enum class MicTrouble {
     }
 }
 
+/** T-187：手机跟不上，变声正在做的事。[SWITCHING] = 正在换到省电档；[PAUSED] = 停下来等人决定，送出去的是安静。 */
+internal enum class StrainStep { SWITCHING, PAUSED }
+
 /** 通道没接上的原因。[NOT_SET_UP] = 从来没用起来过，不算坏了；其余都是本来该通却没通。 */
 internal enum class ChannelFault { NOT_SET_UP, UNREACHABLE, FAILED, MIC, ENGINE }
 
@@ -129,6 +132,7 @@ internal data class MicFacts(
     val onDemand: Boolean,
     val channel: ChannelTrack,
     val mic: MicTrouble? = null,
+    val strain: StrainStep? = null,
 )
 
 /**
@@ -157,6 +161,7 @@ internal object MicCheck {
         BLUETOOTH("检查蓝牙麦"),
         RESTART("重新开启变声"),
         MODEL("重载模型"),
+        OFFLINE("去文件变声"),
     }
 
     /** [brief] 给灵动岛和通知栏：人在别的应用里，只看得到这一句，所以每种结论都得有。 */
@@ -168,6 +173,8 @@ internal object MicCheck {
     fun judge(facts: MicFacts): Verdict? {
         val channel = facts.channel
         if (!facts.running || facts.busy) return null
+        // 引擎停着，后面那些都说不准：送出去的只有安静。
+        if (facts.strain != null) return strained(facts.strain, channel.route != null)
         // 麦克风没声音，通道再通对方也听不到，先说它。
         if (facts.mic != null) return micSilent(facts.mic, channel.route != null)
         if (!channel.settled) return null
@@ -254,6 +261,20 @@ internal object MicCheck {
     private val UNREADABLE = Verdict(
         Reach.WAITING, "通道开着，没法确认对方听到什么", "暂时读不到哪个应用在录音。先给自己发一条语音听听。", brief = "通道开着，没法确认送到了",
     )
+
+    private fun strained(step: StrainStep, connected: Boolean): Verdict = when (step) {
+        StrainStep.SWITCHING -> Verdict(
+            Reach.WAITING, "正在换到省电档", "手机跟不上，要停几秒。" + if (connected) "这几秒对方听到的是安静，不是你的原声。" else "",
+            brief = "正在换到省电档，稍等几秒",
+        )
+        StrainStep.PAUSED -> Verdict(
+            Reach.WAITING, "变声已暂停：这部手机跟不上",
+            (if (connected) "对方现在什么也听不到，也听不到你的原声；点「停止变声」就换回原来的麦克风。" else "") +
+                if (OfflineConvertFeature.ENTRY_VISIBLE) "可以改用「文件变声」：先录好再慢慢转，不会断。" else "",
+            if (OfflineConvertFeature.ENTRY_VISIBLE) listOf(Fix.OFFLINE, Fix.RESTART) else listOf(Fix.RESTART),
+            brief = "手机跟不上，变声已暂停",
+        )
+    }
 
     private fun micSilent(mic: MicTrouble, connected: Boolean): Verdict {
         val now = if (connected) "对方现在听不到你。" else ""

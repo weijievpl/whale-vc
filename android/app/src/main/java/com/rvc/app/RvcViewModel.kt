@@ -84,6 +84,71 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _channel = MutableStateFlow(ChannelTrack())
     private val _micTrouble = MutableStateFlow<MicTrouble?>(null)
 
+    /** T-187：手机跟不上，正在换档或者已经暂停；平时 null。 */
+    private val _strain = MutableStateFlow<StrainStep?>(null)
+
+    private val _fitHint = MutableStateFlow<FitHint?>(null)
+    internal val fitHint: StateFlow<FitHint?> = _fitHint.asStateFlow()
+
+    fun dismissFitHint() {
+        _fitHint.value = null
+        core.prefs.edit().putBoolean(fitHintOff(), true).apply()
+    }
+
+    /** 每一档各记各的：标准档说过一次，换到省电档还跟不上要再说。 */
+    private fun fitHintOff(): String = "realtime_fit_hint_off_" + com.rvc.app.nativeengine.NativeEngineConfig.Tier.fromPref(core.prefs.getString("tier", "standard")).name
+
+    /** 引擎线程上来的，只转交，不在那边做事。停止以后才到的不算。 */
+    private val strainListener = object : com.rvc.app.nativeengine.StrainListener {
+        override fun measured(workMs: Long, blockMs: Int) = whileRunning {
+            val tier = com.rvc.app.nativeengine.NativeEngineConfig.Tier.fromPref(core.prefs.getString("tier", "standard"))
+            _fitHint.value = if (core.prefs.getBoolean(fitHintOff(), false)) null else RealtimeCopy.hint(workMs, blockMs, tier)
+        }
+
+        override fun eased(step: com.rvc.app.nativeengine.Relief) = whileRunning {
+            when (step) {
+                com.rvc.app.nativeengine.Relief.POWER_SAVE -> _strain.value = StrainStep.SWITCHING
+                com.rvc.app.nativeengine.Relief.PAUSE -> {
+                    _strain.value = StrainStep.PAUSED
+                    _fitHint.value = null
+                }
+                else -> Unit
+            }
+            _notice.value = RealtimeCopy.eased(step, connected = _injectRunning.value)
+        }
+
+        override fun switched(lighter: Boolean) = whileRunning {
+            _strain.value = null
+            if (lighter) {
+                // 换成了就把设置也改过来：界面上写的要和正在用的一样，下次也不用再断一回。
+                _nativeTierSetting.value = "power_save"
+                core.prefs.edit().putString("tier", "power_save").apply()
+            }
+            _notice.value = RealtimeCopy.switched(lighter)
+            // 换的这几秒里动过的滑杆补给新引擎。
+            onVoiceParamsChanged()
+        }
+
+        private fun whileRunning(work: () -> Unit) {
+            viewModelScope.launch { if (AppAudioPreview.isRunning()) work() }
+        }
+    }
+
+    private val _offlineAsked = MutableStateFlow(false)
+    val offlineAsked: StateFlow<Boolean> = _offlineAsked.asStateFlow()
+
+    /** 去「文件变声」：先把实时变声停下，两边用的是同一套模型。 */
+    fun goOffline() {
+        ReplayPlayer.stop()
+        _fitHint.value = null
+        if (_halActive.value || AppAudioPreview.isRunning()) setHalActive(false)
+        _offlineAsked.value = true
+    }
+
+    fun offlineOpened() {
+        _offlineAsked.value = false
+    }
+
     /** T-101：启动失败统一出口——停在待命态、结束启动期进度，原因同时进全局提示与 Hero 常驻状态。 */
     private fun reportStartFailure(reason: String?, starting: Boolean = true) {
         val msg = EngineStartFailure.notice(reason?.let { PlainWords.reason(it) }, starting)
@@ -99,9 +164,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         // M3 preferences replace the old Python block-size selector. Migrate once,
         // preserving only the old default/experimental tier intent.
         migrateNativeTierPreference()
-        val nativeF0 = core.prefs.getString("f0_backend", "rmvpe") ?: "rmvpe"
-        if (nativeF0 !in setOf("rmvpe", "fcpe")) {
-            core.prefs.edit().putString("f0_backend", "rmvpe").apply()
+        // 存着的音高算法认不出来就当没选过，交给这部手机的默认。
+        if (com.rvc.app.nativeengine.F0Choice.chosen(core.prefs.getString(com.rvc.app.nativeengine.F0Choice.KEY, null)) == null) {
+            core.prefs.edit().remove(com.rvc.app.nativeengine.F0Choice.KEY).apply()
         }
         core.prefs.edit().putBoolean("engine_onnx", true).apply()
         VirtualMicEngine.currentMode = runCatching { InjectMode.valueOf(core.prefs.getString("vm_inject_mode", "SHIZUKU") ?: "SHIZUKU") }.getOrDefault(InjectMode.SHIZUKU)
@@ -326,9 +391,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val importResult: StateFlow<String?> = _importResult.asStateFlow()
 
     /** R3：默认 CPU，只有 R1 运行时对拍通过后才允许改 HTP。 */
-    private val _f0BackendSetting = MutableStateFlow(
-        core.prefs.getString("f0_backend", "rmvpe")?.lowercase() ?: "rmvpe"
-    )
+    private val _f0BackendSetting = MutableStateFlow(com.rvc.app.nativeengine.F0Choice.preferred(core.prefs))
     val f0BackendSetting: StateFlow<String> = _f0BackendSetting.asStateFlow()
 
     /** M3 block tier: STANDARD 300ms / POWER_SAVE 500ms / ADVANCED 250ms / LONG_CONTEXT 400ms. */
@@ -711,7 +774,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         if (value !in setOf("rmvpe", "fcpe")) return
         if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再换音高算法"; return }
         _f0BackendSetting.value = value
-        core.prefs.edit().putString("f0_backend", value).apply()
+        core.prefs.edit().putString(com.rvc.app.nativeengine.F0Choice.KEY, value).apply()
+        // 必备的是哪个音高模型跟着变。
+        refreshBaseModelStatus()
     }
 
     // ---------------- 动作 ----------------
@@ -1727,7 +1792,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _pthImportCancellable = MutableStateFlow(false)
     val pthImportCancellable: StateFlow<Boolean> = _pthImportCancellable.asStateFlow()
     private var pthImportJob: kotlinx.coroutines.Job? = null
-    data class BaseModelStatus(val hubertReady: Boolean, val rmvpeReady: Boolean, val fcpeReady: Boolean, val vadReady:Boolean)
+    data class BaseModelStatus(
+        val hubertReady: Boolean, val rmvpeReady: Boolean, val fcpeReady: Boolean, val vadReady: Boolean,
+        /** 这部手机现在该用的音高算法，见 [com.rvc.app.nativeengine.F0Choice]。 */
+        val pitch: String = com.rvc.app.nativeengine.F0Choice.RMVPE,
+    )
 
     private val _baseModelStatus = MutableStateFlow(readBaseModelStatus())
     val baseModelStatus: StateFlow<BaseModelStatus> = _baseModelStatus.asStateFlow()
@@ -1739,6 +1808,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             rmvpeReady = store.resolveRmvpe(core.filesDir) != null,
             fcpeReady = store.resolveFcpe(core.filesDir) != null,
             vadReady = store.resolveSileroVad(core.filesDir) != null,
+            pitch = com.rvc.app.nativeengine.F0Choice.preferred(core.prefs),
         )
     }
 
@@ -1814,7 +1884,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 面向普通用户的一键准备：按稳定顺序补齐 HuBERT、RMVPE，再顺带取回 AI 降噪的小模型。 */
+    /** 面向普通用户的一键准备：按稳定顺序补齐 HuBERT 和这部手机要用的音高模型，再顺带取回 AI 降噪的小模型。 */
     fun downloadAllRequiredBaseModels() {
         if (_downloading.value) { _importResult.value = BUSY; return }
         _downloading.value = true
@@ -2023,6 +2093,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         // 【v0.3.6 边界修复】用户主动停止变声时，必须清掉"因后台挂起"的标记。
         // T-101：新的一次启动 / 停止都清掉上一次的启动失败状态。
         _engineStartError.value = null
+        _strain.value = null
         if (!active) {
             suspendedByBackground = false
             suspendedLocalPreview = false
@@ -2155,16 +2226,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             // Issue #195：必备基础模型没装就别进引擎启动，直接给出可操作的指引（不闪退、不留半启动状态）。
-            val missingBase = withContext(Dispatchers.IO) {
-                val store = com.rvc.app.nativeengine.NativeModelStore()
-                listOfNotNull(
-                    "HuBERT 特征模型".takeIf { store.resolveHubert(core.filesDir) == null },
-                    "RMVPE 音高模型".takeIf { store.resolveRmvpe(core.filesDir) == null },
-                )
-            }
+            val missingBase = withContext(Dispatchers.IO) { MissingModels.missing(readBaseModelStatus()) }
             if (missingBase.isNotEmpty()) {
                 _halActive.value = false
-                debugLog(com.rvc.app.nativeengine.NativeModelStore.missingBaseModelMessage(missingBase.joinToString("、")))
+                debugLog(com.rvc.app.nativeengine.NativeModelStore.missingBaseModelMessage(missingBase.joinToString("、") { "${it.title} 模型" }))
                 refreshBaseModelStatus().join()
                 _importResult.value = null
                 _missingModelPrompt.value = true
@@ -2193,6 +2258,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 formant = p.formant,
                 roleDir = roleDir,
                 timeline = timeline,
+                strain = strainListener,
                 onStatus = { msg ->
                     debugLog(msg)
                     _engineDetail.value = msg
@@ -5037,9 +5103,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         combine(_halActive, _engineStartStatus, _injectOpening, _injectMode) { on, starting, opening, mode ->
             MicFacts(on, starting != null || opening, mode, onDemand = false, channel = ChannelTrack())
         },
-        _injectAuto, _channel, _micTrouble,
-    ) { facts, onDemand, channel, mic ->
-        MicCheck.judge(facts.copy(onDemand = onDemand, channel = channel, mic = mic))
+        _injectAuto, _channel, _micTrouble, _strain,
+    ) { facts, onDemand, channel, mic, strain ->
+        MicCheck.judge(facts.copy(onDemand = onDemand, channel = channel, mic = mic, strain = strain))
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** 仲裁器最近一次建立注入时用的 preset 集合（用于判断"要不要重建"）。 */
@@ -5397,7 +5463,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         _indexLoaded.value = null
                         _protEffective.value = null
                         _engineMode.value = rawInfo.substringAfter("backend:", "ORT").substringBefore(';')
-                        _f0Backend.value = core.prefs.getString("f0_backend", "rmvpe") ?: "rmvpe"
+                        _f0Backend.value = com.rvc.app.nativeengine.F0Choice.preferred(core.prefs)
                         _f0BackendReason.value = null
                         _engineCtxOk.value = null
                         _engineFailReason.value = null

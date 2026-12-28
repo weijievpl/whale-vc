@@ -67,6 +67,29 @@ internal object DeviceTierAutoTuner {
 
     @Volatile private var baselineSink: Int = 0
 
+    /** T-187：真模型在这部手机上跑得动吗。 */
+    enum class Fit { SMOOTH, TIGHT, OVER }
+
+    /**
+     * 整数循环量不出中端机的真实差距，所以第一次开变声时拿真模型试跑一段：[workMs] 是算完一段的用时，[blockMs] 是一段的时长。
+     * 试跑时手机是凉的、也没有别的线程抢，真用起来只会更慢，所以八成以上就算吃紧，算不完就是跟不上。
+     */
+    fun fit(workMs: Long, blockMs: Int): Fit {
+        val share = workMs * 100 / blockMs.coerceAtLeast(1)
+        return when {
+            share >= 100 -> Fit.OVER
+            share >= TIGHT_SHARE -> Fit.TIGHT
+            else -> Fit.SMOOTH
+        }
+    }
+
+    private const val TIGHT_SHARE = 80
+
+    /** 试跑结果记一次就够；换了手机、音色规格、音高算法或线程数，[config] 就变了，旧结果不作数。 */
+    fun rememberFit(config: String, workMs: Long): String = "$workMs|$config"
+    fun recallFit(saved: String?, config: String): Long? =
+        saved?.takeIf { it.substringAfter('|', "") == config }?.substringBefore('|')?.toLongOrNull()?.takeIf { it > 0 }
+
     /** Backward-compatible mapping for existing persisted tiers. */
     fun recommendTier(eligibleCoreCount: Int): NativeEngineTier = when {
         eligibleCoreCount <= 2 -> NativeEngineTier.POWER_SAVE

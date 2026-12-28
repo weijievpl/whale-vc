@@ -91,6 +91,13 @@ class AudioTimelineTelemetry(
         thermalSummary = provider
     }
 
+    /** T-187：真模型试跑量出来多少、跟不上时让出了什么（引擎登记，生成报告时才拼）。 */
+    @Volatile private var reliefSummary: () -> String = { "" }
+
+    fun updateReliefSummary(provider: () -> String) {
+        reliefSummary = provider
+    }
+
     /** T-141：Oboe 输出实况（播放线程登记，生成报告时才拼）；没用 Oboe 时为空。 */
     @Volatile private var outputSummary: () -> String = { "" }
 
@@ -343,6 +350,11 @@ class AudioTimelineTelemetry(
         reset()
         sessionMeta = meta
         sessionStartNano = startNanoTime
+    }
+
+    /** 变声中途换了档位：报告头跟着改，块长也按新的算。 */
+    fun updateSessionTier(tier: NativeEngineConfig.Tier) {
+        sessionMeta = sessionMeta?.copy(tierName = tier.name, blockMs = tier.blockMs) ?: return
     }
 
     fun updateSessionRuntimeFlags(
@@ -744,6 +756,8 @@ class AudioTimelineTelemetry(
             sb.append("- 降噪实况: ").append(runCatching { denoiseSummary() }.getOrDefault("").ifBlank { "未上报" }).append('\n')
             val heat = runCatching { thermalSummary() }.getOrDefault("")
             if (heat.isNotBlank()) sb.append("- 发热与降载: ").append(heat).append('\n')
+            val relief = runCatching { reliefSummary() }.getOrDefault("")
+            if (relief.isNotBlank()) sb.append("- 跟不跟得上: ").append(relief).append('\n')
         }
 
         sb.append("\n## 1. 音频推理块统计\n")

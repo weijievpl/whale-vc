@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rvc.app.nativeengine.F0Choice
 import com.rvc.app.nativeengine.NativeBaseModels
 import com.rvc.app.ui.design.WhaleStatusTag
 import com.rvc.app.ui.design.WhaleTone
@@ -30,7 +31,13 @@ import top.yukonga.miuix.kmp.basic.Text
 
 /** 开始变声前必须有的基础模型：缺哪几个、在弹窗里怎么说（纯 JVM，可单测）。 */
 internal object MissingModels {
-    val required: List<NativeBaseModels.Kind> = NativeBaseModels.Kind.entries.filter { it.required }
+    /** 识别内容的 HuBERT 人人要有；识别音高的两个里只要一个，要哪个看这部手机（[F0Choice]）。 */
+    fun required(status: RvcViewModel.BaseModelStatus): List<NativeBaseModels.Kind> = listOf(
+        NativeBaseModels.Kind.HUBERT, F0Choice.needed(status.pitch, status.rmvpeReady, status.fcpeReady),
+    )
+
+    /** 不必有的：另一个音高模型，和分辨有没有人说话的。 */
+    fun optional(status: RvcViewModel.BaseModelStatus): List<NativeBaseModels.Kind> = NativeBaseModels.Kind.entries - required(status).toSet()
 
     fun ready(status: RvcViewModel.BaseModelStatus, kind: NativeBaseModels.Kind): Boolean = when (kind) {
         NativeBaseModels.Kind.HUBERT -> status.hubertReady
@@ -39,7 +46,8 @@ internal object MissingModels {
         NativeBaseModels.Kind.SILERO_VAD -> status.vadReady
     }
 
-    fun missing(status: RvcViewModel.BaseModelStatus): List<NativeBaseModels.Kind> = required.filterNot { ready(status, it) }
+    fun missing(status: RvcViewModel.BaseModelStatus): List<NativeBaseModels.Kind> =
+        required(status).filterNot { ready(status, it) }
 
     fun title(missing: Int): String = if (missing == 0) "必备文件齐了" else "还缺 $missing 个必备文件"
 
@@ -95,7 +103,7 @@ internal fun MissingModelDialog(vm: RvcViewModel) {
         // 下载在后台继续，关掉弹窗不会中断。
         secondary = WhaleDialogAction(if (busy) "后台继续" else "关闭") { vm.dismissMissingModelPrompt() },
     ) {
-        for (kind in MissingModels.required) {
+        for (kind in MissingModels.required(status)) {
             MissingModelRow(kind, ready = kind !in missing, busy = busy) {
                 importing = kind
                 picker.launch(arrayOf("*/*"))

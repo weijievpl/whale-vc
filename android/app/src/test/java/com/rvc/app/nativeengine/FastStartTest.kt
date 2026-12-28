@@ -324,6 +324,6 @@ class FastStartTest {
         assertTrue("删角色要等预热放手", vm.contains("warmUp.excluding { RoleManager.deleteRole(core.filesDir, core.prefs, modelId) }"))
         assertTrue(warm.contains("synchronized(fileLock) { steps.run(plan(roleDir, stillWanted), stillWanted) }"))
         assertTrue("从点下那一刻开始计时", vm.indexOf("StartTimeline(warmedUp = warmUp.describe())") in 0 until vm.indexOf("timeline.step(\"角色校验\")"))
-        assertTrue("第一块由合成回调记", source("AppAudioPreview.kt").substringAfter("onOutput = { output ->").substringBefore("written\n").contains("timeline.firstOutput()"))
+        assertTrue("第一块由合成回调记", source("AppAudioPreview.kt").substringAfter("onOutput = { output ->").substringBefore("written\n").contains("steps.firstOutput()"))
     }
 }

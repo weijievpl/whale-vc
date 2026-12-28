@@ -30,8 +30,8 @@ class MicCheckTest {
 
     private fun judge(
         channel: ChannelTrack, mode: InjectMode = InjectMode.SHIZUKU, onDemand: Boolean = true,
-        running: Boolean = true, busy: Boolean = false, mic: MicTrouble? = null,
-    ) = MicCheck.judge(MicFacts(running, busy, mode, onDemand, channel, mic))
+        running: Boolean = true, busy: Boolean = false, mic: MicTrouble? = null, strain: StrainStep? = null,
+    ) = MicCheck.judge(MicFacts(running, busy, mode, onDemand, channel, mic, strain))
 
     @Test fun saysNothingUntilItKnows() {
         val good = fresh.read(listOf(wechat)).sending()
@@ -276,6 +276,21 @@ class MicCheckTest {
         assertEquals(listOf(Fix.BLUETOOTH, Fix.RESTART), blocked.fixes)
         assertTrue(blocked.detail, blocked.detail.contains("对方现在听不到你"))
         assertEquals("没有蓝牙就不叫人去查蓝牙", listOf(Fix.RESTART), judge(fresh.settle(), mode = InjectMode.NORMAL, mic = MicTrouble.SILENT)?.fixes)
+    }
+
+    /** T-187：引擎停着时通道是通的，但送出去的只有安静：绝不能亮绿灯，也要说清对方听到的不是原声。 */
+    @Test fun aPausedVoiceNeverLooksLikeItIsBeingHeard() {
+        val sending = fresh.read(listOf(wechat)).sending()
+        assertEquals("对照：没停的时候是绿的", Reach.SENDING, judge(sending)?.reach)
+        for (step in StrainStep.entries) {
+            val said = judge(sending, strain = step)!!
+            assertEquals(Reach.WAITING, said.reach)
+            assertTrue("${said.detail}：要说清不是原声", "原声" in said.detail && PlainWords.isPlain(said.title + said.detail + said.brief))
+            assertFalse("只有自己听时不提对方", "对方" in judge(fresh.settle(), mode = InjectMode.NORMAL, strain = step)!!.detail)
+            assertNull("变声都停了就什么也不说", judge(sending, running = false, strain = step))
+        }
+        assertEquals("正在换：等着就好，不给按钮", emptyList<Fix>(), judge(sending, strain = StrainStep.SWITCHING)!!.fixes)
+        assertEquals("停下来了：给两条路", listOf(Fix.OFFLINE, Fix.RESTART), judge(sending, strain = StrainStep.PAUSED)!!.fixes)
     }
 
     /** 引擎真正会报的那几句话都认得出来，别的话不误认。 */

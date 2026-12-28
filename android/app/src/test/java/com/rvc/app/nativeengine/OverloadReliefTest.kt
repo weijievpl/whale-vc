@@ -1,0 +1,103 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app.nativeengine
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** T-187：算不完时一步一步让，算得完时一步都不让。每个用例把一段一段的用时喂进去，看它什么时候让、让什么。 */
+class OverloadReliefTest {
+    private val block = 300
+
+    private class Run(budget: Int, applies: (Relief) -> Boolean = { true }) {
+        val log = ReliefLog()
+        val relief = OverloadRelief(budget, log, applies)
+        val steps = ArrayList<Pair<Int, Relief>>()
+        var fed = 0
+        var lost = 0L
+
+        fun feed(times: Int, workMs: Long, loseEvery: Int = 0) = apply {
+            repeat(times) {
+                fed++
+                if (loseEvery > 0 && fed % loseEvery == 0) lost++
+                relief.onBlock(workMs, lost)?.let { step -> steps += fed to step }
+            }
+        }
+    }
+
+    @Test fun aPhoneThatKeepsUpGivesUpNothing() {
+        assertTrue(Run(block).feed(400, 250L).steps.isEmpty())
+        assertTrue("正好用满一段也还跟得上", Run(block).feed(400, 300L).steps.isEmpty())
+        val spiky = Run(block)
+        repeat(40) { spiky.feed(6, 200L).feed(2, 900L) }
+        assertTrue("偶尔慢一下不算：看的是中位数", spiky.steps.isEmpty())
+    }
+
+    @Test fun stepsComeInOrderAndEachOnlyOnce() {
+        val run = Run(block).feed(400, 390L)
+        assertEquals(Relief.entries.toList(), run.steps.map { it.second })
+        assertEquals("连着两次都跟不上才让第一步", 2 * OverloadRelief.WINDOW, run.steps[0].first)
+        val gaps = run.steps.zipWithNext { a, b -> b.first - a.first }
+        assertEquals("让完先等它见效，再看够两次", OverloadRelief.SETTLE + 2 * OverloadRelief.WINDOW, gaps[0])
+        assertEquals("暂停要看得更久", OverloadRelief.SETTLE + OverloadRelief.PAUSE_WINDOWS * OverloadRelief.WINDOW, gaps.last())
+    }
+
+    @Test fun whatThisPhoneCannotGiveUpIsSkipped() {
+        val run = Run(block) { it == Relief.POWER_SAVE || it == Relief.PAUSE }.feed(400, 390L)
+        assertEquals(listOf(Relief.POWER_SAVE, Relief.PAUSE), run.steps.map { it.second })
+    }
+
+    @Test fun oneSlowSpellIsForgiven() {
+        val run = Run(block)
+        repeat(20) { run.feed(OverloadRelief.WINDOW, 390L).feed(OverloadRelief.WINDOW, 200L) }
+        assertTrue("慢一阵又好了，不攒着算旧账", run.steps.isEmpty())
+    }
+
+    @Test fun farBehindActsAtOnce() {
+        assertEquals("慢出一半：第一次看到就让", OverloadRelief.WINDOW, Run(block).feed(60, 460L).steps.first().first)
+        val warned = Run(block)
+        warned.relief.expectTrouble()
+        assertEquals("试跑时就算不完：也是第一次就让", OverloadRelief.WINDOW, warned.feed(60, 330L).steps.first().first)
+        val fine = Run(block)
+        fine.relief.expectTrouble()
+        assertTrue("试跑说不行、真用起来却跟得上：不让", fine.feed(200, 200L).steps.isEmpty())
+    }
+
+    @Test fun droppedBlocksCountWhenTheMarginIsGone() {
+        assertTrue("用时还宽裕，丢的那几段另有原因", Run(block).feed(200, 200L, loseEvery = 2).steps.isEmpty())
+        val tight = Run(block).feed(60, 285L, loseEvery = 3)
+        assertEquals("用时压着线、又一直在丢：算跟不上", Relief.LIGHT_DENOISE, tight.steps.first().second)
+    }
+
+    /** 整个停掉是最后一招：只慢一点点时，偶尔断一下也比没有声音强。 */
+    @Test fun aLittleSlowNeverStopsTheVoice() {
+        val run = Run(block).feed(2_000, 320L)
+        assertEquals(Relief.entries - Relief.PAUSE, run.steps.map { it.second })
+    }
+
+    @Test fun silenceIsNotEvidence() {
+        val run = Run(block)
+        repeat(30) { run.feed(7, 390L).feed(50, 0L) }
+        val talked = run.steps.first().first
+        assertTrue("没说话的段落不计数，也不清掉前面看到的", talked in 57..180)
+        assertNull("一直没人说话就一直不动", Run(block).also { it.feed(500, 0L) }.steps.firstOrNull())
+    }
+
+    @Test fun theReportTellsWhatWasGivenUpAcrossEngines() {
+        val log = ReliefLog()
+        assertEquals("没有试跑 · 最近一次看：用时中位占一段的 — · 没有退让", log.describe())
+        log.fit = "真模型试跑 450 ms / 一段 300 ms（OVER）"
+        val first = OverloadRelief(300, log) { it == Relief.POWER_SAVE }
+        repeat(8) { first.onBlock(450L, 1L) }
+        val second = OverloadRelief(500, log) { it == Relief.PAUSE }
+        repeat(8) { second.onBlock(450L, 0L) }
+        assertEquals(
+            "真模型试跑 450 ms / 一段 300 ms（OVER） · 最近一次看：用时中位占一段的 90% · 已退让：第 8 段「换 0.5 秒省电档」（150%，刚丢 1 段）",
+            log.describe(),
+        )
+    }
+}

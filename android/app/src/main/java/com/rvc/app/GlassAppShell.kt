@@ -276,6 +276,15 @@ fun GlassAppShell(
     LaunchedEffect(showVmicDrawer) {
         if (showVmicDrawer) UiFrameContext.noteAction("打开虚拟麦通道", android.os.SystemClock.uptimeMillis())
     }
+    // T-187：「去文件变声」的按钮在首页、通道抽屉里都有，统一从这里过去。
+    val offlineAsked by vm.offlineAsked.collectAsStateWithLifecycle()
+    LaunchedEffect(offlineAsked) {
+        if (offlineAsked) {
+            showVmicDrawer = false
+            openTab(GlassTab.WORKSHOP)
+            vm.offlineOpened()
+        }
+    }
     LaunchedEffect(Unit) {
         UiAuditController.steps.collectLatest { step ->
             vm.setGlassSkin(step.skin)

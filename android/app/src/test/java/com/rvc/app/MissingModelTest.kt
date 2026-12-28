@@ -4,6 +4,7 @@
  */
 package com.rvc.app
 
+import com.rvc.app.nativeengine.F0Choice
 import com.rvc.app.nativeengine.NativeBaseModels
 import com.rvc.app.nativeengine.NativeModelStore
 import java.io.ByteArrayInputStream
@@ -18,22 +19,40 @@ import org.junit.Test
 class MissingModelTest {
 
     private fun src(rel: String) = File("src/main/java/com/rvc/app/$rel").readText().replace("\r\n", "\n")
-    private fun status(hubert: Boolean, rmvpe: Boolean) = RvcViewModel.BaseModelStatus(hubert, rmvpe, fcpeReady = false, vadReady = false)
+    private fun status(hubert: Boolean, rmvpe: Boolean, fcpe: Boolean = false, pitch: String = F0Choice.RMVPE) =
+        RvcViewModel.BaseModelStatus(hubert, rmvpe, fcpeReady = fcpe, vadReady = false, pitch = pitch)
+    private val required = MissingModels.required(status(hubert = false, rmvpe = false))
 
     @Test fun onlyWhatIsReallyMissingIsListed() {
-        assertEquals("变声必须有的就这两个", listOf("hubert.onnx", "rmvpe.onnx"), MissingModels.required.map { it.targetName })
-        assertEquals(MissingModels.required, MissingModels.missing(status(hubert = false, rmvpe = false)))
+        assertEquals("变声必须有的就这两个", listOf("hubert.onnx", "rmvpe.onnx"), required.map { it.targetName })
+        assertEquals(required, MissingModels.missing(status(hubert = false, rmvpe = false)))
         assertEquals(listOf(NativeBaseModels.Kind.RMVPE), MissingModels.missing(status(hubert = true, rmvpe = false)))
         assertEquals(listOf(NativeBaseModels.Kind.HUBERT), MissingModels.missing(status(hubert = false, rmvpe = true)))
         assertTrue("可选的模型没装不算缺", MissingModels.missing(status(hubert = true, rmvpe = true)).isEmpty())
     }
 
+    /** T-187：两个大核的手机，识别音高的那个换成 15 MB 的 FCPE；已经有 RMVPE 的老用户不会突然又「缺文件」。 */
+    @Test fun aTwoCorePhoneNeedsTheSmallPitchFileInstead() {
+        val fresh = status(hubert = false, rmvpe = false, pitch = F0Choice.FCPE)
+        assertEquals(listOf(NativeBaseModels.Kind.HUBERT, NativeBaseModels.Kind.FCPE), MissingModels.missing(fresh))
+        assertTrue(MissingModels.message(MissingModels.required(fresh)).contains("约 132 MB"))
+        assertEquals("RMVPE 挪到可选里，随时能下", listOf(NativeBaseModels.Kind.RMVPE, NativeBaseModels.Kind.SILERO_VAD), MissingModels.optional(fresh))
+        assertTrue("老用户升级上来：不用再下", MissingModels.missing(status(hubert = true, rmvpe = true, pitch = F0Choice.FCPE)).isEmpty())
+        assertTrue(MissingModels.missing(status(hubert = true, rmvpe = false, fcpe = true, pitch = F0Choice.FCPE)).isEmpty())
+        assertEquals("用 RMVPE 的手机，有 FCPE 也顶替不了", listOf(NativeBaseModels.Kind.RMVPE), MissingModels.missing(status(hubert = true, rmvpe = false, fcpe = true)))
+        for (pitch in listOf(F0Choice.RMVPE, F0Choice.FCPE)) for (rmvpe in listOf(true, false)) for (fcpe in listOf(true, false)) {
+            val now = status(hubert = true, rmvpe = rmvpe, fcpe = fcpe, pitch = pitch)
+            assertEquals("每个文件在设置里都有一处、只有一处", NativeBaseModels.Kind.entries.toSet(), (MissingModels.required(now) + MissingModels.optional(now)).toSet())
+            assertEquals(NativeBaseModels.Kind.entries.size, MissingModels.required(now).size + MissingModels.optional(now).size)
+        }
+    }
+
     @Test fun theWordsNameTheSizeAndNeverRelyOnColourAlone() {
         assertEquals("还缺 2 个必备文件", MissingModels.title(2))
         assertEquals("必备文件齐了", MissingModels.title(0))
-        assertTrue(MissingModels.message(MissingModels.required).contains("约 212 MB"))
+        assertTrue(MissingModels.message(required).contains("约 212 MB"))
         assertTrue(MissingModels.message(listOf(NativeBaseModels.Kind.RMVPE)).contains("约 95 MB"))
-        for (kind in MissingModels.required) {
+        for (kind in required) {
             assertTrue("看不出红色的人也读得到", MissingModels.note(kind, ready = false).startsWith("缺少"))
             assertFalse(MissingModels.note(kind, ready = true).contains("缺少"))
             assertTrue("弹窗和设置页说同一句", MissingModels.note(kind, ready = false).contains(MissingModels.use(kind)))

@@ -33,32 +33,31 @@ object NativeBaseModels {
         private val origin: String,
         val licenseLabel: String,
         val title: String,
-        val required: Boolean,
     ) {
         HUBERT(
             "hubert.onnx", 123_262_434L,
             "a2e68d92b6f172c5bbffcae0c957c21e2edfd638f91bd1833ecdd6c176f65cd0",
             "hubert_dyn8.onnx", MICMASK + "hubert_dyn8.onnx",
-            "MIT（ContentVec；RVC 官方权重仓同样标 MIT）", "HuBERT", true,
+            "MIT（ContentVec；RVC 官方权重仓同样标 MIT）", "HuBERT",
         ),
         RMVPE(
             "rmvpe.onnx", 98_579_742L,
             "ef3d4ffedb4da891b5535c055211d39918fd45839159191e7588c847bbb84129",
             "rmvpe_q8.onnx", MICMASK + "rmvpe_q8.onnx",
-            "Apache-2.0（Dream-High/RMVPE）", "RMVPE", true,
+            "Apache-2.0（Dream-High/RMVPE）", "RMVPE",
         ),
         FCPE(
             "fcpe.onnx", 14_787_314L,
             "46c0e81a0d115e068f49df8d957fb29cc19d7e101b23013ce933e190de84f7e6",
             "fcpe_q8.onnx", MICMASK + "fcpe_q8.onnx",
-            "MIT（CNChTu/FCPE）", "FCPE", false,
+            "MIT（CNChTu/FCPE）", "FCPE",
         ),
         SILERO_VAD(
             "silero_vad_16k_op15.onnx", 1_250_932L,
             "59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b",
             "silero_vad_16k_op15.onnx",
             "https://github.com/snakers4/silero-vad/raw/refs/heads/master/src/silero_vad/data/silero_vad_16k_op15.onnx",
-            "MIT（snakers4/silero-vad）", "Silero VAD", false,
+            "MIT（snakers4/silero-vad）", "Silero VAD",
         );
 
         /** 自己的发布页、它的国内加速，最后才是原始地址。 */
