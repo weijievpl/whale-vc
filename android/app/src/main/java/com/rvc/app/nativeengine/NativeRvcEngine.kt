@@ -1599,7 +1599,8 @@ class NativeRvcEngine(
             _hotSwapState.value = NativeHotSwapState.Applied(role.vid)
             // 预热一次（弱噪声跑 hubert + f0，不输出；与 MicMask LiveRvc.kt:2128-2144 warmFeat 的首跑同构）。
             runCatching { timeline.step("首次推理") { warmFeat() } }.onFailure { Log.w(TAG, "引擎预热失败（继续启动，首块可能较慢）", it) }
-            if (tryOut && strain != null) runCatching { timeline.step("真模型试跑") { measureFit(strain, initialGenerator) } }
+            val listener = strain.takeIf { tryOut }
+            if (listener != null) runCatching { timeline.step("真模型试跑") { measureFit(listener, initialGenerator) } }
                 .onFailure {
                     if (it is InterruptedException) Thread.currentThread().interrupt()
                     Log.w(TAG, "试跑没成（不影响开启）", it)
