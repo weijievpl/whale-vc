@@ -95,9 +95,9 @@ internal class RepoFileShelf(private val folder: () -> File, private val now: ()
         val url = if (item.length() > 3) item.getString(3) else checkNotNull(ModelHubNetwork.fileUrl(card, path))
         check(ModelScopeCatalog.normalizeSafePath(path) == path && size in 1..ModelScopeCatalog.MAX_FILE_BYTES)
         check(sha == null || SHA.matches(sha))
-        check(ModelHubNetwork.fileAddress(card.source, url) != null)
+        check(ModelHubNetwork.fileAddress(card.filesOn, url) != null)
         val kind = checkNotNull(ModelScopeCatalog.FileKind.of(path))
-        return ModelHubNetwork.ModelScopeFile(ModelScopeCatalog.ModelFile(path, path.substringAfterLast('/'), size, sha, kind, url, card.source), sha)
+        return ModelHubNetwork.ModelScopeFile(ModelScopeCatalog.ModelFile(path, path.substringAfterLast('/'), size, sha, kind, url, card.filesOn), sha)
     }
 
     private fun texts(list: JSONArray): List<String> = (0 until list.length()).map(list::getString)
@@ -271,13 +271,13 @@ internal class RepoBrowser(
     }
 
     private suspend fun sort(card: ModelScopeCatalog.ModelCard, at: String, held: RepoHeld): Sorted =
-        withContext(sorting) { Sorted(held, RepoVoices.of(held.result.files, held.result.whole, card, held.result.holes, at)) }
+        withContext(sorting) { Sorted(held, RepoVoices.of(held.result.files, held.result.whole, card, held.result.holes, at.ifEmpty { (card.link as? VoiceLink.Hosted)?.directory.orEmpty() })) }
 
     private fun show(card: ModelScopeCatalog.ModelCard, at: String, sorted: Sorted) {
         val result = sorted.held.result
         if (result.issues.isEmpty()) recent[card.key to at] = sorted
         val doors = if (result.truncated) result.doors.orEmpty() else emptyList()
-        _view.update { it?.renewed(sorted.voices, CommunityFit.listNote(result, sorted.voices.runtimes))?.copy(doors = doors) }
+        _view.update { it?.renewed(sorted.voices, CommunityFit.listNote(result, sorted.voices.runtimes, card.link))?.copy(doors = doors) }
     }
 
     companion object {

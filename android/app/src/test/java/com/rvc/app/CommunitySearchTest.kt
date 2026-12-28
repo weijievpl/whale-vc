@@ -198,14 +198,15 @@ class CommunitySearchTest {
             for (source in CommunitySource.entries) {
                 val asked = topic.asked(source)
                 assertEquals("自己打这个词和点胶囊是一回事", asked.map { CommunityLane(source, it) }, CommunityTopic.lanes(" ${topic.word} ", listOf(source)))
-                assertTrue("${topic.label}：每一句都带着 RVC", asked.isNotEmpty() && asked.all { it.startsWith("rvc", ignoreCase = true) })
+                // VoiceModels 只收 RVC，名字里未必连着写，见 [VoiceModelsPlazaTest]。
+                assertTrue("${topic.label}：每一句都带着 RVC", asked.isNotEmpty() && (source == CommunitySource.VOICE_MODELS || asked.all { it.startsWith("rvc", ignoreCase = true) }))
                 assertTrue("都是普通的搜索词，不是哪个仓库", asked.all { ModelScopeCatalog.readInput(it) is Input.Words })
             }
             assertTrue("中文在 HuggingFace 上一个也搜不到，不白问", topic.asked(CommunitySource.HUGGINGFACE).all { words -> words.all { it.code < 128 } })
             assertEquals(topic, CommunityTopic.of(topic.word))
         }
         assertEquals(CommunityTopic.ALL, CommunityTopic.of("rvc"))
-        assertEquals("别的词原样去搜，两家各一路", CommunitySource.entries.map { CommunityLane(it, "女声 老王") }, CommunityTopic.lanes("女声 老王", CommunitySource.entries))
+        assertEquals("别的词原样去搜，两家各一路；VoiceModels 上没有中文名字，不去问", listOf(CommunitySource.MODELSCOPE, CommunitySource.HUGGINGFACE).map { CommunityLane(it, "女声 老王") }, CommunityTopic.lanes("女声 老王", CommunitySource.entries))
         assertNull("粘贴了链接，一颗都不亮", CommunityTopic.of("https://www.modelscope.cn/models/a/b"))
         assertNull(CommunityTopic.of(null))
     }
@@ -367,7 +368,7 @@ class CommunitySearchTest {
 
     @Test fun aNamedRepoIsLookedForOnEverySite() = runBlocking {
         val mine = counted("x", 1)
-        fun find(look: (CommunitySource) -> ModelScopeCatalog.ModelCard?) = runBlocking { CommunityResults.find(CommunitySource.entries, "u/x") { look(it) } }
+        fun find(look: (CommunitySource) -> ModelScopeCatalog.ModelCard?) = runBlocking { CommunityResults.find(listOf(CommunitySource.MODELSCOPE, CommunitySource.HUGGINGFACE), "u/x") { look(it) } }
         val one = find { source -> mine.takeIf { source == CommunitySource.MODELSCOPE } }
         assertEquals(listOf(mine), one.cards)
         assertFalse(one.more)

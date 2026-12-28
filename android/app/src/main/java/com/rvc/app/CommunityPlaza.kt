@@ -19,7 +19,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** 搜索框右边那颗胶囊里选的：搜哪家（null 是两家一起）、怎么排、要不要藏起导入不了的。 */
+/** 搜索框右边那颗胶囊里选的：搜哪家（null 是几家一起）、怎么排、要不要藏起导入不了的。 */
 internal data class PlazaPick(
     val source: CommunitySource? = null,
     val sort: ModelScopeCatalog.SortBy = ModelScopeCatalog.SortBy.DOWNLOADS,
@@ -322,7 +322,8 @@ internal class CommunityPlaza(
 
     /** 一条都没有时才占一张卡说为什么；有结果、只是其中一家没答上来的，写在「加载更多」下面。 */
     private fun why(results: CommunityResults): String? =
-        if (results.cards.isNotEmpty()) null else CommunityCardText.trouble(results) ?: "换个词试试。"
+        if (results.cards.isNotEmpty()) null else CommunityCardText.trouble(results)
+            ?: if (_view.value.pick.source == CommunitySource.VOICE_MODELS && CommunityTopic.chinese(words)) "VoiceModels 上的名字几乎都是英文，换成英文名再搜。" else "换个词试试。"
 
     /** 粘贴了链接，或写的是「作者/仓库名」：不用搜，直接找它。链接是哪家的就问哪家，没写明的按选中的来源问。 */
     private fun open(repo: ModelScopeCatalog.Input.Repo) {
@@ -333,7 +334,8 @@ internal class CommunityPlaza(
         opening = true
         _view.update { it.copy(searching = true) }
         job = scope.launch {
-            val found = CommunityResults.find(repo.link?.let(::listOf) ?: _view.value.pick.sources, repoId) { source -> look(source, repo.namespace, repo.name) }
+            // VoiceModels 上没有仓库，只有一个个音色。
+            val found = CommunityResults.find(repo.link?.let(::listOf) ?: (_view.value.pick.sources - CommunitySource.VOICE_MODELS), repoId) { source -> look(source, repo.namespace, repo.name) }
             currentCoroutineContext().ensureActive()
             // 哪家都没有这个仓库：不是链接的话，可能本来就是个带斜杠的搜索词。
             if (found.cards.isEmpty() && found.issues.isEmpty() && repo.link == null) return@launch searchInstead(repoId)

@@ -253,7 +253,8 @@ import xml.etree.ElementTree as ET
 # T-163 PR 3（音频开关离开主线程 AudioLane / LocalOutputSync / ClipPlayer / FreshRead 11 项、切页连点不空屏 3 项）
 # 2998 -> 3024：T-171 PR 1，索引配对与出处的对抗用例、声卡音量单写与录音停放先后、对方出错与运行环境、编号沉底与连写拆词、外文声明与口语词
 # T-171 PR2：大仓库按文件夹看全、往后放底模与折叠同一作者、断点续传
-DEFAULT_MIN_TESTS = 3069
+# T-171 PR 3：第三家社区 VoiceModels（读网页表格、链接归一、问话节奏、跨站去重、点开就是那一个文件）
+DEFAULT_MIN_TESTS = 3099
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

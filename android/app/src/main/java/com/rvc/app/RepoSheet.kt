@@ -65,7 +65,7 @@ internal fun RepoSheet(vm: RvcViewModel, onImport: () -> Unit) {
     val title = remember(card) { VoiceTitles(card).ofRepo().text }
     WhaleSheet(
         title = title,
-        subtitle = "${card.source.label} · ${card.author ?: card.namespace}",
+        subtitle = "${card.source.label} · ${card.by}",
         onDismiss = repos::close,
         doneLabel = "返回",
         grouped = true,
@@ -128,7 +128,7 @@ private fun AboutRepo(view: RepoView) {
         val intro = remember(card) { CommunityCardText.intro(card) }
         intro?.let { Text(it, color = GlassPalette.Ink2, fontSize = WhaleType.Callout, maxLines = 3, overflow = TextOverflow.Ellipsis) }
         remember(card) { IntroHints.line(card) }?.let { Text(it, color = GlassPalette.Ink2, fontSize = WhaleType.Micro) }
-        Text("这是${card.source.label}上别人公开的模型，下载前请确认可以使用。${CommunityCardText.license(card)}", color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
+        Text("这是 ${card.source.label} 上别人公开的模型，下载前请确认可以使用。${CommunityCardText.license(card)}", color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
         if (card.needsAccount) Text(CommunityFit.NEEDS_ACCOUNT, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
         val said = if (view.loading) "正在读取文件列表…" else view.note
         said?.let {

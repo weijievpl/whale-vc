@@ -59,14 +59,13 @@ internal fun CommunityCard(
 ) {
     val shape = RoundedCornerShape(GlassPalette.coverCardRadius().dp)
     val interaction = remember { MutableInteractionSource() }
-    val author = card.author ?: card.namespace
     Column(
         Modifier.fillMaxWidth().heightIn(min = ModelLibraryGeometry.VOICE_CARD_MIN_HEIGHT_DP.dp).clip(shape)
             .background(GlassPalette.libraryCardBrush())
             .materialEdge(shape, 1.dp)
             .border(1.dp, GlassPalette.libraryCardRimBrush(), shape)
             .materialPress(shape, interaction, 1.dp)
-            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClickLabel = "查看仓库文件", onClick = onClick)
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClickLabel = if (card.outside) "到浏览器里打开原页" else "查看仓库文件", onClick = onClick)
             .padding(start = 16.dp, top = 8.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -79,7 +78,7 @@ internal fun CommunityCard(
                     title, color = GlassPalette.Ink, fontSize = WhaleType.Headline, fontWeight = FontWeight(700),
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                Text(author, color = GlassPalette.Ink2, fontSize = WhaleType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(card.by, color = GlassPalette.Ink2, fontSize = WhaleType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(8.dp))
             if (rank != null) {

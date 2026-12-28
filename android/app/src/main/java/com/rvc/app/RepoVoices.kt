@@ -107,9 +107,21 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
     /** 仓库本身就是某一个角色的：标题写成「刻晴 · Keqing」。认不出来的原样不动。 */
     fun ofRepo(): VoiceTitle {
         val title = card.displayName ?: card.name
+        if (card.source == CommunitySource.VOICE_MODELS) return ofHeadline(title)
         val shown = CharacterNames.withoutWorks(clean(title).words).joinToString(" ")
         val known = if (shown.isEmpty() || title.any(::isChinese)) null else CharacterNames.find(shown, CharacterNames.scope(CharacterNames.works(title), around))
         return if (known == null) VoiceTitle(title) else VoiceTitle("${known.chinese} · $shown", listOf(CommunityTag(known.work, CommunityHue.VIOLET)))
+    }
+
+    /**
+     * VoiceModels 的标题是一整句：`Keqing - Genshin Impact JP [RVC V2 | 500 Epochs]`。后面接着的常是配音演员和训练参数，
+     * 是谁只看打头写着名字的那一段，出自哪里看整句。原话照写，前面添上认出来的中文名。
+     */
+    private fun ofHeadline(title: String): VoiceTitle {
+        if (title.any(::isChinese)) return VoiceTitle(title)
+        val lead = title.split(headlineParts).map { clean(it).words }.firstOrNull { it.isNotEmpty() && !CharacterNames.onlyWorks(it) } ?: return VoiceTitle(title)
+        val known = CharacterNames.find(CharacterNames.withoutWorks(lead).joinToString(" "), CharacterNames.scope(CharacterNames.works(title), emptySet())) ?: return VoiceTitle(title)
+        return VoiceTitle("${known.chinese} · $title", listOf(CommunityTag(known.work, CommunityHue.VIOLET)))
     }
 
     /** [version] 是 RVC 的第几代；[edition] 是作者自己编的第几版（`donquixotev3`），两回事。 */
@@ -119,6 +131,7 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
         private const val ALONE = "(?<![a-z0-9])"
         private const val END = "(?![a-z0-9])"
         private fun rule(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE)
+        private val headlineParts = Regex("[()\\[\\]{}|:;,/]+|\\s+[-–—~]+\\s+")
 
         /** 网盘打包时加的时间、重复下载时加的「(1)」、训练工具只留最后一份时写的 2333333。 */
         private val leftovers = rule("(?:\\.zip)?-\\d{8}T\\d{6}Z(?:-\\d+){1,3}$|\\s*\\(\\d{1,2}\\)$|[ _-]?s?2333333$|[ _-]zip(?:-[0-9a-f]{8}){1,2}$")
@@ -324,10 +337,12 @@ internal class RepoVoices private constructor(
         /**
          * [whole] 为 false 是文件列表不全，[holes] 是哪些文件夹没列全，见 [ModelScopeSelectionPolicy.siblingIndexes]。
          * [root] 不是空串时，这只是其中一个文件夹的。
+         * 卡片指着的就是里面一个文件的（见 [ModelScopeCatalog.ModelCard.link]），只摆那一个；旁边的照样拿来认名字、配索引，才不会配错人。
          */
         fun of(files: List<ModelHubNetwork.ModelScopeFile>, whole: Boolean, card: ModelScopeCatalog.ModelCard, holes: Set<String> = emptySet(), root: String = ""): RepoVoices {
+            val only = (card.link as? VoiceLink.Hosted)?.file
             val (indexes, offered) = files.partition { it.metadata.kind == ModelScopeCatalog.FileKind.INDEX }
-            val (runtimes, voices) = offered.partition { CommunityFit.runtime(it.metadata.path) }
+            val (runtimes, voices) = offered.partition { it.metadata.path != only && CommunityFit.runtime(it.metadata.path) }
             // 对不上原版的索引下载不了，配上了反而连音色都装不成。
             val sound = indexes.filterNot { it.sha256.isNullOrBlank() }
             // 标题上写的第几代，和真要一起下的那个索引，看的是同一份。
@@ -353,6 +368,7 @@ internal class RepoVoices private constructor(
                     doubt = CommunityFit.doubt(file.metadata, card),
                 )
             }
+            if (only != null) return RepoVoices(all.filter { it.key == only }, emptyList(), sound)
             // 看不出是谁的往后放，用不了的训练存档放到最后，别挡在前面。
             return RepoVoices(all.sortedBy { if (it.doubt?.blocks == true) 2 else if (it.title.unnamed) 1 else 0 }, folders, sound, runtimes.size)
         }

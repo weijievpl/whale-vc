@@ -8,7 +8,7 @@ import com.rvc.app.pthimport.VoiceNames
 import java.util.Locale
 
 /**
- * 社区仓库里的文件，下载之前能看出来的毛病（纯 JVM，两家共用）。
+ * 社区仓库里的文件，下载之前能看出来的毛病（纯 JVM，几家共用）。
  *
  * 只看名字和大小，所以除了训练存档，都只提醒、不拦着：名字起得怪的好模型也有。真能不能用，下载后还会按内容查一遍。
  */
@@ -89,8 +89,30 @@ internal object CommunityFit {
     /** 对方的服务器给不出目录，不是手机没连上网。 */
     const val BROKEN = "对方平台目录异常或为空，可点右上角「原页」查看"
 
-    /** 文件列表上面那一句话；一切正常时为 null。[runtimes] 是没列出来的运行环境压缩包有几个。 */
-    fun listNote(result: ModelHubNetwork.ModelScopeFilesResult, runtimes: Int = 0): String? {
+    /** VoiceModels 登记的链接，点过去东西不在了。 */
+    const val GONE = "VoiceModels 上登记的这个文件已经找不到了，可能被作者删了，或者设成了不公开"
+
+    const val ELSEWHERE = "文件在外部网盘上，鲸变下不了，点右上角「原页」到浏览器里打开"
+
+    /** [link] 指着的那一个文件要说什么；没有指着文件的、文件好好的，为 null。 */
+    private fun linkNote(result: ModelHubNetwork.ModelScopeFilesResult, link: VoiceLink.Hosted): String? {
+        if (result.issues.isNotEmpty()) return GONE.takeIf { "404" in result.issues.first() }
+        val file = link.file ?: return null
+        return when {
+            result.files.any { it.metadata.path == file } -> null
+            file.endsWith(".rar", ignoreCase = true) || file.endsWith(".7z", ignoreCase = true) -> ARCHIVE
+            ModelScopeCatalog.FileKind.of(file) == null -> "链接指着的不是 .pth 或 .zip，鲸变导入不了"
+            result.rejected.any { it.startsWith(file) } -> rejectedNote(1)
+            else -> GONE
+        }
+    }
+
+    /** 文件列表上面那一句话；一切正常时为 null。[runtimes] 是没列出来的运行环境压缩包有几个，[link] 是从 VoiceModels 点过来的链接。 */
+    fun listNote(result: ModelHubNetwork.ModelScopeFilesResult, runtimes: Int = 0, link: VoiceLink? = null): String? {
+        if (link is VoiceLink.Hosted) {
+            linkNote(result, link)?.let { return it }
+            if (link.file != null && result.issues.isEmpty()) return null
+        }
         val kinds = result.files.filterNot { runtime(it.metadata.path) }.map { it.metadata.kind }.toSet()
         return when {
             result.issues.isNotEmpty() -> if (PlainWords.theirFault(result.issues.first())) BROKEN else PlainWords.reason(result.issues.first())
@@ -98,7 +120,7 @@ internal object CommunityFit {
             result.files.isEmpty() && result.rejected.isEmpty() && result.others.isEmpty() -> BROKEN
             runtimes > 0 && ModelScopeCatalog.FileKind.PTH !in kinds && ModelScopeCatalog.FileKind.ZIP !in kinds -> "这里面的压缩包是电脑上用的运行环境，不是音色"
             kinds.isEmpty() && result.rejected.isNotEmpty() -> rejectedNote(result.rejected.size)
-            kinds.isEmpty() && result.others.any { it == "rar" || it == "7z" } -> "里面是 RAR / 7z，鲸变打不开。请在电脑上解开，再导入里面的 .pth"
+            kinds.isEmpty() && result.others.any { it == "rar" || it == "7z" } -> ARCHIVE
             kinds.isEmpty() -> "这里面没有能导入的 .pth 或 .zip"
             kinds == setOf(ModelScopeCatalog.FileKind.INDEX) -> "这里面只有索引（.index），没有模型（.pth）"
             result.truncated -> "这个仓库太大，只列得出前 ${result.listLimit} 个文件，后面的这里看不到"
@@ -107,6 +129,8 @@ internal object CommunityFit {
             else -> null
         }
     }
+
+    private const val ARCHIVE = "里面是 RAR / 7z，鲸变打不开。请在电脑上解开，再导入里面的 .pth"
 
     private fun rejectedNote(count: Int) = "有 $count 个文件不能下载：太大，或无法确认是不是原版"
 

@@ -2,7 +2,7 @@ package com.rvc.app
 
 import com.rvc.app.pthimport.VoiceNames
 
-/** 社区仓库的文件列表里，选中一个模型时替用户做的两件小事：配索引、起名字（纯 JVM，两家共用）。 */
+/** 社区仓库的文件列表里，选中一个模型时替用户做的两件小事：配索引、起名字（纯 JVM，几家共用）。 */
 internal object ModelScopeSelectionPolicy {
     fun directory(path: String): String = path.substringBeforeLast('/', "")
 
