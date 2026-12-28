@@ -259,7 +259,8 @@ import xml.etree.ElementTree as ET
 # T-177：版本名里带斜杠的链接（main%2Farchive）不当成 main 里的文件夹，四种页面、两层编码、先后到达和重启都分得开
 # T-187 PR 1：大小核按核心型号分，六颗真实芯片的 sysfs 加 cpuinfo 走真实读取路径，推理线程不落小核，旗舰规划不变
 # T-187 PR 2：算不完时逐级退让、变声中途换引擎的交接、双大核默认 FCPE、真模型试跑的判定、暂停时的提示
-DEFAULT_MIN_TESTS = 3182
+# T-187 PR 3：校准会话关掉内存池前后，范围和成品逐字节一样；开关关不掉也照样导入
+DEFAULT_MIN_TESTS = 3186
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

@@ -17,6 +17,7 @@ package com.rvc.app.pthimport
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import com.rvc.app.RvcDiagnostics
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.File
@@ -623,10 +624,13 @@ object PthImport {
     private fun calibrate(
         env: OrtEnvironment, graph: File, plan: Plan, cal: Cal, emb: Int, threads: Int, progress: (String, Float) -> Unit,
     ): Ranges {
-        val mn = HashMap<String, Float>(); val mx = HashMap<String, Float>()
-        val activationScratch = FloatArray(8192)
+        val seen = RangeCollector()
+        val from = System.nanoTime()
+        val before = processPeakMb()
+        var off = ""
         OrtSession.SessionOptions().use { so ->
             so.setIntraOpNumThreads(threads)
+            off = CalibrationMemory.applyTo(so)
             env.createSession(graph.absolutePath, so).use { s ->
                 val want = Recipe(plan).activations.toSet()
                 for (i in cal.phone.indices) {
@@ -638,17 +642,17 @@ object PthImport {
                     )
                     try {
                         s.run(ins, want).use { r ->
-                            for ((name, v) in r) {
-                                val (lo, hi) = minMax((v as OnnxTensor).floatBuffer, activationScratch)
-                                mn[name] = minOf(mn[name] ?: lo, lo); mx[name] = maxOf(mx[name] ?: hi, hi)
-                            }
+                            for ((name, v) in r) seen.take(name, (v as OnnxTensor).floatBuffer)
                         }
                     } finally { ins.values.forEach { it.close() } }
                 }
             }
         }
-        return Ranges(mn, mx)
+        RvcDiagnostics.record("导入校准：${cal.phone.size} 段用了 ${(System.nanoTime() - from) / 1_000_000} ms，关掉了$off，应用内存峰值 ${before ?: "?"} → ${processPeakMb() ?: "?"} MB")
+        return seen.ranges()
     }
+
+    private fun processPeakMb(): Long? = runCatching { CalibrationMemory.peakMb(File("/proc/self/status").readText()) }.getOrNull()
 
     /** 成品 = 模板 + 激活的缩放 + [assemble] 已经写好的权重 + 偏置（要用到前两样，所以最后写）。 */
     internal fun finish(plan: Plan, tplQdq: File, ranges: Ranges, pending: Pending, quantized: File, out: File) {
