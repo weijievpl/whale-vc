@@ -213,7 +213,7 @@ class BigRepoFoldersTest {
         assertEquals("占位二里还差一个没列出来", setOf("占位二"), got.holes)
         val voices = RepoVoices.of(got.files, got.whole, card, got.holes).all.associate { it.key to it.index?.metadata?.path }
         assertEquals("甲列全了", "甲/$index", voices["甲/甲.pth"])
-        assertEquals("最外面这一层也列全了", index, voices["外面.pth"])
+        assertNull("最外面不是专门放一个音色的地方，说不准是谁的，留给人自己点", voices["外面.pth"])
         assertFalse("甲在里面，丙要点进去才有", "丙/丙.pth" in voices)
         assertEquals(listOf("甲", "占位", "占位二", "丙"), got.doors)
     }

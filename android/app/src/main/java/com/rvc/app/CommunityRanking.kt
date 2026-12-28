@@ -24,7 +24,7 @@ internal object CommunityRanking {
     /** 训练用的底模、整套软件。`Alice_rmvpe_e200` 这种只是写了用什么训练的，不算。 */
     private val software = Regex(
         "(?<![a-z])(?:basic|base)[ _.-]?models?(?![a-z])|(?<![a-z])pre-?train(?:ed|s)?(?![a-z])|(?<![a-z])(?:windows|linux|macos|rvc)[ _.-]packages?(?![a-z])|" +
-            "(?<![a-z])(?:web-?ui|installer|docker|runtime|toolkit|colab|kaggle|notebook)(?![a-z])|底模|基础模型|预训练|整合包|安装包|懒人包|运行环境|源码|一键(?:运行|启动|安装|部署)|" +
+            "(?<![a-z])(?:web-?ui|installer|docker|runtime|toolkit|colab|kaggle|notebook)(?![a-z])|(?:底|基础)模型?|预训练|整合包|安装包|懒人包|运行环境|源码|一键(?:运行|启动|安装|部署)|" +
             "^(?:rvc[ _.-])?(?:rmvpe|hubert|contentvec|fcpe)(?:[ _.-](?:base|large|soft|model|onnx|pt))?$",
         RegexOption.IGNORE_CASE,
     )
@@ -84,10 +84,10 @@ internal object CommunityRanking {
     /** 一个音色连训练存档也就几个 GB，过了这个数的一定装着很多个。 */
     private const val HUGE = 10L shl 30
 
-    private fun is48k(card: ModelScopeCatalog.ModelCard) = (listOfNotNull(card.name.replace('_', ' '), card.displayName) + card.tags).any(rate48::containsMatchIn)
+    private fun is48k(card: ModelScopeCatalog.ModelCard) = (listOfNotNull(voiceDisplayName(card.name), card.displayName) + card.tags).any(rate48::containsMatchIn)
 
     private fun isCollection(card: ModelScopeCatalog.ModelCard) =
-        listOfNotNull(card.name.replace('_', ' '), card.displayName).any(collection::containsMatchIn) || (card.bytes ?: 0L) >= HUGE
+        listOfNotNull(voiceDisplayName(card.name), card.displayName).any(collection::containsMatchIn) || (card.bytes ?: 0L) >= HUGE
 
     /** 名字、标签、大小里看得出来的。看不出来的不猜，不像音色的不贴。 */
     fun badges(card: ModelScopeCatalog.ModelCard): List<String> =
