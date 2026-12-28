@@ -10,6 +10,7 @@ import com.rvc.app.CommunitySource.VOICE_MODELS
 import com.rvc.app.ModelScopeCatalog.SortBy
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -92,6 +93,95 @@ class VoiceModelsPlazaTest {
         val again = plus(VOICE_MODELS to listOf(listed("7", "Drive again", "https://drive.google.com/file/d/1abc/view")), before = then)
         assertEquals("同一个网盘文件登记了两遍", 3, again.cards.size)
         assertEquals(again.cards.size, again.cards.map { it.key }.toSet().size)
+    }
+
+    /** T-172 P1-B：同一个路径的几个版本，是几份不同的文件。 */
+    @Test fun revisionsOfOneFileNeverMergeWithMain() {
+        val old = keqing.replace("/main/", "/v1.0/")
+        val pinned = keqing.replace("/main/", "/${"c".repeat(40)}/")
+        val cards = listOf(listed("1", "Keqing main", keqing), listed("2", "Keqing v1.0", old), listed("3", "Keqing pinned", pinned))
+        assertEquals("三份都摆", 3, plus(VOICE_MODELS to cards).cards.size)
+        val got = plus(VOICE_MODELS to cards, HUGGINGFACE to listOf(hosted("Dolyfin/Keqing", "KeqingEN.zip")))
+        assertEquals("原主那张只抵得上 main 的那一份", setOf("Keqing", "Keqing v1.0", "Keqing pinned"), got.cards.map { it.name }.toSet())
+        assertEquals("要去浏览器的，默认藏着", listOf("Keqing"), visible(got))
+        val shelf = PlazaShelf({ File(root, "stars.json") }, { File(root, "lists") })
+        assertTrue(shelf.keepStars(cards))
+        val query = PlazaQuery("keqing", null, SortBy.DOWNLOADS)
+        shelf.keep(query, PlazaHeld(got, System.currentTimeMillis()))
+        val again = PlazaShelf({ File(root, "stars.json") }, { File(root, "lists") })
+        val stars = again.stars()
+        assertEquals("收藏读回来，指的还是原来那一份", listOf(keqing, old, pinned), stars.map { it.link!!.url })
+        assertEquals("只有 main 的能在鲸变里下", listOf(keqing, null, null), stars.map { ModelHubNetwork.fileUrl(it, "KeqingEN.zip") })
+        assertEquals(listOf(false, true, true), stars.map { it.outside })
+        assertEquals("存下的搜索结果也一样", got.cards, again.list(query)!!.results.cards)
+    }
+
+    // ---- 登记的那张失效了，原主还在 ----
+
+    private fun visible(got: CommunityResults) = PlazaView(results = got).cards.map { it.name }
+    private val gone = listed("1", "Keqing EN", keqing, dead = true)
+    private val real = hosted("Dolyfin/Keqing", "KeqingEN.zip")
+    private val lumine = listed("9", "Lumine", keqing.replace("KeqingEN", "Lumine"))
+    private val drive = listed("8", "Drive", "https://drive.google.com/file/d/1abc/view")
+
+    /** T-172 P2-5：先到的那张点不开、又被藏起来，不能再挡着后到的、能下的这张。 */
+    @Test fun theRealOneTakesThePlaceOfADeadListing() {
+        val first = plus(VOICE_MODELS to listOf(lumine, gone, drive))
+        assertEquals(listOf("Lumine"), visible(first))
+        val then = plus(HUGGINGFACE to listOf(hosted("u/other", "o.zip"), real), before = first)
+        assertEquals("就在那张的位置上换，别的不挪", listOf("Lumine", "Keqing", "Drive", "other"), then.cards.map { it.name })
+        assertEquals(real, then.cards[1])
+        assertEquals(listOf("Lumine", "Keqing", "other"), visible(then))
+        assertEquals("往后翻又碰到失效的那张，不再摆出来", then.cards, plus(VOICE_MODELS to listOf(gone), before = then).cards)
+        for ((why, got) in mapOf(
+            "一起到" to plus(VOICE_MODELS to listOf(gone), HUGGINGFACE to listOf(real)),
+            "原主先到" to plus(VOICE_MODELS to listOf(gone), before = plus(HUGGINGFACE to listOf(real))),
+            "失效的先到" to plus(HUGGINGFACE to listOf(real), before = plus(VOICE_MODELS to listOf(gone))),
+        )) assertEquals(why, listOf(real), got.cards)
+    }
+
+    @Test fun onlyAWorkingOriginalReplacesADeadListing() {
+        val repo = listed("2", "Keqing repo", "https://huggingface.co/Dolyfin/Keqing", dead = true)
+        val both = plus(VOICE_MODELS to listOf(repo, gone))
+        assertEquals("一张指着仓库，一张指着里面的文件", 2, both.cards.size)
+        assertEquals("说的都是它，换成一张，不摆两遍", listOf(real), plus(HUGGINGFACE to listOf(real), before = both).cards)
+        assertEquals("原主那边也没有能导入的，不换", listOf(repo), plus(HUGGINGFACE to listOf(hosted("Dolyfin/Keqing", "README.md")), before = plus(VOICE_MODELS to listOf(repo))).cards)
+        val many = hosted("Dolyfin/Keqing", "KeqingEN.zip", "Lumine.zip")
+        assertEquals("合集不等于里面那一个文件，各摆各的", listOf(gone, many), plus(HUGGINGFACE to listOf(many), before = plus(VOICE_MODELS to listOf(gone))).cards)
+        val alive = listed("3", "Keqing live", keqing)
+        assertEquals("已经有一张能下的了，不再添一张", listOf(alive, repo), plus(HUGGINGFACE to listOf(real), before = plus(VOICE_MODELS to listOf(alive, repo))).cards)
+        assertEquals("同一家后来又登记了一遍，说明不了文件还在", listOf(gone), plus(VOICE_MODELS to listOf(alive), before = plus(VOICE_MODELS to listOf(gone))).cards)
+    }
+
+    @Test fun refreshingAListTurnedFurtherAlsoBringsTheRealOneBack() {
+        val turned = CommunityResults(listOf(lumine, gone, drive), mapOf(CommunityLane(VOICE_MODELS, "x") to CommunityPage(page = 2)))
+        val fresh = plus(VOICE_MODELS to listOf(lumine, gone), HUGGINGFACE to listOf(real))
+        assertEquals("位置都不动，只换掉失效的那张", listOf(lumine, real, drive), turned.renewed(fresh).cards)
+    }
+
+    /** 三家一起问，HuggingFace 答得最晚。 */
+    @Test fun aLateOriginalStillShowsUpAfterADeadListing() = runBlocking {
+        val other = ModelScopeCatalog.ModelCard("u/ms", "ms", "u", null, null, null, null, emptyList(), null, "https://modelscope.cn/models/u/ms")
+        fun found(card: ModelScopeCatalog.ModelCard) = ModelScopeCatalog.SearchResult(listOf(card), emptyList(), received = 1, last = true)
+        val gate = CompletableDeferred<Unit>()
+        val parts = ArrayList<CommunityResults>()
+        val got = withTimeout(10_000) {
+            CommunityResults.of(listOf(MODELSCOPE, HUGGINGFACE, VOICE_MODELS).map { CommunityLane(it, "keqing") }).next(SortBy.DOWNLOADS, patienceMs = 30, early = { parts += it; gate.complete(Unit) }) { (lane) ->
+                if (lane.source == HUGGINGFACE) gate.await()
+                found(mapOf(MODELSCOPE to other, HUGGINGFACE to real, VOICE_MODELS to gone).getValue(lane.source))
+            }
+        }
+        assertEquals("先交出来的那一半", listOf("ms"), visible(parts.first()))
+        assertEquals("都答完了，能下的那张也在", setOf("ms", "Keqing"), visible(got).toSet())
+        assertEquals("失效的那张不再占着位置", 2, got.cards.size)
+        // 往后翻的时候换上来一张，一共还是那么多张：也要马上摆出来，不等最慢的那一家。
+        val slow = CompletableDeferred<Unit>()
+        val waiting = CommunityResults(listOf(gone), listOf(MODELSCOPE, HUGGINGFACE).associate { CommunityLane(it, "keqing") to CommunityPage() })
+        val swapped = ArrayList<CommunityResults>()
+        withTimeout(10_000) {
+            waiting.next(SortBy.DOWNLOADS, patienceMs = 30, early = { swapped += it; slow.complete(Unit) }) { (lane) -> if (lane.source == HUGGINGFACE) found(real) else { slow.await(); found(other) } }
+        }
+        assertEquals(listOf("Keqing"), visible(swapped.first()))
     }
 
     /** 第二次问没给文件名的那回：同一个仓库的两张卡认法不一样，也不能摆成两张（列表拿仓库名当记号，重了会崩）。 */

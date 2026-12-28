@@ -72,10 +72,10 @@ object ModelHubNetwork {
         /** 列到一半断在哪个文件夹里；null 是照 [files] 的最后一个算。 */
         val cut: Set<String>? = null,
     ) {
-        /** [files] 就是这个仓库里全部能导入的文件。 */
+        /** [files] 就是这个仓库里全部能导入的文件。只说看得见的齐不齐；哪个文件夹里的索引不能凭「就这一对」配上，以 [holes] 为准。 */
         val whole: Boolean get() = !truncated && !hidden && issues.isEmpty()
 
-        /** 哪些文件夹里可能还有没列出来的：有文件被挡下的，和列到一半断掉的那一个。 */
+        /** 哪些文件夹说不准：有文件被挡下的（看得见、只是没法校验的也算），和列到一半断掉的那一个。[whole] 为真时也可能有。 */
         val holes: Set<String> get() = buildSet {
             rejected.forEach { add(it.substringBeforeLast('/', "")) }
             if (truncated) addAll(cut ?: setOfNotNull(cutAt))

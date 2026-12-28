@@ -97,6 +97,16 @@ class RepoBrowserTest {
         assertNull("关掉了就不会自己再弹出来", repos.view.value)
     }
 
+    /** T-172 P1-A：名字是在取回列表以后整理的，那里抛的错没人接，列表就一直转圈。 */
+    @Test fun aSmallFirstLetterDoesNotStopTheList() = app { repos ->
+        answer = { list("erikaRatUmi.pth", "erikaRatUmi.index", "akaneSonozaki/model.pth", "Keqing.zip") }
+        repos.opened(card("erikaRatUmi"))
+        assertEquals(listOf("erikaRatUmi.pth", "akaneSonozaki/model.pth", "Keqing.zip"), repos.keys)
+        repos.pick("erikaRatUmi.pth")
+        assertEquals("erikaRatUmi.index", repos.seen.index?.metadata?.path)
+        assertTrue(repos.mayImport())
+    }
+
     @Test fun pickingTakesItsIndexAlong() = app { repos ->
         repos.opened(one)
         assertNull("好几个的，不替人选", repos.seen.picked)

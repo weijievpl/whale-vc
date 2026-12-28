@@ -143,6 +143,46 @@ class RepoVoicesTest {
         assertEquals("习惯写成一个词的不拆", "海绵宝宝 · SpongeBob | 海绵宝宝", read("SpongeBob.zip"))
     }
 
+    /** T-172 P1-A：开头小写的驼峰，头一段里一个大写都没有。以前一碰到就抛错，整个列表都出不来。 */
+    @Test fun aSmallFirstLetterIsJustAnotherSpelling() {
+        fun small(name: String) = name.replaceFirstChar { it.lowercase() }
+        for (name in listOf("ErikaRatUmi", "AkaneSonozaki", "SingingPersianTurtle", "KiaraTalk", "HuTao", "KamisatoAyaka")) {
+            for (place in listOf("%s.pth", "%s.zip", "%s/model.pth", "a/%s/G_100.pth", "%s_e200_s900.pth", "%s/%s.pth")) {
+                fun path(name: String) = place.replace("%s", name)
+                assertEquals("${path(small(name))} 和大写开头的读法一样", read(path(name)).lowercase(), read(path(small(name))).lowercase())
+            }
+            assertEquals("文件叫 model.pth，名字从仓库借", read("model.pth", name).lowercase(), read("model.pth", small(name)).lowercase())
+        }
+        assertEquals("erika Rat Umi", read("erikaRatUmi.pth"))
+        assertEquals("胡桃 · hu Tao | 原神", read("huTao.pth"))
+        for (name in listOf("mcKinnon", "deLaCruz", "leBronJames", "bobMcKinnon", "iPhone", "xYzAbc", "éclairRose", "爱丽丝aliceBob", "aliceBOBSmith")) {
+            assertEquals("只断开，不丢字", name, VoiceTitles(card("voices")).of("$name.pth").text.replace(" ", ""))
+        }
+        assertEquals("姓的写法和单个字母照旧连着", listOf("bob McKinnon", "alice DeLaCruz", "iPhone"), listOf("bobMcKinnon.pth", "aliceDeLaCruz.pth", "iPhone.pth").map { read(it) })
+    }
+
+    @Test fun oneSmallFirstLetterDoesNotSpoilTheWholeList() {
+        val index = "added_IVF9_Flat_nprobe_1_erikaRatUmi_v2.index"
+        val got = voices("logs/G_100.pth", "erikaRatUmi.pth", index, "Keqing.zip", "akaneSonozaki/model.pth", "kiaraTalk/kiaraTalk_e100.pth", "kiaraTalk/kiaraTalk_e200.pth")
+        assertEquals(
+            "别的音色照常列出来，用不了的训练存档还是最后",
+            listOf("erikaRatUmi.pth", "Keqing.zip", "akaneSonozaki/model.pth", "kiaraTalk/kiaraTalk_e100.pth", "kiaraTalk/kiaraTalk_e200.pth", "logs/G_100.pth"), got.all.map { it.key },
+        )
+        assertEquals(listOf("erika Rat Umi", "刻晴 · Keqing", "akane Sonozaki", "kiara Talk", "kiara Talk"), got.all.dropLast(1).map { it.title.text })
+        assertEquals("索引照样配上", index, got.all.first().index?.metadata?.path)
+        assertEquals("按拆开的名字也搜得到", listOf("erikaRatUmi.pth"), got.shown(null, "rat umi").map { it.key })
+    }
+
+    @Test fun cardsWithASmallFirstLetterReadTheSame() {
+        assertEquals("胡桃 · hu Tao", VoiceTitles(card("huTao_RVC")).ofRepo().text)
+        assertTrue("原神" in CommunityCardText.tags(card("huTao_RVC")).map { it.text })
+        assertEquals("认不出的原样写", "erikaRatUmi", VoiceTitles(card("erikaRatUmi")).ofRepo().text)
+        fun headline(title: String) = card("1").copy(name = title, source = CommunitySource.VOICE_MODELS)
+        assertEquals("胡桃 · huTao (Genshin Impact) [RVC V2]", VoiceTitles(headline("huTao (Genshin Impact) [RVC V2]")).ofRepo().text)
+        assertTrue("原神" in CommunityCardText.tags(headline("huTao (Genshin Impact) [RVC V2]")).map { it.text })
+        assertEquals("erikaRatUmi [RVC v2 300 Epochs]", VoiceTitles(headline("erikaRatUmi [RVC v2 300 Epochs]")).ofRepo().text)
+    }
+
     @Test fun theDownloadSitesStampIsNotAName() {
         assertEquals("Alice | 200ep", read("Alice_weights.gg_e200.pth"))
         assertEquals("日向宁次 · Neji Hyuga | 火影忍者", read("Neji Hyuga - www.weights.gg.zip"))

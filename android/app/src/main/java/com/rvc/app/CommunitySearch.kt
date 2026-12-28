@@ -139,7 +139,7 @@ data class CommunityResults(
             left = open.associate { it.key to it.value }
             if (left.isEmpty()) break
             // 一张新卡片都没有时不必交：页面上还是「正在搜索」。
-            if (got.cards.size > cards.size) early(got.copy(waiting = left.keys.map { it.source }.toSet()))
+            if (got.cards != cards) early(got.copy(waiting = left.keys.map { it.source }.toSet()))
             select<Unit> { left.values.forEach { answer -> answer.onJoin { } } }
         }
         got
@@ -152,12 +152,13 @@ data class CommunityResults(
     fun renewed(fresh: CommunityResults): CommunityResults {
         if (!turned && (fresh.issues.isEmpty() || fresh.cards.size >= cards.size)) return fresh
         val latest = fresh.cards.associateBy { it.key }
-        return copy(cards = cards.map { latest[it.key] ?: it }, waiting = emptySet())
+        return copy(cards = revived(cards.map { latest[it.key] ?: it }, fresh.cards), waiting = emptySet())
     }
 
     /**
      * 新的一批接在后面，已经摆出来的不挪位置。几路搜到同一个仓库，只留先来的。
      * 同一个文件 HuggingFace 和 VoiceModels 都有、又是一起到的，留 HuggingFace 那张：上面写着下载量和许可。
+     * 先来的那张写着链接失效、HuggingFace 上却还有的，换成 HuggingFace 那张，见 [revived]。
      */
     fun plus(batch: Map<CommunityLane, ModelScopeCatalog.SearchResult>, sort: ModelScopeCatalog.SortBy): CommunityResults {
         val (failed, answered) = batch.entries.partition { it.value.failed }
@@ -193,7 +194,27 @@ data class CommunityResults(
             )
         }
 
-        private fun once(shown: List<ModelScopeCatalog.ModelCard>, batch: List<ModelScopeCatalog.ModelCard>): List<ModelScopeCatalog.ModelCard> {
+        /**
+         * [shown] 里有 VoiceModels 说链接失效了的，[found] 里原主那边却还好好的同一个：在原来的位置换成原主那张，别的都不动。
+         * 不换的话，点不开又被藏起来的那张一直占着，能下的这张永远摆不出来。
+         */
+        private fun revived(shown: List<ModelScopeCatalog.ModelCard>, found: List<ModelScopeCatalog.ModelCard>): List<ModelScopeCatalog.ModelCard> {
+            val (gone, standing) = shown.partition { it.dead }
+            if (gone.isEmpty()) return shown
+            val seen = standing.flatMapTo(HashSet<String>()) { it.same }
+            // 同一个文件登记了两遍、两张都失效的，头一张换掉，后一张拿走。
+            val instead = HashMap<String, ModelScopeCatalog.ModelCard?>()
+            for (card in found) {
+                if (card.source == CommunitySource.VOICE_MODELS || !card.usable || card.same.any(seen::contains)) continue
+                val over = gone.filter { old -> old.key !in instead && old.same.any(card.same::contains) }
+                over.forEachIndexed { i, old -> instead[old.key] = card.takeIf { i == 0 } }
+                if (over.isNotEmpty()) seen.addAll(card.same)
+            }
+            return shown.mapNotNull { if (it.key in instead) instead[it.key] else it }
+        }
+
+        private fun once(before: List<ModelScopeCatalog.ModelCard>, batch: List<ModelScopeCatalog.ModelCard>): List<ModelScopeCatalog.ModelCard> {
+            val shown = revived(before, batch)
             val (listed, original) = batch.partition { it.source == CommunitySource.VOICE_MODELS }
             val seen = shown.flatMapTo(HashSet<String>()) { it.same }
             // 先认完原主那边的，再看登记的；摆的先后还照原来的。

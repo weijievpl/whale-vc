@@ -183,6 +183,19 @@ class HuggingFaceCatalogTest {
         assertTrue("能看见、只是不能下的，不算少", tree(entry("a.pth"), entry("b.pth", hash = null)).whole)
     }
 
+    /** T-172 P2-1：和魔搭那边同一条规矩，见 [CommunityFitTest]。 */
+    @Test fun aFileThatCannotBeVerifiedRulesOutTheShortcutHereToo() {
+        fun index(vararg names: String): String? {
+            val got = tree(*(names.map { entry("alice/$it") } + entry("alice/另一个.zip", hash = null)).toTypedArray())
+            assertTrue(got.whole && got.holes == setOf("alice"))
+            return ModelScopeSelectionPolicy.siblingIndexes(got.files, got.whole, got.holes)["alice/${names.first()}"]?.metadata?.name
+        }
+        assertNull(index("model.pth", "model.index"))
+        assertNull(index("default_exp_name.pth", "default_exp_name.index"))
+        assertEquals("名字一字不差的照样配", "Alice.index", index("Alice.pth", "Alice.index"))
+        assertNull("列全了的文件夹里，第几代对不上也不配", tree(entry("Alice_v1.pth"), entry("Alice_v2.index")).let { ModelScopeSelectionPolicy.siblingIndexes(it.files, it.whole, it.holes)["Alice_v1.pth"] })
+    }
+
     // ---- 官网不通换镜像 ----
 
     private class Gone : IOException("HTTP 404")

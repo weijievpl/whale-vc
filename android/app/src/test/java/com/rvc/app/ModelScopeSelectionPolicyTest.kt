@@ -116,6 +116,44 @@ class ModelScopeSelectionPolicyTest {
         assertEquals("同一个人的几个轮次，列全了的文件夹里照旧共用", listOf(second, second), listOf("Alice_e100.pth", "Alice_e200.pth").map { chosen(it, "Alice_e100.pth", "Alice_e200.pth", second) })
     }
 
+    /** T-172 P2-1：就一个模型、一个索引，也得先看第几代。以前这一条是直通的。 */
+    @Test fun theOnlyPairStillHasToBeOfOneGeneration() {
+        for ((voice, index) in listOf(
+            "Alice_v1.pth" to "Alice_v2.index", "Alice_v2.pth" to "added_IVF9_Flat_nprobe_1_Alice_v1.index", "Alice_v1.pth" to unnamed, "ALICE-V1.pth" to "Alice V2.index", "Alice (v1).pth" to "Alice_v2.index",
+            "Alice_RVCv1.pth" to "Alice_v2.index", "Alice_RVC1.pth" to "Alice_v2.index", "AliceV1.pth" to "AliceV2.index", "爱丽丝v1.pth" to "爱丽丝v2.index",
+        )) {
+            assertNull("$voice 配 $index", chosen(voice, voice, index))
+            assertEquals("列表不全的时候一样", emptyMap<String, String>(), paired("a/Alice/$voice", "a/Alice/$index"))
+        }
+        for ((voice, index) in listOf(
+            "Alice_v2.pth" to "Alice_v2.index", "Alice.pth" to "Alice_v2.index", "Alice_v1.pth" to "Alice.index", "Alice_v1.pth" to "added_IVF9_Flat_nprobe_1_Alice_v1_v2.index",
+            "AliceV1.pth" to "added_IVF9_Flat_nprobe_1_AliceV1_v2.index", "tv1.pth" to "tv_v2.index",
+        )) assertEquals("$voice 配 $index", index, chosen(voice, voice, index))
+        assertEquals("RVC 没有第三代，v3 是作者自己编的第几版", "Alice_v2.index", chosen("Alice_v3.pth", "Alice_v3.pth", "Alice_v2.index"))
+    }
+
+    /** T-172 P2-1：说不准的文件夹，列表全不全都是同一条规矩。 */
+    @Test fun aFolderWithAHoleHasNoShortcutWhateverTheListSays() {
+        val hole = "a/Alice"
+        val none = emptyMap<String, String>()
+        for ((names, wanted) in listOf(
+            listOf("model.pth", "model.index") to none,
+            listOf("default_exp_name.pth", "default_exp_name.index") to none,
+            listOf("1.pth", "1.index") to none,
+            listOf("Alice.pth", unnamed) to none,
+            listOf("Alice.pth", "Bob.index") to none,
+            listOf("Alice.pth", "AliceBob.index") to none,
+            listOf("Alice_v1.pth", "Alice_v2.index") to none,
+            listOf("Alice_e100.pth", "Alice_e200.pth", "Alice.index") to none,
+            listOf("Alice.pth", "Alice.index") to mapOf("Alice.pth" to "Alice.index"),
+            listOf("Alice_e200.pth", "added_IVF9_Flat_nprobe_1_Alice_v2.index") to mapOf("Alice_e200.pth" to "added_IVF9_Flat_nprobe_1_Alice_v2.index"),
+        )) for (whole in listOf(true, false)) {
+            val files = (names.map { "$hole/$it" } + "a/Bob/Bob.pth" + "a/Bob/$unnamed").map { file(it, ModelScopeCatalog.FileKind.of(it)!!) }
+            val got = ModelScopeSelectionPolicy.siblingIndexes(files, whole, holes = setOf(hole)).mapValues { it.value.metadata.path }
+            assertEquals("whole=$whole $names", wanted.map { (voice, index) -> "$hole/$voice" to "$hole/$index" }.toMap() + ("a/Bob/Bob.pth" to "a/Bob/$unnamed"), got)
+        }
+    }
+
     @Test fun namesAreComparedWithoutWhatTheTrainerAdds() {
         val mixed = arrayOf("Alice_e200_s3000.pth", "Bob.pth", "added_IVF512_Flat_nprobe_1_Alice_v2.index", "added_IVF256_Flat_nprobe_1_Bob_v2.index")
         assertEquals(mixed[2], chosen("Alice_e200_s3000.pth", *mixed))
