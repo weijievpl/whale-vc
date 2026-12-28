@@ -39,6 +39,10 @@ internal object HostNativeBuild {
     private val g0Sources = listOf("whale_g0_stage.cpp", "whale_g0_half.cpp").map { File(cppDir, it).path }
     private val g0Bridge = File(cppDir, "whale_g0_jni.cpp")
     private val g0SelfTest = appFile("src/test/cpp/whale_g0_selftest.cpp")
+    /** T-189：声码器的内核、线程和 JNI 桥。电脑没有半精度指令，半精度那个文件换成逐步舍入的模拟。 */
+    private val decoderSources = listOf(File(cppDir, "whale_decoder.cpp"), appFile("src/test/cpp/whale_decoder_soft_half.cpp")).map { it.path }
+    private val decoderBridge = File(cppDir, "whale_decoder_jni.cpp")
+    private val decoderSelfTest = appFile("src/test/cpp/whale_decoder_selftest.cpp")
     private val warnings = listOf("-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wshadow")
     private val outDir: File by lazy { createTempDirectory("whale-hotpath").toFile().also { it.deleteOnExit() } }
 
@@ -80,6 +84,12 @@ internal object HostNativeBuild {
         check(g0Loaded)
     }
 
+    private val decoderLoaded: Boolean by lazy { loadLibrary("whale_decoder_host", decoderSources + decoderBridge.path) }
+
+    fun loadDecoder() {
+        check(decoderLoaded)
+    }
+
     /** 载入主机动态库；同一个 JVM 里只编译、载入一次。 */
     fun load() {
         check(loaded)
@@ -106,6 +116,16 @@ internal object HostNativeBuild {
     /** T-187：同上，声码器测速桩的两种算法、分活和模拟半精度。 */
     fun runSanitizedG0SelfTest(): Pair<Int, String> = runSanitized("whale_g0_selftest", listOf("-pthread", g0SelfTest.path) + g0Sources)
 
+    /** T-189：同上，整个声码器：对照定义、线程数、保留历史和作废历史。 */
+    fun runSanitizedDecoderSelfTest(): Pair<Int, String> = runSanitized("whale_decoder_selftest", listOf("-pthread", decoderSelfTest.path) + decoderSources)
+
+    /** T-189：几条线程抢活的那部分，由线程检查器盯着数据竞争。 */
+    fun runDecoderRaceCheck(): Pair<Int, String> {
+        val program = outFile("whale_decoder_race")
+        compile(listOf("-O1", "-g", "-ffp-contract=off", "-fsanitize=thread", "-pthread", decoderSelfTest.path) + decoderSources, program)
+        return run(fixedLayout() + program.absolutePath + "crew", 180)
+    }
+
     /** T-130：机架改写前后的单块耗时；[flags] 取 -O0 时等于以前预览包的编译方式。 */
     fun runRackBench(name: String, flags: List<String>): Pair<Int, String> {
         val program = outFile("whale_rack_bench_$name")
@@ -122,10 +142,13 @@ internal object HostNativeBuild {
             ) + sources,
             program,
         )
-        // 关掉地址随机化：部分内核的随机化位数会与 ASan 的影子内存撞车，与被测代码无关。
+        return run(fixedLayout() + program.absolutePath, 180)
+    }
+
+    /** 关掉地址随机化：部分内核的随机化位数会与检查器的影子内存撞车，与被测代码无关。 */
+    private fun fixedLayout(): List<String> {
         val arch = if (System.getProperty("os.arch") == "amd64") "x86_64" else System.getProperty("os.arch")
-        val fixedLayout: List<String> = if (File("/usr/bin/setarch").canExecute()) listOf("/usr/bin/setarch", arch, "-R") else emptyList()
-        return run(fixedLayout + program.absolutePath, 180)
+        return if (File("/usr/bin/setarch").canExecute()) listOf("/usr/bin/setarch", arch, "-R") else emptyList()
     }
 
     /** 绕过 Gradle 对 System.out 的截留，直接写进 CI 日志，方便审查时核对。 */

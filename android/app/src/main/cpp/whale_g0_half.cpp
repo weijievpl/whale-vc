@@ -8,30 +8,11 @@
 
 #if defined(__aarch64__) && defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC)
 
-#include <arm_neon.h>
-
 #include "whale_g0_kernels.hpp"
 
 namespace {
 
-struct HalfLanes {
-    using Scalar = float16_t;
-    using Vec = float16x8_t;
-    static WHALE_G0_INLINE float16_t scalar(float v) { return static_cast<float16_t>(v); }
-    static WHALE_G0_INLINE Vec load(const float16_t* p) { return vld1q_f16(p); }
-    static WHALE_G0_INLINE void store(float16_t* p, Vec v) { vst1q_f16(p, v); }
-    static WHALE_G0_INLINE Vec splat(float v) { return vdupq_n_f16(static_cast<float16_t>(v)); }
-    static WHALE_G0_INLINE Vec add(Vec a, Vec b) { return vaddq_f16(a, b); }
-    static WHALE_G0_INLINE Vec sub(Vec a, Vec b) { return vsubq_f16(a, b); }
-    static WHALE_G0_INLINE Vec mul(Vec a, Vec b) { return vmulq_f16(a, b); }
-    static WHALE_G0_INLINE Vec max(Vec a, Vec b) { return vmaxq_f16(a, b); }
-    static WHALE_G0_INLINE Vec fma(Vec sum, Vec a, Vec b) { return vfmaq_f16(sum, a, b); }
-    static WHALE_G0_INLINE Vec fms(Vec sum, Vec a, Vec b) { return vfmsq_f16(sum, a, b); }
-    template <int Lane>
-    static WHALE_G0_INLINE Vec fmaLane(Vec sum, Vec a, Vec b) { return vfmaq_laneq_f16(sum, a, b, Lane); }
-};
-
-const whale_g0::Engine kHalf = g0::Doors<HalfLanes>::engine();
+const whale_g0::Engine kHalf = g0::Doors<g0::HalfLanes>::engine();
 
 }  // namespace
 
