@@ -85,11 +85,14 @@ class ModelScopeSelectionPolicyTest {
     }
 
     /** 列到一半断在哪个文件夹，那里面可能还有一个 .pth 没露面。 */
-    @Test fun aFolderWithAHoleOnlyTrustsItsOwnName() {
+    @Test fun aFolderWithAHoleOnlyTrustsTheVeryName() {
         val holes = setOf("a/合集", "a/云堇")
-        assertEquals("可能还有别的音色没列出来", emptyMap<String, String>(), paired("a/合集/qiqi.pth", "a/合集/$unnamed", holes = holes))
-        assertEquals("文件夹就叫这个名字，是专门给它的", mapOf("a/云堇/云堇.pth" to "a/云堇/$unnamed"), paired("a/云堇/云堇.pth", "a/云堇/$unnamed", holes = holes))
-        assertEquals("名字里带着自己的也认", mapOf("a/云堇/云堇.pth" to "a/云堇/云堇新.index"), paired("a/云堇/云堇.pth", "a/云堇/云堇新.index", holes = holes))
+        val none = emptyMap<String, String>()
+        assertEquals("可能还有别的音色没列出来", none, paired("a/合集/qiqi.pth", "a/合集/$unnamed", holes = holes))
+        assertEquals("文件夹叫这个名字也不行：里面还可能有别人", none, paired("a/云堇/云堇.pth", "a/云堇/$unnamed", holes = holes))
+        assertEquals("名字只是沾边的不认", none, paired("a/云堇/云堇.pth", "a/云堇/云堇新.index", holes = holes))
+        assertEquals("名字一字不差的照样配", mapOf("a/云堇/云堇.pth" to "a/云堇/added_IVF9_Flat_nprobe_1_云堇_v2.index"), paired("a/云堇/云堇.pth", "a/云堇/added_IVF9_Flat_nprobe_1_云堇_v2.index", holes = holes))
+        assertEquals("别的文件夹是列全了的，不受牵连", mapOf("a/七七/qiqi.pth" to "a/七七/$unnamed"), paired("a/七七/qiqi.pth", "a/七七/$unnamed", "a/云堇/云堇.pth", "a/云堇/$unnamed", holes = holes))
     }
 
     @Test fun holesAreWhereSomethingMayBeMissing() {

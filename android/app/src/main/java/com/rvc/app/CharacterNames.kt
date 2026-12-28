@@ -12,7 +12,7 @@ import java.util.Locale
  * 收的都是虚构角色和虚拟主播，不收真人。宁可认不出，不能认错：
  * 单独一个英文名要整个名字对得上才算；容易和别人撞名的（写作 `?amber`）还要在文件夹名或仓库名里看到它的出处。
  * 连名带姓的（写作 `raiden shogun`）前后有别的字也认，名和姓倒过来写也认。
- * 本来就写着中文的，四个字以上直接认；「女士」「爱丽丝」这种谁都能叫，也要看到出处。
+ * 本来就写着中文的，四个字以上直接认；「女士」「爱丽丝」这种谁都能叫，也要看到出处。字数多、但别处也常见的写作 `?堂吉诃德`。
  */
 internal object CharacterNames {
     /** 认出来的一个角色：中文名、出自哪里。 */
@@ -30,29 +30,29 @@ internal object CharacterNames {
             "原神", "genshin impact,genshin,原神",
             "胡桃=hu tao,hutao|甘雨=ganyu|神里绫华=ayaka,kamisato ayaka|神里绫人=ayato,kamisato ayato|迪卢克=diluc|优菈=eula|菲谢尔=fischl|芙宁娜=furina|芙卡洛斯=focalors|" +
                 "雷电将军=raiden,raiden shogun,raiden ei|纳西妲=nahida|可莉=klee|刻晴=keqing|申鹤=shenhe|夜兰=yelan|八重神子=yae miko|钟离=zhongli|温迪=venti|魈=?xiao|" +
-                "达达利亚=childe,tartaglia|枫原万叶=kaedehara kazuha,?kazuha|宵宫=yoimiya|珊瑚宫心海=sangonomiya kokomi,?kokomi|荒泷一斗=arataki itto,?itto|五郎=?gorou|" +
+                "达达利亚=childe,tartaglia|枫原万叶=kaedehara kazuha,kazuha|宵宫=yoimiya|珊瑚宫心海=sangonomiya kokomi,kokomi|荒泷一斗=arataki itto,itto|五郎=?gorou|" +
                 "九条裟罗=kujou sara,?sara|久岐忍=kuki shinobu,?shinobu,?kuki|早柚=?sayu|托马=?thoma|鹿野院平藏=shikanoin heizou,heizou|妮露=nilou|赛诺=cyno|提纳里=tighnari|" +
-                "艾尔海森=alhaitham,?alhaitam|大慈树王=greater lord rukkhadevata,?rukkhadevata|卡维=kaveh|迪希雅=dehya|莱依拉=?layla|坎蒂丝=?candace|珐露珊=faruzan|柯莱=collei|多莉=?dori|散兵=scaramouche|流浪者=?wanderer|七七=?qiqi|" +
+                "艾尔海森=alhaitham,alhaitam|大慈树王=greater lord rukkhadevata,rukkhadevata|卡维=kaveh|迪希雅=dehya|莱依拉=?layla|坎蒂丝=?candace|珐露珊=faruzan|柯莱=collei|多莉=?dori|散兵=scaramouche|流浪者=?wanderer|七七=?qiqi|" +
                 "迪奥娜=?diona|香菱=xiangling|行秋=xingqiu|重云=chongyun|北斗=beidou|凝光=ningguang|烟绯=yanfei|云堇=?yun jin,?yunjin|瑶瑶=?yaoyao|白术=baizhu|莫娜=?mona|琴=?jean|" +
-                "丽莎=?lisa|芭芭拉=?barbara|安柏=?amber|凯亚=?kaeya|诺艾尔=?noelle|班尼特=?bennett|雷泽=?razor|砂糖=?sucrose|阿贝多=?albedo|罗莎莉亚=?rosaria|辛焱=xinyan|荧=?lumine|" +
-                "空=?aether|派蒙=paimon|林尼=?lyney|琳妮特=?lynette|菲米尼=freminet|那维莱特=neuvillette|莱欧斯利=wriothesley|娜维娅=?navia|克洛琳德=clorinde|阿蕾奇诺=arlecchino|" +
+                "丽莎=?lisa|芭芭拉=?barbara|安柏=?amber|凯亚=kaeya|诺艾尔=?noelle|班尼特=?bennett|雷泽=?razor|砂糖=?sucrose|阿贝多=?albedo|罗莎莉亚=?rosaria|辛焱=xinyan|荧=lumine|" +
+                "空=?aether|派蒙=paimon|林尼=lyney|琳妮特=?lynette|菲米尼=freminet|那维莱特=neuvillette|莱欧斯利=wriothesley|娜维娅=?navia|克洛琳德=clorinde|阿蕾奇诺=arlecchino|" +
                 "夏洛蒂=?charlotte|千织=chiori|夏沃蕾=chevreuse|希格雯=sigewinne|艾梅莉埃=?emilie|闲云=xianyun|嘉明=?gaming|玛拉妮=mualani|基尼奇=kinich|卡齐娜=?kachina|希诺宁=xilonen|" +
-                "玛薇卡=mavuika|茜特菈莉=citlali|恰斯卡=?chasca|欧洛伦=ororon|伊安珊=iansan|瓦雷莎=?varesa|爱可菲=?escoffier|丝柯克=skirk|哥伦比娅=?columbina|戴因斯雷布=dainsleif|" +
-                "女士=la signora,?signora|绮良良=?kirara|米卡=?mika",
+                "玛薇卡=mavuika|茜特菈莉=citlali|恰斯卡=chasca|欧洛伦=ororon|伊安珊=iansan|瓦雷莎=varesa|爱可菲=?escoffier|丝柯克=skirk|哥伦比娅=?columbina|戴因斯雷布=dainsleif|" +
+                "女士=la signora,?signora|绮良良=?kirara|米卡=?mika|赛索斯=sethos|蓝砚=?lan yan,?lanyan",
         ),
         work(
             "崩坏：星穹铁道", "honkai star rail,star rail,hsr,星穹铁道,崩铁,星铁",
             "三月七=march 7th,march7th,?march 7|丹恒=dan heng,danheng|姬子=?himeko|瓦尔特=?welt|卡芙卡=?kafka|刃=?blade|银狼=silver wolf|布洛妮娅=?bronya|希儿=?seele|杰帕德=gepard|" +
                 "希露瓦=?serval|娜塔莎=?natasha|佩拉=?pela|克拉拉=?clara|史瓦罗=svarog|桑博=?sampo|虎克=?hook|卢卡=?luka|玲可=?lynx|托帕=?topaz|景元=jing yuan,jingyuan|彦卿=yanqing|" +
-                "符玄=fu xuan,fuxuan|青雀=qingque|素裳=sushang|停云=tingyun|白露=?bailu|罗刹=?luocha|驭空=yukong|镜流=jingliu|桂乃芬=guinaifen|藿藿=?huohuo|寒鸦=?hanya|雪衣=?xueyi|" +
-                "黑天鹅=?black swan|花火=?sparkle|黄泉=?acheron|砂金=aventurine|阮·梅=ruan mei,ruanmei|真理医生=dr ratio,?ratio|银枝=?argenti|米沙=?misha|加拉赫=?gallagher|知更鸟=?robin|" +
-                "星期日=?sunday|波提欧=boothill|流萤=?firefly|翡翠=?jade|云璃=yunli|椒丘=jiaoqiu|飞霄=feixiao|灵砂=lingsha|乱破=?rappa|黑塔=the herta,?herta|艾丝妲=?asta|阿兰=?arlan|" +
-                "帕姆=pom pom|阿格莱雅=aglaea|缇宝=?tribbie|万敌=?mydei|遐蝶=castorice|那刻夏=?anaxa|风堇=?hyacine|赛飞儿=?cipher|白厄=phainon|昔涟=?cyrene|忘归人=?fugue|真珠=?pearl|刻律德菈=cerydra|大丽花=?the dahlia,?dahlia|海瑟音=hysilens|长夜月=?evernight|爻光=?yao guang",
+                "符玄=fu xuan,fuxuan|青雀=qingque|素裳=sushang|停云=tingyun|白露=bailu|罗刹=luocha|驭空=yukong|镜流=jingliu|桂乃芬=guinaifen|藿藿=huohuo|寒鸦=?hanya|雪衣=?xueyi|" +
+                "黑天鹅=?black swan|花火=?sparkle|黄泉=?acheron|砂金=aventurine|阮·梅=ruan mei,ruanmei|真理医生=dr ratio,?ratio|银枝=argenti|米沙=?misha|加拉赫=?gallagher|知更鸟=?robin|" +
+                "星期日=?sunday|波提欧=boothill|流萤=?firefly|翡翠=?jade|云璃=yunli|椒丘=jiaoqiu|飞霄=feixiao|灵砂=lingsha|乱破=?rappa|黑塔=the herta,herta|艾丝妲=?asta|阿兰=?arlan|" +
+                "帕姆=pom pom|阿格莱雅=aglaea|缇宝=tribbie|万敌=mydei|遐蝶=castorice|那刻夏=anaxa|风堇=hyacine|赛飞儿=?cipher|白厄=phainon|昔涟=?cyrene|忘归人=?fugue|真珠=?pearl|刻律德菈=cerydra|大丽花=?the dahlia,?dahlia|海瑟音=hysilens|长夜月=?evernight|爻光=?yao guang",
         ),
         work(
             "崩坏3", "honkai impact 3rd,honkai impact,hi3,崩坏3,崩坏三",
             "琪亚娜=kiana kaslana,?kiana|雷电芽衣=raiden mei|布洛妮娅=bronya zaychik,?bronya|德丽莎=theresa apocalypse,?theresa|符华=fu hua,fuhua|爱莉希雅=elysia|丽塔=?rita|幽兰黛尔=durandal|" +
-                "希儿=seele vollerei,?seele|姬子=murata himeko,?himeko",
+                "希儿=seele vollerei,?seele|姬子=murata himeko,?himeko|帕朵菲莉丝=pardofelis|阿波尼亚=aponia|伊甸=?eden|维尔薇=vill v|梅比乌斯=?mobius|格蕾修=griseo|卡萝尔=carole pepper,?carole",
         ),
         work(
             "鸣潮", "wuthering waves,wuthering,wuwa,鸣潮",
@@ -64,11 +64,11 @@ internal object CharacterNames {
             "绝区零", "zenless zone zero,zenless,zzz,绝区零",
             "艾莲=ellen joe,?ellen|星见雅=hoshimi miyabi,?miyabi|妮可=nicole demara,?nicole|安比=anby demara,?anby|比利=billy kid,?billy|猫又=?nekomata|珂蕾妲=koleda belobog,?koleda|" +
                 "格莉丝=?grace howard,?grace|莱卡恩=von lycaon,?lycaon|丽娜=?rina|可琳=?corin|朱鸢=zhu yuan,zhuyuan|青衣=qingyi|简=?jane doe|赛斯=?seth|柏妮思=burnice|凯撒=?caesar|露西=?lucy|" +
-                "派派=?piper|11号=soldier 11|月城柳=tsukishiro yanagi,?yanagi|浅羽悠真=asaba harumasa,harumasa|莱特=?lighter|耀嘉音=astra yao|伊芙琳=?evelyn|薇薇安=?vivian|铃=?belle|哲=?wise|仪玄=yixuan",
+                "派派=?piper|11号=soldier 11|月城柳=tsukishiro yanagi,?yanagi|浅羽悠真=asaba harumasa,harumasa|莱特=?lighter|耀嘉音=astra yao|伊芙琳=?evelyn|薇薇安=?vivian|铃=?belle|哲=?wise|仪玄=yixuan|扳机=?trigger|雨果=hugo vlad,?hugo|波可娜=?pulchra",
         ),
         work(
             "蔚蓝档案", "blue archive,蔚蓝档案,碧蓝档案",
-            "砂狼白子=sunaookami shiroko,?shiroko|小鸟游星野=takanashi hoshino,?hoshino|黑见芹香=kuromi serika,?serika|奥空绫音=okusora ayane,?ayane|阿罗娜=arona|普拉娜=?plana|" +
+            "砂狼白子=sunaookami shiroko,shiroko|小鸟游星野=takanashi hoshino,?hoshino|黑见芹香=kuromi serika,?serika|奥空绫音=okusora ayane,?ayane|阿罗娜=arona|普拉娜=?plana|" +
                 "天童爱丽丝=tendou aris,tendou arisu,tendou alice,?aris,?arisu,?alice|才羽桃井=saiba momoi,?momoi|才羽绿=saiba midori,?midori|花冈柚子=hanaoka yuzu,?yuzu|早濑优香=hayase yuuka,?yuuka|" +
                 "生盐诺亚=ushio noa,?noa|空崎日奈=sorasaki hina,?hina|天雨亚子=amau ako,?ako|银镜伊织=shiromi iori,?iori|火宫千夏=hinomiya chinatsu,?chinatsu|陆八魔阿露=rikuhachima aru,?aru|" +
                 "浅黄睦月=asagi mutsuki,?mutsuki|鬼方佳代子=onikata kayoko,?kayoko|伊草遥=igusa haruka,?haruka|圣园未花=misono mika,?mika|桐藤渚=kirifuji nagisa,?nagisa|百合园圣娅=yurizono seia,?seia|" +
@@ -85,9 +85,17 @@ internal object CharacterNames {
                 "戌神沁音=inugami korone,korone|兔田佩克拉=usada pekora,pekora|不知火芙蕾雅=shiranui flare,?flare|白银诺艾尔=shirogane noel,?noel|宝钟玛琳=houshou marine,?marine|" +
                 "润羽露西娅=uruha rushia,rushia|天音彼方=amane kanata,?kanata|角卷绵芽=tsunomaki watame,watame|常暗永远=tokoyami towa,?towa|姬森璐娜=himemori luna,?luna|雪花菈米=yukihana lamy,?lamy|" +
                 "桃铃音音=momosuzu nene,?nene|狮白牡丹=shishiro botan,?botan|尾丸波尔卡=omaru polka,?polka|拉普拉斯·暗黑=la+ darknesss,laplus darknesss,laplus darkness,laplus|" +
-                "鹰岭琉依=takane lui,?lui|博衣小夜璃=hakui koyori,?koyori|沙花叉克萝耶=sakamata chloe,?chloe|风真伊吕波=kazama iroha,?iroha",
+                "鹰岭琉依=takane lui,?lui|博衣小夜璃=hakui koyori,?koyori|沙花叉克萝耶=sakamata chloe,?chloe|风真伊吕波=kazama iroha,?iroha|" +
+                "火威青=hiodoshi ao|音乃濑奏=otonose kanade,?kanade|一条莉莉华=ichijou ririka,ichijo ririka,?ririka|儒乌风亭螺钿=juufuutei raden,?raden|" +
+                "?伊丽莎白=elizabeth rose bloodflame|?塞西莉亚=cecilia immergreen|拉奥拉=raora panthera,raora",
         ),
         work("虚拟主播", "vtuber", "绊爱=kizuna ai,kizunaai"),
+        work(
+            "彩虹社虚拟主播", "nijisanji,彩虹社",
+            "月之美兔=tsukino mito|樋口枫=higuchi kaede|静凛=shizuka rin|本间向日葵=honma himawari|笹木咲=sasaki saku|莉泽·赫露艾斯塔=lize helesta|安洁·卡特莉娜=ange katrina|戌亥床=inui toko|" +
+                "星川莎拉=hoshikawa sara|葛叶=?kuzuha|叶=?kanae",
+        ),
+        work("A-SOUL 虚拟主播", "asoul", "嘉然=?diana|向晚=?ava|贝拉=?bella|珈乐=?carol|乃琳=?eileen"),
         work(
             "虚拟歌手", "vocaloid",
             "初音未来=hatsune miku,miku|镜音铃=kagamine rin|镜音连=kagamine len|巡音流歌=megurine luka|洛天依=luo tianyi,luotianyi|言和=?yanhe|重音Teto=kasane teto,teto",
@@ -97,7 +105,9 @@ internal object CharacterNames {
             "特别周=special week|无声铃鹿=silence suzuka|东海帝皇=tokai teio|目白麦昆=mejiro mcqueen|黄金船=gold ship,goldship|大和赤骥=daiwa scarlet|伏特加=?vodka|小栗帽=oguri cap|" +
                 "玉藻十字=tamamo cross|米浴=rice shower|爱丽速子=agnes tachyon|曼城茶座=manhattan cafe|鲁道夫象征=symboli rudolf|丸善斯基=maruzensky|草上飞=grass wonder|神鹰=el condor pasa|" +
                 "春乌拉拉=haru urara|北部玄驹=kitasan black|里见光钻=satono diamond|双涡轮=twin turbo|优秀素质=nice nature|美浦波旁=mihono bourbon|待兼诗歌剧=matikanetannhauser|" +
-                "待兼福来=matikanefukukitaru|真机伶=curren chan",
+                "待兼福来=matikanefukukitaru|真机伶=curren chan|目白赖恩=mejiro ryan|目白多伯=mejiro dober|目白善信=mejiro palmer|目白光明=mejiro bright|" +
+                "黄金城=?gold city|樱花进王=sakura bakushin o,bakushin o|樱花桂冠=sakura laurel|成田白仁=narita brian|成田路=narita top road|好歌剧=t m opera o,?opera o|名将怒涛=meisho doto|" +
+                "爱慕织姬=admire vega|空中神宫=air shakur|吉兆=symboli kris s,symboli kriss s|天狼星象征=sirius symboli",
         ),
         work(
             "BanG Dream", "bang dream,bandori,mygo,ave mujica",
@@ -114,27 +124,38 @@ internal object CharacterNames {
                 "中须霞=nakasu kasumi|樱坂雫=osaka shizuku|优木雪菜=yuki setsuna|天王寺璃奈=tennoji rina|朝香果林=asaka karin",
         ),
         work("从零开始的异世界生活", "re zero,rezero", "雷姆=rem|拉姆=?ram|爱蜜莉雅=?emilia|碧翠丝=?beatrice|菜月昴=natsuki subaru|艾姬多娜=?echidna"),
-        work("葬送的芙莉莲", "sousou no frieren,frieren", "芙莉莲=frieren|菲伦=?fern|修塔尔克=?stark|辛美尔=?himmel"),
-        work("孤独摇滚！", "bocchi the rock,bocchi", "后藤一里=gotoh hitori,goto hitori,bocchi|伊地知虹夏=ijichi nijika,?nijika|山田凉=yamada ryo|喜多郁代=kita ikuyo"),
-        work("间谍过家家", "spy x family,spyxfamily", "阿尼亚=anya forger,?anya|约尔=yor forger,?yor|劳埃德=loid forger,?loid"),
+        work("葬送的芙莉莲", "sousou no frieren,frieren", "芙莉莲=frieren|菲伦=?fern|修塔尔克=?stark|辛美尔=?himmel|海塔=?heiter|艾泽=?eisen|阿乌拉=?aura|赛丽艾=?serie|弗拉梅=?flamme|赞因=?sein|尤贝尔=?ubel,?uebel"),
+        work("孤独摇滚！", "bocchi the rock,bocchi", "后藤一里=gotoh hitori,goto hitori,bocchi|伊地知虹夏=ijichi nijika,?nijika|山田凉=yamada ryo|喜多郁代=kita ikuyo|广井菊里=hiroi kikuri,?kikuri"),
+        work("间谍过家家", "spy x family,spyxfamily", "阿尼亚=anya forger,?anya|约尔=yor forger,?yor|劳埃德=loid forger,?loid|尤里=yuri briar,?yuri|弗兰基=franky franklin|贝琪=becky blackbell|达米安=damian desmond|亨利·韩德森=henry henderson|菲奥娜=fiona frost"),
         work(
             "咒术回战", "jujutsu kaisen,jjk",
-            "五条悟=gojo satoru,gojou satoru,?gojo|虎杖悠仁=itadori yuji,itadori yuuji,?itadori|伏黑惠=fushiguro megumi|钉崎野蔷薇=kugisaki nobara,?nobara|宿傩=ryomen sukuna,sukuna|夏油杰=geto suguru|七海建人=nanami kento",
+            "五条悟=gojo satoru,gojou satoru,?gojo|虎杖悠仁=itadori yuji,itadori yuuji,?itadori|伏黑惠=fushiguro megumi|钉崎野蔷薇=kugisaki nobara,?nobara|宿傩=ryomen sukuna,sukuna|夏油杰=geto suguru|七海建人=nanami kento|" +
+                "乙骨忧太=okkotsu yuta,okkotsu yuuta,okkotsu,?yuta|禅院真希=zenin maki,?maki|狗卷棘=inumaki toge,inumaki|熊猫=?panda|家入硝子=ieiri shoko|冥冥=?mei mei|东堂葵=todo aoi|加茂宪纪=kamo noritoshi|" +
+                "三轮霞=miwa kasumi|庵歌姬=iori utahime|漏瑚=?jogo|花御=?hanami|真人=?mahito|陀艮=?dagon|伏黑甚尔=fushiguro toji,?toji",
         ),
         work(
             "鬼灭之刃", "demon slayer,kimetsu no yaiba,kimetsu",
             "灶门炭治郎=kamado tanjiro,tanjiro|灶门祢豆子=kamado nezuko,nezuko|我妻善逸=agatsuma zenitsu,zenitsu|嘴平伊之助=hashibira inosuke,inosuke|蝴蝶忍=kocho shinobu,?shinobu|" +
-                "炼狱杏寿郎=rengoku kyojuro,rengoku|鬼舞辻无惨=kibutsuji muzan,muzan|富冈义勇=tomioka giyu,?giyu|猗窝座=?akaza",
+                "炼狱杏寿郎=rengoku kyojuro,rengoku|鬼舞辻无惨=kibutsuji muzan,muzan|富冈义勇=tomioka giyu,?giyu|猗窝座=?akaza|" +
+                "甘露寺蜜璃=kanroji mitsuri,mitsuri|时透无一郎=tokito muichiro,muichiro|宇髓天元=uzui tengen,?tengen|蝴蝶香奈惠=kocho kanae|栗花落香奈乎=tsuyuri kanao,?kanao|悲鸣屿行冥=himejima gyomei,gyomei|" +
+                "不死川实弥=shinazugawa sanemi,sanemi|伊黑小芭内=iguro obanai,obanai|珠世=?tamayo|愈史郎=?yushiro|产屋敷耀哉=ubuyashiki kagaya|黑死牟=kokushibo|童磨=?douma|半天狗=hantengu|玉壶=gyokko",
         ),
         work("进击的巨人", "attack on titan,shingeki no kyojin", "艾伦=eren yeager,eren jaeger,?eren|三笠=mikasa ackerman,?mikasa|利威尔=levi ackerman,?levi|阿尔敏=armin arlert,?armin|埃尔文=erwin smith"),
-        work("航海王", "one piece", "路飞=monkey d luffy,luffy|索隆=roronoa zoro,?zoro|娜美=?nami|山治=?sanji|罗宾=nico robin|乌索普=usopp|乔巴=tony tony chopper,?chopper|乌塔=?uta"),
+        work("航海王", "one piece", "路飞=monkey d luffy,luffy|索隆=roronoa zoro,?zoro|娜美=?nami|山治=?sanji|罗宾=nico robin|乌索普=usopp|乔巴=tony tony chopper,?chopper|乌塔=?uta|" +
+                "甚平=jinbe,jimbei|布鲁克=?brook|弗兰奇=?franky|波雅·汉库克=boa hancock,?hancock|特拉法尔加·罗=trafalgar law,trafalgar d law,?law|尤斯塔斯·基德=eustass kid|萨博=?sabo|波特卡斯·D·艾斯=portgas d ace,?ace|" +
+                "蒙奇·D·龙=monkey d dragon|香克斯=?shanks|本·贝克曼=ben beckman|白胡子=whitebeard|凯多=?kaido|夏洛特·玲玲=charlotte linlin,?big mom|大和=?yamato"),
         work(
             "火影忍者", "naruto",
-            "漩涡鸣人=uzumaki naruto,naruto|宇智波佐助=uchiha sasuke,sasuke|春野樱=haruno sakura|旗木卡卡西=hatake kakashi,kakashi|宇智波鼬=uchiha itachi,?itachi|日向雏田=hyuga hinata|宇智波斑=uchiha madara,?madara|我爱罗=gaara",
+            "漩涡鸣人=uzumaki naruto,naruto|宇智波佐助=uchiha sasuke,sasuke|春野樱=haruno sakura|旗木卡卡西=hatake kakashi,kakashi|宇智波鼬=uchiha itachi,?itachi|日向雏田=hyuga hinata|宇智波斑=uchiha madara,?madara|我爱罗=gaara|" +
+                "自来也=jiraiya|纲手=tsunade|大蛇丸=orochimaru|宇智波带土=uchiha obito,?obito|宇智波止水=uchiha shisui|波风水门=namikaze minato,?minato|漩涡玖辛奈=uzumaki kushina|日向宁次=hyuga neji|" +
+                "李洛克=rock lee|天天=?ten ten|犬冢牙=inuzuka kiba|油女志乃=aburame shino|山中井野=yamanaka ino|奈良鹿丸=nara shikamaru,shikamaru|秋道丁次=akimichi choji|夕日红=yuhi kurenai|" +
+                "御手洗红豆=mitarashi anko|药师兜=yakushi kabuto,?kabuto",
         ),
         work("龙珠", "dragon ball,dragonball,dbz", "孙悟空=son goku,goku|贝吉塔=vegeta|弗利萨=frieza|孙悟饭=son gohan,?gohan|比克=?piccolo|布尔玛=?bulma"),
         work("美少女战士", "sailor moon", "月野兔=tsukino usagi"),
-        work("名侦探柯南", "detective conan,case closed", "江户川柯南=edogawa conan,?conan|灰原哀=haibara ai,?haibara|毛利兰=mouri ran|工藤新一=kudo shinichi|怪盗基德=kaito kid|安室透=amuro tooru,amuro toru|赤井秀一=akai shuichi"),
+        work("名侦探柯南", "detective conan,case closed", "江户川柯南=edogawa conan,?conan|灰原哀=haibara ai,?haibara|毛利兰=mouri ran|工藤新一=kudo shinichi|怪盗基德=kaito kid|安室透=amuro tooru,amuro toru|赤井秀一=akai shuichi|" +
+                "毛利小五郎=mouri kogoro|铃木园子=?suzuki sonoko|服部平次=hattori heiji|远山和叶=toyama kazuha|目暮十三=megure juuzou,megure juzo|白鸟任三郎=shiratori ninzaburo|佐藤美和子=?sato miwako|高木涉=?takagi wataru|" +
+                "吉田步美=?yoshida ayumi|圆谷光彦=tsuburaya mitsuhiko|小岛元太=?kojima genta|阿笠博士=agasa hiroshi"),
         work("哆啦A梦", "doraemon", "哆啦A梦=doraemon|大雄=nobita nobi,nobita|静香=?shizuka"),
         work("蜡笔小新", "crayon shin chan", "野原新之助=nohara shinnosuke,shin chan,shinchan"),
         work("宝可梦", "pokemon,宝可梦", "皮卡丘=pikachu|小智=ash ketchum"),
@@ -144,13 +165,17 @@ internal object CharacterNames {
         work("魔女之旅", "wandering witch,majo no tabitabi", "伊蕾娜=elaina"),
         work("刀剑神域", "sword art online", "亚丝娜=yuuki asuna,?asuna|桐人=kirito|诗乃=?sinon"),
         work("五等分的新娘", "quintessential quintuplets,gotoubun", "中野一花=nakano ichika|中野二乃=nakano nino|中野三玖=nakano miku|中野四叶=nakano yotsuba|中野五月=nakano itsuki"),
-        work("电锯人", "chainsaw man", "玛奇玛=makima|电次=denji|帕瓦=?power|蕾塞=?reze|早川秋=hayakawa aki"),
+        work("电锯人", "chainsaw man", "玛奇玛=makima|电次=denji|帕瓦=?power|蕾塞=?reze|早川秋=hayakawa aki|姬野=?himeno|东山小红=higashiyama kobeni,kobeni|荒井=?arai|岸边=?kishibe|光熙=quanxi|波奇塔=pochita|三鹰朝=mitaka asa|夜=?yoru|吉田=?yoshida"),
         work("新世纪福音战士", "neon genesis evangelion,evangelion", "绫波丽=ayanami rei|明日香=asuka langley,?asuka|碇真嗣=ikari shinji|葛城美里=katsuragi misato|渚薰=nagisa kaworu"),
         work("轻音少女", "keion", "平泽唯=hirasawa yui|秋山澪=akiyama mio|田井中律=tainaka ritsu|琴吹紬=kotobuki tsumugi|中野梓=nakano azusa"),
         work(
             "Fate", "fate grand order,fate stay night,fate zero,fgo",
             "阿尔托莉雅=artoria pendragon,altria pendragon,artoria,?saber|远坂凛=tohsaka rin|间桐樱=matou sakura|卫宫士郎=emiya shirou|卫宫切嗣=emiya kiritsugu|吉尔伽美什=gilgamesh|伊莉雅=illyasviel,?illya|" +
-                "玛修=mash kyrielight|阿斯托尔福=astolfo|埃列什基伽勒=ereshkigal",
+                "玛修=mash kyrielight|阿斯托尔福=astolfo|埃列什基伽勒=ereshkigal|" +
+                "贞德=jeanne d'arc,?jeanne|贞德Alter=jeanne d'arc alter,jeanne alter,jalter|斯卡哈=scathach|斯卡蒂=scathach skadi,?skadi|梅林=?merlin|恩奇都=?enkidu|伊什塔尔=?ishtar|玉藻前=tamamo no mae,?tamamo|" +
+                "酒吞童子=shuten douji,?shuten|源赖光=minamoto no raikou,?raikou|冲田总司=?okita souji,?okita|织田信长=?oda nobunaga,?nobunaga|宫本武藏=?miyamoto musashi,?musashi|莫德雷德=?mordred|摩根=?morgan|" +
+                "阿尔托莉雅·卡斯特=artoria caster,altria caster,?castoria|奥伯龙=?oberon|妖精骑士兰斯洛特=?melusine|芭万·希=baobhan sith,?baobhan|妖精骑士高文=?barghest|高扬斯卡娅=koyanskaya|" +
+                "爱尔奎特=arcueid brunestud,arcueid|希耶尔=?ciel|两仪式=ryougi shiki,?shiki|浅上藤乃=asagami fujino|美杜莎=?medusa|戈耳工=?gorgon|喀耳刻=?circe|阿比盖尔=?abigail williams,?abigail",
         ),
         work(
             "英雄联盟", "league of legends,英雄联盟",
@@ -168,15 +193,25 @@ internal object CharacterNames {
         work(
             "明日方舟", "arknights,明日方舟",
             "阿米娅=amiya|德克萨斯=?texas|能天使=exusiai|斯卡蒂=skadi|凯尔希=kal'tsit|陈=?chen|拉普兰德=lappland|银灰=silverash|史尔特尔=surtr|幽灵鲨=?specter|临光=nearl|煌=?blaze|泥岩=mudrock|" +
-                "铃兰=?suzuran|普瑞赛斯=?priestess|可露希尔=?closure|缪尔赛思=muelsyse|令=?ling|夕=?dusk|年=?nian",
+                "铃兰=?suzuran|普瑞赛斯=?priestess|可露希尔=?closure|缪尔赛思=muelsyse|令=?ling|夕=?dusk|年=?nian|" +
+                "推进之王=?siege|风笛=?bagpipe|傀影=?phantom|温蒂=?weedy|早露=?rosa|迷迭香=rosmontis|山=?mountain|棘刺=?thorns|森蚺=eunectes|瑕光=blemishine|鞭刃=whislash|砾=?gravel|夜莺=?nightingale|" +
+                "闪灵=?shining|星熊=?hoshiguma|塞雷娅=?saria|伊芙利特=?ifrit|艾雅法拉=eyjafjalla|安洁莉娜=?angelina|麦哲伦=magallan|黑=?schwarz|赫拉格=hellagur|莫斯提马=mostima|刻俄柏=ceobe|" +
+                "澄闪=goldenglow|菲亚梅塔=fiammetta|号角=?horn|耀骑士临光=nearl the radiant knight|浊心斯卡蒂=skadi the corrupting heart|归溟幽灵鲨=specter the unchained|水月=?mizuki|艾丽妮=?irene|" +
+                "流明=?lumen|黑键=ebenholz|鸿雪=pozemka,pozyomka",
         ),
-        work("碧蓝航线", "azur lane,碧蓝航线", "贝尔法斯特=?belfast|赤城=?akagi|加贺=?kaga|大凤=taihou|爱宕=atago|企业=?enterprise|拉菲=?laffey|标枪=?javelin|绫波=?ayanami|信浓=?shinano|独角兽=?unicorn"),
-        work("胜利女神：NIKKE", "goddess of victory nikke,nikke", "拉毗=?rapi|阿妮斯=?anis|尼恩=?neon|红莲=?scarlet|桃乐丝=?dorothy|白雪公主=?snow white"),
+        work("碧蓝航线", "azur lane,碧蓝航线", "贝尔法斯特=?belfast|赤城=?akagi|加贺=?kaga|大凤=taihou|爱宕=atago|企业=?enterprise|拉菲=?laffey|标枪=?javelin|绫波=?ayanami|信浓=?shinano|独角兽=?unicorn|光辉=?illustrious|胜利=?victorious|可畏=?formidable|欧根亲王=?prinz eugen|俾斯麦=?bismarck|提尔比茨=?tirpitz|胡德=?hood|威尔士亲王=?prince of wales|厌战=?warspite|" +
+            "伊丽莎白女王=?queen elizabeth|天城=?amagi|土佐=?tosa|长门=?nagato|陆奥=?mutsu|金刚=?kongou|比叡=?hiei|雾岛=?kirishima|榛名=?haruna|翔鹤=?shoukaku|瑞鹤=?zuikaku|苍龙=?souryuu|飞龙=?hiryuu|" +
+            "吹雪=?fubuki|时雨=?shigure|夕立=?yuudachi|岛风=?shimakaze|雪风=?yukikaze|大和=?yamato|武藏=?musashi|白龙=?hakuryuu"),
+        work("胜利女神：NIKKE", "goddess of victory nikke,nikke", "拉毗=?rapi|阿妮斯=?anis|尼恩=?neon|红莲=?scarlet|桃乐丝=?dorothy|白雪公主=?snow white|神罚=modernia|长发公主=?rapunzel|皇冠=?crown|红帽=?red hood|灰姑娘=?cinderella"),
         work(
             "东方Project", "touhou",
             "博丽灵梦=hakurei reimu,reimu|雾雨魔理沙=kirisame marisa,?marisa|琪露诺=cirno|芙兰朵露=flandre scarlet,flandre|蕾米莉亚=remilia scarlet,remilia|十六夜咲夜=izayoi sakuya,?sakuya|" +
                 "帕秋莉=patchouli knowledge,?patchouli|魂魄妖梦=konpaku youmu,youmu|西行寺幽幽子=saigyouji yuyuko,yuyuko|八云紫=yakumo yukari|古明地恋=komeiji koishi,koishi|古明地觉=komeiji satori,?satori|" +
-                "射命丸文=shameimaru aya|东风谷早苗=kochiya sanae",
+                "射命丸文=shameimaru aya|东风谷早苗=kochiya sanae|" +
+                "红美铃=?hong meiling,?meiling|小恶魔=koakuma|蕾蒂=letty whiterock|橙=?chen|爱丽丝·玛格特罗依德=alice margatroid,?alice|莉莉卡=lyrica prismriver|梅露兰=merlin prismriver|露娜萨=lunasa prismriver|" +
+                "伊吹萃香=ibuki suika,?suika|星熊勇仪=hoshiguma yuugi|永江衣玖=nagae iku|比那名居天子=hinanawi tenshi|八坂神奈子=yasaka kanako|洩矢诹访子=moriya suwako|琪斯美=kisume|黑谷山女=kurodani yamame|" +
+                "水桥帕露西=mizuhashi parsee|火焰猫燐=kaenbyou rin|灵乌路空=reiuji utsuho|娜兹玲=nazrin|多多良小伞=tatara kogasa|云居一轮=kumoi ichirin|寅丸星=toramaru shou|圣白莲=hijiri byakuren|" +
+                "封兽鵺=houjuu nue|幽谷响子=kasodani kyouko|宫古芳香=miyako yoshika|霍青娥=kaku seiga|苏我屠自古=soga no tojiko|物部布都=mononobe no futo",
         ),
         work("索尼克", "sonic the hedgehog,sonic", "索尼克=sonic the hedgehog,sonic|夏特=shadow the hedgehog,?shadow|塔尔斯=?tails|纳克鲁斯=?knuckles|艾咪=amy rose|蛋头博士=dr eggman,eggman"),
         work("马力欧", "super mario,mario kart,mario bros", "马力欧=super mario,mario|路易吉=?luigi|碧姬公主=princess peach|酷霸王=bowser|奇诺比奥=?toad|瓦力欧=wario|耀西=?yoshi"),
@@ -195,6 +230,29 @@ internal object CharacterNames {
         work("数码宝贝", "digimon", "亚古兽=agumon|迪路兽=gatomon"),
         work("女神异闻录", "persona 5,persona 4,persona 3", "雨宫莲=amamiya ren|高卷杏=takamaki ann|佐仓双叶=sakura futaba|新岛真=niijima makoto|摩尔加纳=?morgana|鸣上悠=narukami yu"),
         work("我的世界", "minecraft", "史蒂夫=?steve"),
+        work(
+            "边狱巴士", "limbus company,limbus,边狱巴士,边狱公司",
+            "李箱=?yi sang|浮士德=?faust|?堂吉诃德=donquixote,?don quixote|良秀=ryoshu|默尔索=?meursault|鸿璐=?hong lu|希斯克利夫=?heathcliff|以实玛利=?ishmael|罗佳=?rodion|辛克莱=?sinclair|奥提斯=?outis|" +
+                "格里高尔=?gregor|但丁=?dante|维吉尔=?vergil|卡门=?carmen|桑丘=?sancho|尤莉=?yuri|克罗默=?kromer|贾惜春=?jia xichun",
+        ),
+        work(
+            "重返未来：1999", "reverse 1999,重返未来1999,重返未来",
+            "维尔汀=vertin|十四行诗=?sonetto|星锑=?regulus|槲寄生=druvis iii,druvis|苏芙比=?sotheby|施耐德=?schneider|勿忘我=?forget me not|阿尔卡纳=?arcana|红弩箭=?lilya|百夫长=?centurion|远旅=?voyager|牙仙=?tooth fairy|" +
+                "洁西卡=?jessica|曲娘=jiu niangzi|露西=?lucy|卡卡尼亚=kakania|塞梅尔维斯=?semmelweis|马库斯=?marcus",
+        ),
+        work("少女前线", "girls frontline,少女前线", "春田=?springfield|李-恩菲尔德=?lee enfield|莫辛-纳甘=?mosin nagant|汤姆森=?thompson"),
+        work(
+            "无职转生", "mushoku tensei,无职转生",
+            "鲁迪乌斯=rudeus greyrat,rudeus|洛琪希=roxy migurdia,?roxy|希露菲叶特=sylphiette,?sylphie|艾莉丝=eris boreas greyrat,eris greyrat,?eris|保罗=paul greyrat|塞妮丝=zenith greyrat|莉莉娅=?lilia|" +
+                "爱夏=aisha greyrat|诺伦=norn greyrat|基列奴=ghislaine dedoldia,?ghislaine|瑞杰路德=ruijerd superdia,ruijerd|奥尔斯帝德=?orsted|佩尔基乌斯=perugius|人神=?hitogami",
+        ),
+        work(
+            "死神 BLEACH", "bleach,死神",
+            "黑崎一护=kurosaki ichigo,?ichigo|朽木露琪亚=kuchiki rukia,?rukia|井上织姬=inoue orihime,?orihime|石田雨龙=ishida uryu|茶渡泰虎=sado yasutora|浦原喜助=urahara kisuke|四枫院夜一=shihouin yoruichi,yoruichi|" +
+                "蓝染惣右介=aizen sousuke,?aizen|市丸银=ichimaru gin|更木剑八=zaraki kenpachi|日番谷冬狮郎=hitsugaya toshiro|松本乱菊=matsumoto rangiku|雏森桃=hinamori momo|朽木白哉=kuchiki byakuya",
+        ),
+        // 真人歌手一个都不收；认得出是这一类，和角色同名的（kazuha）才不会被当成角色。
+        work("K-pop", "kpop,k pop,le sserafim"),
         // 只写了 honkai 的，看不出是哪一部。
         work("崩坏", "honkai"),
     )
@@ -208,9 +266,9 @@ internal object CharacterNames {
 
     private val cast: Map<String, List<Entry>> = buildList {
         for (work in WORKS) for (line in work.cast.split('|').filter(String::isNotEmpty)) {
-            val known = Known(line.substringBefore('='), work.label)
+            val known = Known(line.substringBefore('=').removePrefix("?"), work.label)
             val spellings = line.substringAfter('=').split(',')
-            val sure = known.chinese.length >= SURE && spellings.any { !it.startsWith("?") }
+            val sure = !line.startsWith('?') && known.chinese.length >= SURE && spellings.any { !it.startsWith("?") }
             add(Entry(known, key(known.chinese), full = sure, risky = !sure))
             for (written in spellings) {
                 val risky = written.startsWith('?')
@@ -221,12 +279,40 @@ internal object CharacterNames {
         }
     }.groupBy { it.key }
 
+    /**
+     * 打中文名去搜时，换成哪几种英文写法：`胡桃` → `hutao`、`hu tao`。只有一个字的不收：「空」「刃」谁都会打。
+     * 对方搜的是单词的开头，连着写和分开写是两回事；名字单写就够准的，不用连姓一起搜。
+     */
+    val asked: Map<String, List<String>> = buildMap<String, LinkedHashSet<String>> {
+        for (work in WORKS) for (line in work.cast.split('|').filter(String::isNotEmpty)) {
+            val chinese = line.substringBefore('=').removePrefix("?").substringBefore('（').lowercase(Locale.ROOT)
+            if (chinese.length < 2 || chinese.none { it in '\u4e00'..'\u9fff' }) continue
+            val written = writings(line.substringAfter('=').split(',').map { it.removePrefix("?") })
+            for (name in setOf(chinese, chinese.replace("·", ""))) getOrPut(name) { LinkedHashSet() } += written
+        }
+    }.mapValues { (_, written) -> written.take(MAX_WRITINGS) }
+
+    private fun writings(spellings: List<String>): List<String> {
+        val (apart, single) = spellings.partition { ' ' in it }
+        val short = single.filter { it.length >= CLEAR }.minByOrNull { it.length }
+        val spaced = apart.minByOrNull { it.length }
+        return when {
+            short == null -> spaced?.let { listOf(it, it.replace(" ", "")) } ?: single
+            spaced != null && key(spaced) == key(short) -> listOf(short, spaced)
+            else -> listOf(short)
+        }
+    }
+
     /** 一共收了多少个角色。 */
     val size: Int get() = WORKS.sumOf { work -> work.cast.split('|').count(String::isNotEmpty) }
 
     private val HUMP = Regex("(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
     private val OUTSIDE = Regex("[^\\p{L}\\p{N}'+.]+")
     private const val SURE = 4
+
+    /** 英文名不到这么长的（ame、ina），单拿去搜什么都沾边。 */
+    private const val CLEAR = 4
+    private const val MAX_WRITINGS = 2
     private const val WIDEST = 5
     private const val MAX_WORDS = 24
 
@@ -253,7 +339,12 @@ internal object CharacterNames {
     }
 
     /** 去掉提到的作品名；去完什么都不剩（角色和作品同名）就原样还回来。 */
-    fun withoutWorks(parts: List<String>): List<String> {
+    fun withoutWorks(parts: List<String>): List<String> = besides(parts).ifEmpty { parts }
+
+    /** 除了作品名什么都没说。 */
+    fun onlyWorks(parts: List<String>): Boolean = besides(parts).isEmpty()
+
+    private fun besides(parts: List<String>): List<String> {
         val left = ArrayList<String>()
         var at = 0
         while (at < parts.size) {
@@ -261,7 +352,7 @@ internal object CharacterNames {
             if (hit == null) left += parts[at]
             at += hit ?: 1
         }
-        return left.ifEmpty { parts }
+        return left
     }
 
     private val chineseWorks = (works.keys + WORKS.map { it.label }).filter { name -> name.any { it in '\u4e00'..'\u9fff' } }.distinct().sortedByDescending { it.length }

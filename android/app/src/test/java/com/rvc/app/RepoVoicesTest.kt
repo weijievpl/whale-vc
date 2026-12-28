@@ -47,6 +47,52 @@ class RepoVoicesTest {
         assertEquals("参数写在文件夹上的也算", "chiyuki4 | v2 | 40k", read("v2/kuwayama_40k/chiyuki4.pth"))
     }
 
+    /** T-159 P2-2：分类、维护说明不是名字。model.pth 和训练存档往外借名时，和别的文件过同一道筛子。 */
+    @Test fun aNamelessFileNeverTakesACategoryForItsName() {
+        for (folder in listOf("绝区零", "中文", "新版", "新版合集", "女角色合集", "多角色", "三人合集", "原神女角色", "genshin", "JP", "Female Voices")) for (file in listOf("model.pth", "G_4567.pth")) {
+            val title = VoiceTitles(card("mix")).of("$folder/$file").text
+            assertEquals("$folder/$file 写仓库和原来的文件名", "mix · ${file.removeSuffix(".pth")}", title)
+        }
+        assertEquals("出处还是写在标签上", "mix · model | 绝区零", read("绝区零/model.pth", "mix"))
+        assertEquals("分类外面还有名字，接着往外找", "苏曦 | 中文", read("苏曦/中文/model.pth", "mix"))
+        for (file in listOf("model.pth", "G_4567.pth")) assertEquals("写着名字的照常借", "苏曦", VoiceTitles(card("mix")).of("苏曦/$file").text)
+        assertEquals("仓库就是一个人的，不用带上文件名", "刻晴 · Keqing | 原神 | 日语", read("JP/model.pth", "Keqing"))
+        assertEquals("训练工具起的文件夹名不算分类", "mix", read("weights/v2/model.pth", "mix").substringBefore(" |"))
+    }
+
+    @Test fun whatIsLeftAfterTheTailIsCheckedAgain() {
+        fun named(path: String) = VoiceTitles(card("voices")).of(path).text
+        for (folder in listOf("新版合集", "旧版角色", "多角色", "双人合集", "全部音色", "第二批模型", "最新版声音")) assertEquals(folder, "suxi", named("$folder/suxi_40k.pth"))
+        assertEquals("名字后面跟着这些的，还是名字", "苏曦 · suxi", named("苏曦合集/suxi_40k.pth"))
+        assertEquals("数字也能是名字", "七七 · qiqi", named("七七/qiqi.pth").substringBefore(" |"))
+    }
+
+    /** ling 和 linghua 只是开头一样。 */
+    @Test fun sharingTheFirstLettersIsNotBeingTheSamePerson() {
+        fun titles(vararg paths: String) = voices(*paths).all.map { it.title.text }
+        assertEquals(listOf("ling", "linghua"), titles("小明/ling.pth", "小明/linghua.pth"))
+        assertEquals("只有编号，看不出是不是同一个人", listOf("小明 · 1", "小明 · 11"), titles("小明/1.pth", "小明/11.pth"))
+        assertEquals("情绪、编号、第几版、语言，说的还是同一个人", List(5) { "苏茜" }, titles("苏茜/suxi_e100.pth", "苏茜/suxi_sad.pth", "苏茜/suxi2.pth", "苏茜/suxiV3.pth", "苏茜/suxi_jp.pth").map { it.substringBefore(" ·") })
+        assertEquals(listOf("云堇", "云堇开心", "云堇 新版"), titles("a/云堇.pth", "a/云堇开心.pth", "a/云堇_新版.pth"))
+        assertTrue(VoiceTitles.samePerson(listOf("a/云堇.pth", "a/云堇开心.pth", "a/云堇_新版.pth")))
+        assertFalse(VoiceTitles.samePerson(listOf("a/voice1.pth", "a/voice12.pth")))
+    }
+
+    /** 作者把版本号直接贴在名字后面。照 HuggingFace 上真有的写。 */
+    @Test fun aVersionStuckToTheNameComesOff() {
+        assertEquals("堂吉诃德 · donquixote | 边狱巴士 | 第3版 | 900ep", read("donquixotev3_e900_s17100.pth"))
+        assertEquals("GuraTalk | v2", read("GuraTalkV2.zip"))
+        assertEquals("看得到出处就认得出是谁", "噶呜·古拉（鲨鲨） · GuraTalk | Hololive 虚拟主播 | v2", read("GuraTalkV2.zip", "hololive-voices"))
+        assertEquals("枫原万叶 · Kazuha | 原神 | 英语 | 日语", read("Kazuha_EN_and_JP.zip"))
+        assertEquals("刻晴 · Keqing | 原神 | v2 | 300ep", read("Keqing-RVC2_e300.pth"))
+        assertEquals("钟离 · Zhongli | 原神 | v2 | 750ep", read("Zhongli-RVC-V2_e750.pth"))
+        assertEquals("作者的第几版和 RVC 第几代是两回事", "MiroZbirka | v2 | 第3版 | 630ep", read("MiroZbirka_v3_630Epochs_RVC_v2.zip"))
+        assertEquals(listOf("EricCartman | 第1.1版", "Miku | v2 | 第1版"), listOf(read("EricCartmanV1.1_RVC.zip"), read("Miku_v1_RVC_v2.zip")).map { it.removePrefix("初音未来 · ").replace(" | 虚拟歌手", "") })
+        assertEquals("三个字母以内的不拆，拆了就不剩什么了", "tv2", read("tv2.pth"))
+        val got = voices("a/GuraTalkV2.pth", "a/added_IVF1_Flat_nprobe_1_GuraTalkV2_v1.index").all.single()
+        assertEquals("索引说得更清楚，听索引的", listOf("v1", "第2版"), got.title.tags.map { it.text })
+    }
+
     @Test fun aNameThatIsAllNoiseIsKeptAsItIs() {
         assertEquals("jp | 日语", read("jp.zip", "x"))
         assertEquals("e0674492-2071-4f3c-abe2-bedf914c8244", read("e0674492-2071-4f3c-abe2-bedf914c8244.zip"))

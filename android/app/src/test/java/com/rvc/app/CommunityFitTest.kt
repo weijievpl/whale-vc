@@ -34,6 +34,33 @@ class CommunityFitTest {
     private fun doubt(path: String, card: ModelScopeCatalog.ModelCard = card("voices"), size: Long = 55_192_782L) =
         CommunityFit.doubt(list(listOf(entry(path, size))).files.single().metadata, card)
 
+    // ---- 列表不全时配索引（T-159 P2-1 的反例，走真的解析器） ----
+
+    /** 列表里第一个音色配上的索引、标出来的第几代、手动挑时排在最前的那个。 */
+    private fun first(entries: List<JSONObject>): Triple<String?, String?, String?> {
+        val got = list(entries)
+        val voices = RepoVoices.of(got.files, got.whole, card("voices"), got.holes)
+        val voice = voices.all.first()
+        return Triple(voice.index?.metadata?.name, voice.title.tags.map { it.text }.singleOrNull { it in setOf("v1", "v2") }, voices.indexesFor(voice).firstOrNull()?.metadata?.name)
+    }
+
+    private val unnamed = "added_IVF256_Flat_nprobe_1_default_exp_name_v2.index"
+    private val notes = (1..2_998).map { entry("0/$it.txt") }
+
+    @Test fun aListCutInsideAFolderDoesNotPairWhateverIsLeft() {
+        assertEquals("正好断在 alice 里面，后面可能还有别人", Triple(null, null, unnamed), first(notes + entry("alice/alice.pth") + entry("alice/$unnamed")))
+        assertEquals("断在后面的文件夹里，alice 是列全了的", Triple(unnamed, "v2", unnamed), first(notes.drop(1) + entry("alice/alice.pth") + entry("alice/$unnamed") + entry("bob/bob.pth")))
+        assertEquals("名字一字不差的照样配", "added_IVF256_Flat_nprobe_1_alice_v2.index", first(notes + entry("alice/alice.pth") + entry("alice/added_IVF256_Flat_nprobe_1_alice_v2.index")).first)
+        assertEquals("列表没断，也没有挡下的，那就真的只有这一对", Triple(unnamed, "v2", unnamed), first(listOf(entry("alice/alice.pth"), entry("alice/$unnamed"))))
+    }
+
+    @Test fun aVoiceThatWasTurnedAwayMayOwnTheIndex() {
+        fun three(bob: Long, index: String = unnamed) = listOf(entry("alice/alice.pth"), entry("alice/$index"), entry(if (index == unnamed) "alice/bob.pth" else "alice/AliceBob.pth", size = bob))
+        assertEquals("bob 的大小不对，没列出来，但索引可能是他的", Triple(null, null, unnamed), first(three(bob = 0)))
+        assertEquals("bob 列出来了，更看不出是谁的", Triple(null, null, unnamed), first(three(bob = 55_192_782L)))
+        assertEquals("索引写着 AliceBob，alice 不能拿", Triple(null, null, "AliceBob.index"), first(three(bob = 0, index = "AliceBob.index")))
+    }
+
     // ---- 认出 .zip ----
 
     @Test fun zipFilesAreOfferedWithASafeAddressAndHash() {

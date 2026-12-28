@@ -31,15 +31,23 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
      * [alone] 为 false 是同一个文件夹里还放着别人的音色，文件夹上的名字就不是它的。
      */
     fun of(path: String, index: String? = null, alone: Boolean = true): VoiceTitle {
-        // 训练存档的名字（G_2333333.pth）和 model.pth 一样，说明不了是谁的。
-        val named = if (VoiceNames.checkpoint(path)) path.substringBeforeLast('/', "") + "/model.pth" else path
-        val raw = VoiceNames.full(named, card.displayName ?: card.name)
+        val own = VoiceNames.base(path)
+        val repo = VoiceNames.base(card.displayName ?: card.name)
+        val above = path.split('/').dropLast(1).asReversed()
+        val outward = above.map { folder -> folders.getOrPut(folder) { clean(folder) } }
+        val near = CharacterNames.works(path)
+        // model.pth 和训练存档（G_2333333.pth）说明不了是谁的：往外找第一个写着名字的文件夹，写着作品、语言、「合集」的不算；再没有才用仓库的名字。
+        val nameless = VoiceNames.checkpoint(path) || VoiceNames.stem(path).isEmpty()
+        val lender = if (nameless) above.indices.firstOrNull { lends(above[it], outward[it], around + near) } else null
+        val raw = if (!nameless) own else lender?.let(above::get) ?: repo.takeIf { VoiceNames.stem(it).isNotEmpty() } ?: own
         val coded = CODED.matches(raw)
         val name = clean(raw)
-        val outward = path.split('/').dropLast(1).asReversed().map { folder -> folders.getOrPut(folder) { clean(folder) } }
-        val near = CharacterNames.works(path)
-        val shown = if (coded) raw else CharacterNames.withoutWorks(name.words).joinToString(" ").ifEmpty { raw.replace(gaps, " ").trim() }.ifEmpty { raw }
+        val lent = lender?.let { calledBy(outward[it], around + near) }
+        val shown = if (coded) raw else lent ?: CharacterNames.withoutWorks(name.words).joinToString(" ").ifEmpty { raw.replace(gaps, " ").trim() }.ifEmpty { raw }
         val seen = around + near + CharacterNames.works(raw)
+        // 分门别类放着一堆 model.pth 的：谁都认不出来，写上仓库和原来的文件名，不拿分类冒充名字。
+        val sorted = above.indices.any { VoiceNames.stem(above[it]).isNotEmpty() && (outward[it].words.isNotEmpty() || outward[it].speech.isNotEmpty()) }
+        val unsure = nameless && lender == null && raw != own && sorted && CharacterNames.find(shown, seen) == null
         val chinese = shown.any(::isChinese)
         val folder = if (chinese || !alone) null else outward.firstOrNull()?.let { calledBy(it, seen) }
         // 文件夹上的中文是作者自己写的。对照表只有在路径或仓库里也看得到出处时才比它准。
@@ -49,22 +57,35 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
         val said = name.speech.ifEmpty { outward.firstOrNull { it.speech.isNotEmpty() }?.speech.orEmpty() }
         fun either(part: (Clean) -> String?): String? = part(name) ?: outward.firstNotNullOfOrNull(part)
         // 采样率说明不了是第几代：40k 的也有 v2。只认名字里明明白白写着的，没写就不标。
-        val version = name.version ?: index?.let { clean(VoiceNames.base(it)).version } ?: either { it.version }
+        val version = name.version ?: index?.let { clean(VoiceNames.base(it)).version } ?: either { it.version } ?: name.edition?.takeIf { it == "1" || it == "2" }
+        val text = if (called == null || chinese) shown else "$called · $shown"
         return VoiceTitle(
-            text = if (called == null || chinese) shown else "$called · $shown",
+            // 几个 1.pth、2.pth 放在同一个文件夹里：借来的名字都一样，带上原来的文件名才分得清。
+            text = if (unsure) "$repo · $own" else if (nameless && !alone && raw != own) "$text · $own" else text,
             tags = buildList {
                 work?.let { add(CommunityTag(it, CommunityHue.VIOLET)) }
                 said.forEach { add(CommunityTag(it, CommunityHue.TEAL)) }
                 version?.let { add(CommunityTag("v$it", CommunityHue.SLATE)) }
+                name.edition?.takeIf { it != version }?.let { add(CommunityTag("第${it}版", CommunityHue.SLATE)) }
                 either { it.rate }?.let { add(CommunityTag("${it}k", CommunityHue.SLATE)) }
                 name.rounds?.let { add(CommunityTag("${it}ep", CommunityHue.SLATE)) }
             },
         )
     }
 
-    /** 文件夹上写的是谁：`苏茜`、`开拓者(女)`。只写了作品、语言、「旧版」「女角色」这些的，返回 null。[seen] 是看得到的出处。 */
+    /** 文件夹 [name] 能不能拿来当音色的名字。写着中文的照 [calledBy] 判断；全是英文的，只写了作品、语言、female 这些的不算。 */
+    private fun lends(name: String, folder: Clean, seen: Set<String>): Boolean {
+        if (VoiceNames.stem(name).isEmpty()) return false
+        if (name.any(::isChinese)) return calledBy(folder, seen) != null
+        val words = folder.words.filterNot { it.lowercase(Locale.ROOT) in groups }
+        return !CharacterNames.onlyWorks(words) || CharacterNames.find(words.joinToString(" "), seen) != null
+    }
+
+    /** 文件夹上写的是谁：`苏茜`、`开拓者(女)`。只写了作品、语言、「旧版」「新版合集」「多角色」这些的，返回 null。[seen] 是看得到的出处。 */
     private fun calledBy(folder: Clean, seen: Set<String>): String? {
-        val words = CharacterNames.withoutWorks(folder.words.filterNot { upkeep.matches(it) || VoiceNames.stem(it).isEmpty() }).map { it.replace(kindTail, "") }.filter { it.isNotEmpty() }
+        fun idle(word: String) = upkeep.matches(word) || amount.matches(word) || VoiceNames.stem(word).isEmpty()
+        // 「合集」这种尾巴去掉以后，剩下的可能还是「新版」「多」。
+        val words = CharacterNames.withoutWorks(folder.words.filterNot(::idle)).map { it.replace(kindTail, "") }.filterNot { it.isEmpty() || idle(it) }
         val text = words.joinToString(" ")
         if (text.length > MAX_CALLED || text.none(::isChinese)) return null
         // 角色和作品同名的（海绵宝宝），对照表里有就算。
@@ -79,7 +100,8 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
         return if (known == null) VoiceTitle(title) else VoiceTitle("${known.chinese} · $shown", listOf(CommunityTag(known.work, CommunityHue.VIOLET)))
     }
 
-    private class Clean(val words: List<String>, val speech: List<String>, val version: String?, val rate: String?, val rounds: String?)
+    /** [version] 是 RVC 的第几代；[edition] 是作者自己编的第几版（`donquixotev3`），两回事。 */
+    private class Clean(val words: List<String>, val speech: List<String>, val version: String?, val edition: String?, val rate: String?, val rounds: String?)
 
     companion object {
         private const val ALONE = "(?<![a-z0-9])"
@@ -92,7 +114,11 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
         private val steps = rule("${ALONE}s(?:teps?)?[ _-]?\\d{3,7}$END|$ALONE\\d{1,7}k?[ _-]*steps?$END|$ALONE\\d{3,7}s$END|$ALONE[gd][ _-]\\d{3,}$END|$ALONE\\d{1,3}m\\d{1,2}s$END")
         private val rate = rule("$ALONE(32|40|44|48)k(?:hz)?$END")
         private val keys = rule("$ALONE[+-]?\\d{1,2}(?:[._]\\d{1,2})?[ _-]?keys?$END")
-        private val version = rule("rvc(?:[ _.-]*v)?([12])$END|${ALONE}v([12])$END")
+        private val version = rule("rvc(?:[ _.-]*v)?([12])$END")
+        private val bareVersion = rule("${ALONE}v([12])$END(?!\\.\\d)")
+
+        /** `v3`、`v1.1`，和贴在名字后面的 `GuraTalkV2`。前面至少三个字母，不然 `tv2` 也算了。 */
+        private val edition = rule("(?:$ALONE|(?<=[a-z]{3}))v0?([1-9]\\d?(?:\\.\\d{1,2})?)$END")
         private val rvc = rule("${ALONE}rvc$END")
         private val gaps = Regex("[\\s_\\-,·~()（）\\[\\]【】《》「」]+")
 
@@ -121,27 +147,51 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
             take(steps)
             val rate = take(rate)
             take(keys)
-            val version = take(version)
+            val said = take(version)
+            val bare = take(bareVersion)
+            val edition = take(edition) ?: bare.takeIf { said != null }
+            val version = said ?: bare
             take(rvc)
-            val said = LinkedHashSet<String>()
+            val spoken = LinkedHashSet<String>()
             val words = ArrayList<String>()
             for (raw in left.split(gaps)) {
                 val tail = glued.find(raw)?.value
-                tail?.let { said += speech.getValue(it.lowercase(Locale.ROOT)) }
+                tail?.let { spoken += speech.getValue(it.lowercase(Locale.ROOT)) }
                 val word = if (tail == null) raw else raw.dropLast(tail.length)
                 val low = word.lowercase(Locale.ROOT)
-                if (low in speech) said += speech.getValue(low) else if (word.any(Char::isLetterOrDigit) && low !in noise || low in joints) words += word
+                if (low in speech) spoken += speech.getValue(low) else if (word.any(Char::isLetterOrDigit) && low !in noise || low in joints) words += word
             }
             while (words.firstOrNull()?.lowercase(Locale.ROOT) in joints) words.removeAt(0)
             while (words.lastOrNull()?.lowercase(Locale.ROOT) in joints) words.removeAt(words.lastIndex)
-            return Clean(words, said.toList(), version, rate, rounds)
+            return Clean(words, spoken.toList(), version, edition, rate, rounds)
         }
+
+        /**
+         * 放在同一个文件夹里的 [paths] 是不是同一个人。去掉训练参数后一样的算；后面还多几个字的，
+         * 多出来的得是情绪、编号、第几版（`suxi`、`suxi_happy`、`苏茜2`）。`ling` 和 `linghua` 只是开头一样，不算。
+         */
+        fun samePerson(paths: List<String>): Boolean {
+            if (paths.size == 1) return true
+            val names = paths.map { path -> clean(VoiceNames.base(path)).words.map { it.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit) }.filter { it.isNotEmpty() } }
+            val who = names.map { it.joinToString("") }.minBy { it.length }
+            // 只有编号的（1.pth、11.pth）看不出是不是同一个人。
+            return who.any { !it.isDigit() } && names.all { words ->
+                val read = words.runningReduce { left, word -> left + word }.indexOf(who)
+                if (read >= 0) words.drop(read + 1).all(::minor)
+                else words.joinToString("").let { it.startsWith(who) && !(who.last().isDigit() && it[who.length].isDigit()) && minor(it.removePrefix(who)) }
+            }
+        }
+
+        /** 跟在名字后面、说的还是同一个人的词。 */
+        private fun minor(word: String): Boolean = word.all(Char::isDigit) || word in moods || upkeep.matches(word) || word.replace(kinds, "").isEmpty()
 
         /** 仓库作者记更新用的：`旧版`、`已更新5.0`、`第二批`。 */
         private val upkeep = Regex("[最全]?[新旧老]版本?|最新|(?:已|待|未)?更新[至到中]?[\\d.]*版?|第[一二三四五六七八九十\\d]+[批期弹版]")
 
         /** 说的是一类东西，不是一个人的名字。 */
         private const val KIND = "模型|音色|声音|声线|声库|语音|音源|音频|角色|人物|合集|合辑|全集|整合包?|系列"
+        /** 「多角色」「三人合集」去掉尾巴以后剩下的。 */
+        private val amount = Regex("[多单双各全几数两新旧老大小]人?|[一二两三四五六七八九十百\\d]+[个位种人名]")
         private val kindTail = Regex("的?(?:$KIND)+$")
         private val kinds = Regex(
             "$KIND|其[他它余]|未分类|分类|杂项|少[女年]|御姐|萝莉|正太|大叔|青年|成[年男女]|老人|小孩|儿童|[男女][性生声主]?|游戏|动[漫画]|番剧|二次元|三次元|虚拟|主播|歌手|明星|影视|电[影视]剧?|小说|" +
@@ -150,6 +200,18 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
                 "全部|所有|部分|单独|独立|索引|权重|底模|[的和与及声音]",
         )
         private const val MAX_CALLED = 12
+
+        /** 英文文件夹里说的是一类、不是一个人的词。 */
+        private val groups = setOf(
+            "voice", "voices", "female", "females", "male", "males", "girl", "girls", "boy", "boys", "woman", "women", "man", "men", "kid", "kids", "character", "characters", "game", "games", "gaming", "anime", "cartoon", "cartoons",
+            "singer", "singers", "singing", "song", "songs", "vtuber", "vtubers", "public", "private", "other", "others", "misc", "old", "new", "all", "collection", "collections", "pack", "packs", "archive", "archives", "test", "tests",
+        )
+
+        /** 同一个人的几份音色，名字后面常写的英文。 */
+        private val moods = setOf(
+            "happy", "sad", "angry", "calm", "neutral", "normal", "soft", "gentle", "excited", "serious", "scared", "shy", "whisper", "sing", "singing", "song", "talk", "talking", "speech", "speaking",
+            "battle", "daily", "test", "alt", "new", "old", "beta", "retrain", "clean",
+        )
 
         /** 文件夹胶囊上的字：作品和语言写中文，别的去掉下划线。 */
         fun folder(name: String): String {
@@ -225,11 +287,7 @@ internal class RepoVoices private constructor(
             val pairs = ModelScopeSelectionPolicy.siblingIndexes(files, whole, holes)
             val titles = VoiceTitles(card)
             // 里面是同一个音色（几个轮次、几种情绪也算）的文件夹，上面的名字才是这个音色的。
-            val personal = voices.map { it.metadata.path }.groupBy(ModelScopeSelectionPolicy::directory).filterValues { inside ->
-                val stems = inside.map(VoiceNames::stem)
-                val short = stems.minBy { it.length }
-                stems.size == 1 || (short.isNotEmpty() && stems.all { it.startsWith(short) })
-            }.keys
+            val personal = voices.map { it.metadata.path }.groupBy(ModelScopeSelectionPolicy::directory).filterValues { VoiceTitles.samePerson(it) }.keys
             val places = places(voices.map { it.metadata.path })
             val busy = places.filterNotNull().groupingBy { it }.eachCount().filterValues { it > 1 }.entries.sortedByDescending { it.value }.take(MAX_FOLDERS)
             val rest = voices.size - busy.sumOf { it.value }

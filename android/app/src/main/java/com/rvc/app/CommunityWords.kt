@@ -11,7 +11,7 @@ import java.util.Locale
  *
  * 魔搭上起名有中有英，HuggingFace 上几乎都是英文：打「原神」去问 HuggingFace 一个也没有，得换成 genshin。
  * 同一份对照反过来用，就能从英文仓库名里认出「女声」「日语」，写成卡片上的小标签。
- * 收的只有声音类别、语言和作品名；不收真人、角色、作者和仓库。
+ * 收的只有声音类别、语言、作品名和虚构角色（名字在 [CharacterNames]，这里只补外号）；不收真人、作者和仓库，也不替谁说好话。
  */
 internal object CommunityWords {
     /** 一个说法。[label] 是卡片上的字；[zh]、[en] 是拿去搜的写法，最常用的在前；[also] 是另外认得的英文写法。 */
@@ -24,18 +24,33 @@ internal object CommunityWords {
         val title: Boolean = false,
         /** 写成小标签有没有用。「角色」「音乐」这种说了等于没说。 */
         val tag: Boolean = true,
+        /** 魔搭上没几个作者这么写的口语（「夹子音」），再用这几个常见的中文说法问一遍。 */
+        val wider: List<String> = emptyList(),
     )
 
     private fun voice(zh: String, en: String, also: String = "", tag: Boolean = true) =
         zh.split(' ').let { Term(it.first(), it, en.split(','), also.split(',').filter(String::isNotEmpty), tag = tag) }
 
+    /** 口语里的说法。[label] 是它归在哪一类。 */
+    private fun slang(label: String, zh: String, wider: String, en: String, tag: Boolean = true) =
+        Term(label, zh.split(' '), en.split(','), tag = tag, wider = wider.split(' '))
+
     private fun work(zh: String, en: String) = zh.split(' ').let { Term(it.first(), it, en.split(','), title = true) }
 
     /** 排在前面的先当标签。 */
     val TERMS: List<Term> = listOf(
-        voice("女声 女生 女音 少女 御姐", "female,girl", also = "girl,woman,lady,princess,waifu"),
-        voice("男声 男生 男音 大叔 少年", "male,boy", also = "boy,man,guy"),
-        voice("童声 小孩 正太 萝莉", "child,kid"),
+        voice("女声 女生 女音", "female,girl", also = "girl,woman,lady,princess,waifu"),
+        slang("女声", "少女 萌妹 萌妹子 妹子 甜妹 软妹", "女声", "girl,female"),
+        slang("女声", "御姐 御姐音 女王音", "女声", "female,woman"),
+        slang("女声", "夹子音 夹子", "女声 少女", "girl,cute"),
+        voice("男声 男生 男音", "male,boy", also = "boy,man,guy"),
+        slang("男声", "少年 少年音", "男声", "boy,male"),
+        slang("男声", "大叔 大叔音 低音炮", "男声", "male,guy"),
+        voice("童声 小孩", "child,kid"),
+        slang("童声", "正太", "童声 少年", "kid,boy"),
+        slang("童声", "萝莉", "童声 少女", "kid,girl"),
+        slang("温柔", "温柔 软糯", "女声", "soft,female", tag = false),
+        slang("甜美", "甜美 甜甜", "女声", "sweet,female", tag = false),
         work("原神", "genshin"),
         work("星穹铁道 崩铁 星铁", "star rail,honkai"),
         work("崩坏 崩坏3 崩坏三", "honkai"),
@@ -58,7 +73,10 @@ internal object CommunityWords {
         voice("动漫 二次元 动画 番剧", "anime,vtuber", also = "manga"),
         voice("虚拟主播", "vtuber,hololive", also = "hololive"),
         voice("卡通", "cartoon"),
-        voice("唱歌 歌声 翻唱 演唱", "sing,song,vocal", also = "singing,singer,song,songs,vocal"),
+        voice("唱歌 歌声 演唱", "sing,song,vocal", also = "singing,singer,song,songs,vocal"),
+        slang("唱歌", "全音域 宽音域", "唱歌 演唱", "singing,vocal"),
+        slang("唱歌", "翻唱", "唱歌 演唱", "sing,cover"),
+        slang("唱歌", "戏腔 戏曲 京剧", "唱歌", "opera,sing"),
         voice("歌手", "singer", tag = false),
         voice("旁白 解说 播音", "narrator,announcer", also = "announcer"),
         voice("机器人 机械音", "robot"),
@@ -73,6 +91,21 @@ internal object CommunityWords {
         voice("音乐", "music", tag = false),
     )
 
+    /** 大家平时怎么叫这些角色。右边是 [CharacterNames] 里的中文名。 */
+    private const val NICKNAMES =
+        "鲨鲨 古拉=噶呜·古拉|阿夸=凑阿库娅|玛琳 玛琳船长=宝钟玛琳|佩克拉=兔田佩克拉|星街=星街彗星|小粥=猫又小粥|" +
+            "草神 小草神 小吉祥草王=纳西妲|雷神=雷电将军|帝君 岩王帝君 岩王爷=钟离|芙芙=芙宁娜|风神 巴巴托斯=温迪|火神=玛薇卡|神子=八重神子|堂主=胡桃|" +
+            "绫华=神里绫华|绫人=神里绫人|万叶=枫原万叶|心海=珊瑚宫心海|一斗=荒泷一斗|国崩=散兵|大黑塔=黑塔|卡妈=卡芙卡|初音=初音未来|" +
+            "白子=砂狼白子|星野=小鸟游星野|未花=圣园未花|优香=早濑优香|日奈=空崎日奈|" +
+            "波奇 波奇酱 小孤独=后藤一里|虹夏=伊地知虹夏|爱音=千早爱音|爽世 素世=长崎爽世|祥子=丰川祥子|立希=椎名立希|五条老师=五条悟"
+
+    /** 一个角色当成一个说法：连作品一起打时，也单独搜一次。外号把正式的中文名也带上。 */
+    private val PEOPLE: List<Term> = CharacterNames.asked.map { (chinese, english) -> Term(chinese, listOf(chinese), english, title = true, tag = false) } +
+        NICKNAMES.split('|').map { line ->
+            val name = line.substringAfter('=')
+            Term(name, line.substringBefore('=').split(' '), CharacterNames.asked.getValue(name), title = true, tag = false, wider = if ('·' in name) emptyList() else listOf(name))
+        }
+
     /** 打的字里认出来的一段。[said] 是原来的写法。 */
     private class Part(val term: Term?, val said: String, val chinese: Boolean)
 
@@ -86,16 +119,17 @@ internal object CommunityWords {
         val parts = read(words) ?: return null
         val terms = parts.mapNotNull { it.term }
         if (terms.isEmpty()) return null
-        fun chinese() = "RVC " + parts.joinToString(" ") { part -> if (part.term == null || part.chinese) part.said else part.term.zh.first() }
+        val chinese = listOf(parts.joinToString(" ") { part -> if (part.term == null || part.chinese) part.said else part.term.zh.first() }) + (parts.singleOrNull()?.term?.wider.orEmpty())
         val english = if (parts.size == 1) listOfNotNull(parts.single().said.takeIf { !parts.single().chinese }) + terms.single().en
-        else listOf(parts.joinToString(" ") { it.term?.en?.first() ?: it.said }) + terms.filter { it.title }.map { it.en.first() }
+        // 单独再问一次的：先问是谁，再问出自哪里。
+        else listOf(parts.joinToString(" ") { it.term?.en?.first() ?: it.said }) + terms.filter { it.title }.sortedBy { it.tag }.map { it.en.first() }
         return when (source) {
-            CommunitySource.MODELSCOPE -> listOf(chinese()) + english.map { "rvc $it" }
+            CommunitySource.MODELSCOPE -> chinese.map { "RVC $it" } + english.map { "rvc $it" }
             CommunitySource.HUGGINGFACE -> english.map { "rvc $it" }
         }.distinct().take(MAX_PHRASES)
     }
 
-    private const val MAX_PHRASES = 4
+    private const val MAX_PHRASES = 5
 
     /** 逐段认；认不出的英文单词原样留着，认不出的中文返回 null。 */
     private fun read(words: String): List<Part>? {
@@ -115,12 +149,14 @@ internal object CommunityWords {
         return parts
     }
 
-    private val KNOWN = TERMS.flatMap { term ->
-        term.zh.map { Part(term, it, chinese = true) } + (term.en + term.also).distinct().map { Part(term, it, chinese = false) }
-    }
+    /** 按头一个字分好：角色有一千多个，不用每打一个字都过一遍。类别和作品排在角色前面，一样长的先认它们。 */
+    private val KNOWN: Map<Char, List<Part>> = (
+        TERMS.flatMap { term -> term.zh.map { Part(term, it, chinese = true) } + (term.en + term.also).distinct().map { Part(term, it, chinese = false) } } +
+            PEOPLE.flatMap { term -> term.zh.map { Part(term, it, chinese = true) } }
+        ).groupBy { it.said.first() }
 
     /** 从 [at] 开始认得的最长一段；英文要整个单词对上。 */
-    private fun longest(text: String, at: Int): Part? = KNOWN
+    private fun longest(text: String, at: Int): Part? = KNOWN[text[at]].orEmpty()
         .filter { text.startsWith(it.said, at) && (it.chinese || at + it.said.length == text.length || !isWord(text[at + it.said.length])) }
         .maxByOrNull { it.said.length }
         ?: WORD.matchAt(text, at)?.let { Part(null, it.value, chinese = false) }
@@ -138,6 +174,8 @@ internal object CommunityWords {
         val title = "${card.name} ${card.displayName.orEmpty()}"
         val chinese = title.lowercase(Locale.ROOT)
         val english = " " + "$title ${card.tags.joinToString(" ")}".replace(HUMP, " ").replace(OUTSIDE, " ").lowercase(Locale.ROOT) + " "
-        return TERMS.filter { term -> term.tag && (term.zh.any { it in chinese } || (term.also + term.en.first()).any { " $it " in english }) }.map { it.label }
+        // 口语的英文写法只是拿去搜的近似，不能反过来认：名字里有 opera 的不一定是戏腔。
+        fun written(term: Term) = if (term.wider.isEmpty()) term.also + term.en.first() else emptyList()
+        return TERMS.filter { term -> term.tag && (term.zh.any { it in chinese } || written(term).any { " $it " in english }) }.map { it.label }.distinct()
     }
 }

@@ -31,7 +31,10 @@ class CharacterNamesTest {
     }
 
     @Test fun commonNamesNeedToBeSeenWithTheirWork() {
-        assertNull("谁都能叫 robin", who("robin"))
+        for (anyone in listOf(
+            "robin", "siege", "mountain", "thorns", "phantom", "gravel", "horn", "weedy", "rosa", "shining", "dusk", "dante", "faust", "vergil", "eris", "alice", "blade", "sparkle",
+            "queen elizabeth", "prince of wales", "red hood", "tooth fairy", "takagi wataru", "hood", "panda", "trigger",
+        )) assertNull("谁都能叫 $anyone", who(anyone))
         assertEquals("知更鸟/崩坏：星穹铁道", who("robin", "崩坏：星穹铁道"))
         assertNull("原神的仓库里没有星铁的知更鸟", who("robin", "原神"))
         assertEquals("同一个名字，看出处分人", listOf("一之濑明日奈/蔚蓝档案", "亚丝娜/刀剑神域"), listOf(who("asuna", "蔚蓝档案"), who("asuna", "刀剑神域")))
@@ -39,7 +42,48 @@ class CharacterNamesTest {
         assertNull("韩国歌手的名字里也有这两个字", who("huh yunjin"))
         assertNull("只写了崩坏，两部都有的角色说不准", who("bronya", "崩坏"))
         assertEquals("琪亚娜/崩坏3", who("kiana", "崩坏"))
+        assertEquals(listOf("推进之王/明日方舟", "浮士德/边狱巴士", "艾莉丝/无职转生"), listOf(who("siege", "明日方舟"), who("faust", "边狱巴士"), who("eris", "无职转生")))
+        assertEquals("陈和橙都写作 chen", listOf("陈/明日方舟", "橙/东方Project"), listOf(who("chen", "明日方舟"), who("chen", "东方Project")))
+        assertNull("雾岛在哪部里都有人叫", who("kirishima"))
         assertEquals("噶呜·古拉（鲨鲨）/Hololive 虚拟主播", who("gura", "虚拟主播"))
+    }
+
+    /** 生造出来的名字别处撞不上，不用看到出处。 */
+    @Test fun madeUpNamesStandOnTheirOwn() {
+        val sure = mapOf(
+            "bailu" to "白露/崩坏：星穹铁道", "herta" to "黑塔/崩坏：星穹铁道", "huohuo" to "藿藿/崩坏：星穹铁道", "kazuha" to "枫原万叶/原神", "kokomi" to "珊瑚宫心海/原神",
+            "shiroko" to "砂狼白子/蔚蓝档案", "pekora" to "兔田佩克拉/Hololive 虚拟主播", "Vertin" to "维尔汀/重返未来：1999", "eyjafjalla" to "艾雅法拉/明日方舟",
+            "Hiodoshi Ao" to "火威青/Hololive 虚拟主播", "TM Opera O" to "好歌剧/赛马娘", "Vill-V" to "维尔薇/崩坏3",
+        )
+        assertEquals(sure, sure.mapValues { (name, _) -> who(name) })
+        assertNull("K-pop 里也有一位 Kazuha，是真人", who("kazuha", *CharacterNames.works("LE SSERAFIM voices").toTypedArray()))
+    }
+
+    @Test fun famousBooksAndPeopleAreNotTakenForCharacters() {
+        for (text in listOf("堂吉诃德 第一章", "十四行诗", "伊丽莎白", "俾斯麦", "冲田总司")) assertNull(text, who(text))
+        assertEquals("整个名字就是它，或者看得到出处", listOf("堂吉诃德/边狱巴士", "堂吉诃德/边狱巴士"), listOf(who("donquixote"), who("don quixote", "边狱巴士")))
+        assertNull("航海王里也有一家姓这个", who("Donquixote Doflamingo"))
+        assertNull(who("donquixote", "航海王"))
+    }
+
+    /** 收进来的每一个，看到出处时都要认得出来：同一部作品里两个人不能抢同一个写法。 */
+    @Test fun everyWritingLeadsSomewhere() {
+        val lost = CharacterNames.asked.filterValues { it.isEmpty() || it.size > 2 || it.any { word -> word.isBlank() || '?' in word } }
+        assertEquals(emptyMap<String, List<String>>(), lost)
+        for ((name, work) in listOf("斯卡蒂" to "明日方舟", "斯卡蒂" to "Fate", "大和" to "航海王", "大和" to "碧蓝航线", "白露" to "崩坏：星穹铁道", "夜" to "电锯人")) {
+            assertEquals("$name/$work", who(name, work))
+        }
+    }
+
+    @Test fun chineseNamesKnowHowToBeAsked() {
+        val asked = CharacterNames.asked
+        assertEquals("连着写和分开写都要问", listOf("hutao", "hu tao"), asked["胡桃"])
+        assertEquals("名字单写够准，就不连姓一起搜", listOf(listOf("raiden"), listOf("ayaka"), listOf("yuuka")), listOf(asked["雷电将军"], asked["神里绫华"], asked["早濑优香"]))
+        assertEquals("ame 太短，搜什么都沾边", listOf("amelia"), asked["阿米莉亚·华生"])
+        assertEquals("中间那一点打不打都行", asked["哈利·波特"], asked["哈利波特"])
+        assertEquals("后面括号里的外号不算名字", listOf("gura"), asked["噶呜·古拉"])
+        assertEquals("两部里都有的，两种都问", listOf("evelyn", "evelynn"), asked["伊芙琳"])
+        assertNull("一个字的谁都会打", asked["空"])
     }
 
     @Test fun aSingleWordInsideALongerNameIsNotEnough() {
@@ -66,6 +110,7 @@ class CharacterNamesTest {
         assertEquals(emptySet<String>(), CharacterNames.works("persona_marvelous sonics"))
         assertEquals(listOf("ayaka"), CharacterNames.withoutWorks(listOf("genshin", "impact", "ayaka")))
         assertEquals("去完什么都不剩就不去", listOf("sonic"), CharacterNames.withoutWorks(listOf("sonic")))
+        assertTrue(CharacterNames.onlyWorks(listOf("genshin", "impact")) && !CharacterNames.onlyWorks(listOf("genshin", "ayaka")))
     }
 
     @Test fun nonsenseIsNobody() {

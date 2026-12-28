@@ -1482,11 +1482,19 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 is VoicePackage.Voice -> {
                     val (id, note) = installVoice(task, packedVoice(task.app, uri, item), report)
                     ids += id
+                    item.picture?.let { useAuthorsPicture(id, it) }
                     note
                 }
             }
         }
         return plan
+    }
+
+    /** 包里有作者自己的封面，就给刚装好的音色用上。图片坏了不要紧，音色照常能用。 */
+    private fun useAuthorsPicture(id: String, picture: com.rvc.app.pthimport.PackedPicture) {
+        runCatching { RoleManager.addPackedCover(core.filesDir, id, picture.read()) }
+            .onSuccess { placed -> if (placed) _avatarRevision.update { it + 1 } }
+            .onFailure { android.util.Log.w("RvcViewModel", "packed cover skipped: ${it.message}") }
     }
 
     // ---------------- 离线音频/视频文件变声（借鉴 mobile-rvc，免 Root） ----------------

@@ -11,7 +11,8 @@ internal object ModelScopeSelectionPolicy {
      * 其余的留空：配错人的索引比没有索引更糟，用户自己还能点。
      *
      * [whole] 为 false 是文件列表不全（见 [ModelHubNetwork.ModelScopeFilesResult.whole]）：看着只有一个模型，
-     * 不等于真的只有一个，这时一个模型配一个索引还要过 [sureAlone]。[holes] 是可能还有文件没列出来的那些文件夹。
+     * 不等于真的只有一个，这时一个模型配一个索引还要过 [sureAlone]。[holes] 是可能还有文件没列出来的那些文件夹，
+     * 那里面只认名字一字不差的：没露面的那个模型，可能才是这份索引的主人。
      */
     fun siblingIndexes(files: List<ModelHubNetwork.ModelScopeFile>, whole: Boolean, holes: Set<String> = emptySet()): Map<String, ModelHubNetwork.ModelScopeFile> = buildMap {
         val folders = files.groupBy { directory(it.metadata.path) }
@@ -30,19 +31,18 @@ internal object ModelScopeSelectionPolicy {
             for (voice in voices) names.of(voice)?.let { put(voice, indexes[it]) }
             val voice = voices.singleOrNull()
             val index = indexes.singleOrNull()
-            if (voice != null && index != null && voice !in this && folder.isNotEmpty() && folder !in parents && sureAlone(folder, voice, index.metadata.path, folder in holes)) put(voice, index)
+            if (voice != null && index != null && voice !in this && folder.isNotEmpty() && folder !in parents && folder !in holes && sureAlone(folder, voice, index.metadata.path)) put(voice, index)
         }
     }
 
     /**
-     * 列表不全时，最里层文件夹里这一对能不能信。索引上写着别人的名字，一律不信；没写名字的（`default_exp_name`），
-     * 这个文件夹得是列全了的；文件夹和模型同名（`云堇/云堇.pth`），就是专门给它的，没列全也信。
+     * 列表不全、但这个最里层的文件夹是列全了的，里面这一对能不能信。索引上没写名字的（`default_exp_name`）信；
+     * 写着别的名字的，得是文件夹和模型同名（`云堇/云堇.pth`），索引上的也像这个名字。
      */
-    private fun sureAlone(folder: String, voice: String, index: String, hole: Boolean): Boolean {
+    private fun sureAlone(folder: String, voice: String, index: String): Boolean {
         val name = VoiceNames.stem(voice)
         val said = VoiceNames.says(index)
-        val own = name.isNotEmpty() && VoiceNames.stem(folder) == name
-        return if (said.isEmpty()) own || !hole else own && VoiceNames.akin(said, name)
+        return said.isEmpty() || (name.isNotEmpty() && VoiceNames.stem(folder) == name && VoiceNames.akin(said, name))
     }
 
     /** 装好以后叫什么：文件名说得清就用文件名，叫 model.pth 的用文件夹名，都不行才用仓库名。 */

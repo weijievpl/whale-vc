@@ -588,10 +588,6 @@ object RoleManager {
         if (!dir.isDirectory) error("目标模型目录不可用")
         // 临时文件用非图片后缀，别的地方不会把写到一半的当成图片。
         val source = File(dir, ".cover-src-${System.nanoTime()}.tmp")
-        val temp = File(dir, ".cover-out-${System.nanoTime()}.tmp")
-        var decoded: android.graphics.Bitmap? = null
-        var square: android.graphics.Bitmap? = null
-        var scaled: android.graphics.Bitmap? = null
         try {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 source.outputStream().use { output ->
@@ -599,6 +595,52 @@ object RoleManager {
                 }
             } ?: error("无法读取所选图片")
             require(source.length() > 0L) { "所选图片为空" }
+            saveCover(source, dir, modelId, keepOld = false)
+            return File(dir, CustomCoverPolicy.FILE_NAME)
+        } finally {
+            source.delete()
+        }
+    }
+
+    /**
+     * 压缩包里作者自己带的那张图片，装好音色后替它放上，裁剪和压缩与自己选的一样。
+     * 这个音色已经有图片了就不动，返回 false：用户放的那张永远不会被别人的包换掉。
+     */
+    internal fun addPackedCover(filesDir: File, modelId: String, picture: ByteArray): Boolean {
+        val dir = resolveRoleDir(filesDir, modelId)?.canonicalFile?.takeIf { it.isDirectory } ?: return false
+        if (hasCustomCover(dir)) return false
+        val source = File(dir, ".cover-src-${System.nanoTime()}.tmp")
+        try {
+            source.writeBytes(picture)
+            return saveCover(source, dir, modelId, keepOld = true)
+        } finally {
+            source.delete()
+        }
+    }
+
+    private val coverLock = Any()
+
+    /** 把写好的 [temp] 换成 [dir] 里的那张图片。[keepOld] 时已经有了就不换，返回 false。 */
+    internal fun placeCover(temp: File, dir: File, keepOld: Boolean): Boolean = synchronized(coverLock) {
+        val target = File(dir, CustomCoverPolicy.FILE_NAME)
+        if (keepOld && target.exists()) return@synchronized false
+        try {
+            java.nio.file.Files.move(temp.toPath(), target.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+            require(temp.renameTo(target)) { "图片没能保存" }
+        }
+        true
+    }
+
+    /** 解码、裁方、压缩 [source]，放进 [dir]。 */
+    private fun saveCover(source: File, dir: File, modelId: String, keepOld: Boolean): Boolean {
+        val temp = File(dir, ".cover-out-${System.nanoTime()}.tmp")
+        var decoded: android.graphics.Bitmap? = null
+        var square: android.graphics.Bitmap? = null
+        var scaled: android.graphics.Bitmap? = null
+        try {
             val bmp = runCatching {
                 android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(source)) { decoder, info, _ ->
                     val w = info.size.width
@@ -635,26 +677,18 @@ object RoleManager {
             } ?: error("图片压缩后仍超过 300 KB")
             require(bytes.isNotEmpty()) { "图片编码失败" }
             temp.writeBytes(bytes)
-            val target = File(dir, CustomCoverPolicy.FILE_NAME)
-            try {
-                java.nio.file.Files.move(temp.toPath(), target.toPath(),
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-                require(temp.renameTo(target)) { "图片没能保存" }
-            }
-            android.util.Log.i("RoleManager", "custom cover saved role=$modelId ${side}px q=$quality ${bytes.size}B")
-            return target
+            val placed = placeCover(temp, dir, keepOld)
+            android.util.Log.i("RoleManager", "cover role=$modelId ${side}px q=$quality ${bytes.size}B placed=$placed")
+            return placed
         } finally {
             scaled?.takeIf { it !== square }?.recycle()
             square?.takeIf { it !== decoded }?.recycle()
             decoded?.recycle()
-            source.delete()
             temp.delete()
         }
     }
 
-    /** 「去掉这张图片」：只删用户自己放的那张；返回是否真的删除了。 */
+    /** 「去掉这张图片」：只删放上去的那张；返回是否真的删除了。 */
     fun restoreDefaultCover(filesDir: File, modelId: String): Boolean {
         val dir = resolveRoleDir(filesDir, modelId)?.canonicalFile ?: return false
         val f = File(dir, CustomCoverPolicy.FILE_NAME)
