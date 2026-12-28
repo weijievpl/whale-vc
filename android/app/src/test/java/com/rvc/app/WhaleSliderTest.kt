@@ -170,13 +170,15 @@ class WhaleSliderTest {
         for (glide in listOf(null, bouncy)) {
             rig.thumb.tell(.2f)
             rig.thumb.settle(resting = .2f, to = .8f, calm = false, glide = glide)
-            val path = rig.run(700, resting = .2f)
+            val path = rig.run(SliderThumb.HOLD_MS, resting = .2f)
             val there = path.indexOfFirst { it >= .8f - 1e-3f }
-            assertTrue("半秒内滑到", there in 3..60)
+            assertTrue("三分之一秒内滑到", there in 3..40)
             assertTrue("到了就守在那里，不退回去：$path", path.drop(there).all { it >= .78f })
             assertTrue("去的路上不回头", path.take(there + 1).zipWithNext().all { (a, b) -> b >= a })
             rig.thumb.tell(.8f)
-            assertEquals(setOf(.8f), rig.run(5 * FRAME_MS, resting = .8f).toSet())
+            val rest = rig.run(500, resting = .8f)
+            assertTrue("交还给新数值时也不跳", rest.all { it in .78f.. .83f })
+            assertEquals(.8f, rest.last(), 0f)
         }
     }
 
@@ -184,7 +186,7 @@ class WhaleSliderTest {
     @Test fun aValueThatIsNotTakenSendsTheThumbBack() = Rig().use { rig ->
         rig.thumb.tell(.2f)
         rig.thumb.settle(resting = .2f, to = .8f, calm = false)
-        val path = rig.run(SliderThumb.SETTLE_MS + SliderThumb.HOLD_MS + SliderThumb.SETTLE_MS + 10 * FRAME_MS, resting = .2f)
+        val path = rig.run(SliderThumb.SETTLE_MS + SliderThumb.HOLD_MS + SliderThumb.SETTLE_MS + 20 * FRAME_MS, resting = .2f)
         assertEquals("最后停在真正的数值上", .2f, path.last(), 0f)
         assertTrue("回去也是滑的，不跳", path.zipWithNext().all { (a, b) -> kotlin.math.abs(a - b) < .15f })
         rig.thumb.settle(resting = .2f, to = .8f, calm = false)

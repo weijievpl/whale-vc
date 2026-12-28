@@ -207,7 +207,7 @@ class AccentTideTest {
         Snapshot.sendApplyNotifications()
         val before = colours()
         val written = HashSet<Any>()
-        val watch = Snapshot.registerApplyObserver { changed, _ -> written += changed }
+        val watch = Snapshot.registerApplyObserver { changed, _ -> written.addAll(changed) }
         try {
             GlassPalette.tint(at(.6f))
             Snapshot.sendApplyNotifications()
