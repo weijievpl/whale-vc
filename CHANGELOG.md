@@ -36,6 +36,7 @@
 
 ### 工程
 - JVM 单测 2,946 项 0 失败；arm64 原生库 16KB ELF 对齐。
+- 正式签名 `app-release.apk`：**17,348,873 B ≈ 16.55 MiB**，SHA-256 `a23645fc29458a21ea2a0e36c0988773273e713652e2f218b5d086f287b58123`；云端 `apksigner` 核验通过（RSA 4096 位，证书与 v0.9.6 相同），8/8 个 arm64 `.so` 通过 16KB ELF 检查。仓库根 `update.json` 与 Release 附件一致。
 
 ### 已知边界
 - 目前主要在小米 15 Pro 和 Redmi Note 12 Pro 5G 上试过，还没逐项测完：三色提示、底栏流畅度、共振峰、回听、调参建议、文件变声、NPU。
