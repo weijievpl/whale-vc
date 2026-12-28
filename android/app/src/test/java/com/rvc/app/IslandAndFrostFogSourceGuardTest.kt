@@ -1,8 +1,11 @@
 package com.rvc.app
 
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -63,14 +66,24 @@ class IslandAndFrostFogSourceGuardTest {
         banned.forEach { assertFalse("雾面背景禁止 $it", fog.contains(it)) }
     }
 
-    @Test fun lightFrostCardsAreTranslucentWhiteWithTopHighlightRim() {
-        val palette = src("GlassPalette.kt")
-        val card = body(palette, "fun liquidGlassCardBrush(): Brush", "} else {")
-        assertTrue(card.contains("FrostFogTokens.LIGHT_CARD_ALPHA_TOP"))
-        assertTrue(card.contains("FrostFogTokens.LIGHT_CARD_ALPHA_BOTTOM"))
-        val rim = body(palette, "fun liquidGlassRimBrush(): Brush", "} else {")
-        assertTrue("浅色描边是顶部柔白高光", rim.contains("Brush.verticalGradient(") && rim.contains("Color(0xF2FFFFFF)"))
-        assertTrue("浅色液态玻璃底色即暖雾白", palette.contains("Bg = Color(FrostFogTokens.LIGHT_BASE_ARGB)"))
+    /** 浅色卡片就是那两档透明度的白雾，页面底色就是暖雾白：直接换上这套外观取颜色来比。 */
+    @Test fun lightFrostCardsAreTranslucentWhiteOverTheWarmBase() {
+        fun wear(mode: String) {
+            val accent = ThemeAccentResolver.resolve(ThemeAccentInputs(skin = "frost", mode = mode, explicitAccent = null, photoColor = null))
+            GlassPalette.applyTheme("frost", mode, accent, MaterialDecision(MaterialTier.BALANCED, MaterialTierReason.DEVICE))
+        }
+        try {
+            wear("light")
+            assertEquals(Color(FrostFogTokens.LIGHT_BASE_ARGB), GlassPalette.Bg)
+            val white = listOf(FrostFogTokens.LIGHT_CARD_ALPHA_TOP, FrostFogTokens.LIGHT_CARD_ALPHA_BOTTOM).map { Color.White.copy(alpha = it) }
+            assertEquals(Brush.verticalGradient(white), GlassPalette.liquidGlassCardBrush())
+            val day = GlassPalette.liquidGlassRimBrush()
+            wear("dark")
+            assertNotEquals("深色是另一层雾、另一圈亮边", Brush.verticalGradient(white), GlassPalette.liquidGlassCardBrush())
+            assertNotEquals(day, GlassPalette.liquidGlassRimBrush())
+        } finally {
+            wear("dark")
+        }
     }
 
     @Test fun frostFogIsBakedOnceIntoSmallBitmapAndEachFrameOnlySamplesOneTexture() {

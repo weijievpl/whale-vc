@@ -11,7 +11,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -35,7 +34,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,16 +59,16 @@ internal fun CommunityCard(
     val author = card.author ?: card.namespace
     Column(
         Modifier.fillMaxWidth().heightIn(min = ModelLibraryGeometry.VOICE_CARD_MIN_HEIGHT_DP.dp).clip(shape)
-            .background(GlassPalette.libraryCardSurface())
+            .background(GlassPalette.libraryCardBrush())
             .materialEdge(shape, 1.dp)
-            .border(1.dp, GlassPalette.libraryCardRim(), shape)
+            .border(1.dp, GlassPalette.libraryCardRimBrush(), shape)
             .materialPress(shape, interaction, 1.dp)
             .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClickLabel = "查看仓库文件", onClick = onClick)
             .padding(start = 16.dp, top = 8.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AuthorFace(author, card.avatarUrl)
+            AuthorFace(card)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 val title = remember(card) { VoiceTitles(card).ofRepo().text }
@@ -97,27 +95,19 @@ internal fun CommunityCard(
     }
 }
 
-/** 作者的公开头像；还没取到、取不到、本来就没设的，画一个低饱和的首字圆标。名字就写在旁边，这里不重复朗读。 */
+/** 作者的公开头像；还没取到、取不到、本来就没设的，画一枚说明是哪一类声音的徽章。名字就写在旁边，这里不重复朗读。 */
 @Composable
-private fun AuthorFace(name: String, url: String?) {
+private fun AuthorFace(card: ModelScopeCatalog.ModelCard) {
     val faces = AuthorFaces.of(LocalContext.current)
     val side = 40.dp
     // 按 48dp 解码，原图再大也只占这么点内存。
     val targetPx = with(LocalDensity.current) { 48.dp.roundToPx() }
+    val url = card.avatarUrl
     val request = remember(url, targetPx) { CoverRequest(url, targetPx) }
     val face by key(url) { faces.observe(request, 0L) }
     val image = face.image
-    if (image != null) {
-        Image(image, contentDescription = null, modifier = Modifier.size(side).clip(CircleShape), contentScale = ContentScale.Crop)
-        return
-    }
-    val hue = AuthorFacePolicy.hue(name)
-    Box(
-        Modifier.size(side).clip(CircleShape).background(GlassPalette.communitySoft(hue)).clearAndSetSemantics { },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(AuthorFacePolicy.letter(name), color = GlassPalette.communityInk(hue), fontSize = WhaleType.Headline, fontWeight = FontWeight(700))
-    }
+    if (image != null) Image(image, contentDescription = null, modifier = Modifier.size(side).clip(CircleShape), contentScale = ContentScale.Crop)
+    else RepoBadge(card, side)
 }
 
 /** 小标签：淡底深字，字数不定，放不下就换行，单个太长才省略。 */

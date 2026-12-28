@@ -131,6 +131,17 @@ internal fun Modifier.fadingRim(shape: Shape, width: Dp, color: State<Color>): M
 internal fun Modifier.flatPanel(shape: Shape, rim: Color): Modifier =
     clip(shape).background(GlassPalette.Surface).border(1.dp, rim, shape)
 
+/**
+ * 液态玻璃的轻磨砂卡面（T-163）：一层半透明的雾、一圈内缘高光、顶上一线 1dp 亮边。
+ * 模糊只在页面背景上做过一次，这里不采样、不离屏，列表里放多少张都一样便宜。只在 [GlassPalette.layeredGlass] 时用。
+ */
+internal fun Modifier.frostPane(shape: Shape): Modifier =
+    clip(shape).background(GlassPalette.liquidGlassCardBrush(), shape).materialEdge(shape, rim = 1.dp).border(1.dp, GlassPalette.liquidGlassRimBrush(), shape)
+
+/** 只要磨砂卡片的那圈亮边：给底和描边都自己画的卡片用。其余皮肤原样返回。 */
+internal fun Modifier.frostRim(shape: Shape): Modifier =
+    if (GlassPalette.layeredGlass()) border(1.dp, GlassPalette.liquidGlassRimBrush(), shape) else this
+
 /** 一圈内缘高光要画的全部数值；[rim] 是卡片自己的描边已经占掉的宽度，高光落在描边以内。 */
 private data class MaterialEdge(val shape: Shape, val rim: Dp, val bright: Color, val dim: Color, val sheen: Color, val shade: Color)
 

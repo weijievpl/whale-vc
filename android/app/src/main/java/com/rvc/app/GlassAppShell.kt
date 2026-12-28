@@ -13,7 +13,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.border
@@ -311,27 +310,7 @@ fun GlassAppShell(
     val themeStore = remember(themeContext) { com.rvc.app.theme.CustomThemeStore(themeContext) }
     val themeVersion by com.rvc.app.theme.CustomThemeStore.changes.collectAsState()
     val themeOverlay = com.rvc.app.theme.CustomThemeStore.overlayAlpha.collectAsState()
-    var themePhoto by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-    LaunchedEffect(themeStore, themeVersion) {
-        val decoded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val file = themeStore.image() ?: return@withContext null
-            runCatching {
-                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
-                val maxDim = 1600
-                var sample = 1
-                while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
-                    sample *= 2
-                }
-                val opts = android.graphics.BitmapFactory.Options().apply {
-                    inSampleSize = sample
-                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
-                }
-                android.graphics.BitmapFactory.decodeFile(file.absolutePath, opts)?.asImageBitmap()
-            }.getOrNull()
-        }
-        themePhoto = decoded
-    }
+    var themePhoto by remember { mutableStateOf<ThemePhoto?>(null) }
     val reduceMotion by vm.glassReduceMotion.collectAsStateWithLifecycle()
     // T-129：下面四样是「正画着的」外观。材质、深浅、强调色一变，先盖上旧画面，底下一次换齐，再淡出来。
     val looks = rememberLookFader(wantedLook(vm, themeContext, themeStore, themeVersion, reduceMotion), reduceMotion)
@@ -340,6 +319,10 @@ fun GlassAppShell(
         GlassPalette.applyTheme(skin, resolvedThemeMode, themeAccent, material)
         themeAccent
     }
+    // 液态玻璃的照片在后台磨柔一次，卡片盖在上面就是磨砂的；其余皮肤和纯平档用原图。换好之前一直用着上一张。
+    val softPhoto = GlassPalette.layeredGlass()
+    LaunchedEffect(themeStore, themeVersion, softPhoto) { themePhoto = BackdropPolicy.load(themeStore.image(), softPhoto) }
+    remember(themePhoto) { themePhoto?.tones.also(GlassPalette::applyBackdrop) }
     // Glass 主题不等于 XML 宿主主题；切换时必须同步状态栏/导航栏图标的明暗。
     val view = LocalView.current
     DisposableEffect(view, resolvedThemeMode) {
@@ -374,13 +357,14 @@ fun GlassAppShell(
         val photo = themePhoto
         if (photo != null) {
             Image(
-                bitmap = photo,
+                bitmap = photo.image,
                 contentDescription = "自定义背景照片",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-            // T-121：深浅只在绘制阶段读，拖设置里的「蒙层压暗」时只重画这一层，外壳和五个页面都不重组。
-            Spacer(Modifier.fillMaxSize().isolateRedraw().drawBehind { drawRect(GlassPalette.OverlayBlack80.copy(alpha = themeOverlay.value)) })
+            // T-121：浓度只在绘制阶段读，拖设置里的「淡化」时只重画这一层，外壳和五个页面都不重组。
+            // T-163：盖的是页面底色，不再是黑色：浅色主题的照片往浅里淡，卡片才不发灰。
+            Spacer(Modifier.fillMaxSize().isolateRedraw().drawBehind { drawRect(GlassPalette.photoVeil(themeOverlay.value)) })
         }
         // 灵动岛多半浮在别的应用上面，那时本页停在后台不会重组；所以直接收集状态流，
         // 在岛上换音色、开关耳返才会当场变过来，而不是等回到鲸变。

@@ -13,7 +13,7 @@ class ModelLibraryUiGuardTest {
         listOf(File("src/main/java/com/rvc/app/$path"), File("app/src/main/java/com/rvc/app/$path"))
             .firstOrNull(File::isFile)?.readText() ?: error("Missing source: $path")
 
-    private val libraryFiles = listOf("GlassModelLibrary.kt", "VoiceCard.kt", "VoiceWave.kt", "GlassRealModelScreen.kt", "ModelLibraryState.kt", "StarterSheet.kt", "CommunityCard.kt", "CommunityControls.kt", "RepoSheet.kt")
+    private val libraryFiles = listOf("GlassModelLibrary.kt", "VoiceCard.kt", "VoiceWave.kt", "GlassRealModelScreen.kt", "ModelLibraryState.kt", "StarterSheet.kt", "CommunityCard.kt", "CommunityControls.kt", "RepoSheet.kt", "VoiceBadge.kt")
 
     @Test fun noFullScreenBlurOrBackdropCapture() {
         val banned = listOf(".layerBackdrop(", "rememberLayerBackdrop", "Haze", "hazeChild", ".fadeVerticalEdges(", ".blur(", "RenderEffect", "createBlurEffect")

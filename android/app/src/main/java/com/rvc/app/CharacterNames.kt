@@ -259,6 +259,11 @@ internal object CharacterNames {
 
     private val BROAD = setOf("崩坏", "虚拟主播")
 
+    /** [label] 是不是一部认得的作品的名字（卡片标签上写的那个）。 */
+    fun isWork(label: String): Boolean = label in labels
+
+    private val labels: Set<String> = WORKS.mapTo(HashSet()) { it.label }
+
     /** 只留字母、数字和汉字，小写。`Ch'en`、`D.Va` 这种照样认。 */
     private fun key(text: String): String = text.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)
 

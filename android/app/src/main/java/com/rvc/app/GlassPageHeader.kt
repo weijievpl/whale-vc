@@ -69,7 +69,7 @@ fun WhalePageHeader(
                 Text(
                     subtitle,
                     fontSize = WhaleType.Micro,
-                    color = GlassPalette.Ink2,
+                    color = GlassPalette.pageInk2(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

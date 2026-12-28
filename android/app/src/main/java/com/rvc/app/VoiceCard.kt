@@ -83,9 +83,9 @@ internal fun VoiceCard(
     val interaction = remember { MutableInteractionSource() }
     Row(
         modifier.fillMaxWidth().heightIn(min = G.VOICE_CARD_MIN_HEIGHT_DP.dp).clip(shape)
-            .background(GlassPalette.libraryCardSurface())
+            .background(GlassPalette.libraryCardBrush(selected))
             .materialEdge(shape, rim)
-            .border(rim, if (selected) GlassPalette.librarySelectedRim() else GlassPalette.libraryCardRim(), shape)
+            .border(rim, GlassPalette.libraryCardRimBrush(selected), shape)
             .materialPress(shape, interaction, rim)
             .combinedClickable(
                 interactionSource = interaction,

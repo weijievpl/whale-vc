@@ -39,11 +39,13 @@ import top.yukonga.miuix.kmp.basic.Text
 
 /**
  * 【去 AI 味 G1】分组底面：一组只有这一层。浅色不描边、只靠底色分层；深色留极弱描边。
+ * 【T-163】液态玻璃是一层轻磨砂，深浅色都有顶上那线亮边。
  * 【T-121】旗舰档再加一圈内缘高光；每一段都按值相等，卡片重组时这层底不会跟着重画。
  */
 internal fun Modifier.whaleGroupSurface(): Modifier {
     // 【T-111】圆角跟随皮肤（液态玻璃 / 哑光 24、工程 14），与总线卡片、弹窗同一个来源。
     val shape = RoundedCornerShape(GlassPalette.cardRadius().dp)
+    if (GlassPalette.layeredGlass()) return frostPane(shape)
     val rim = GlassPalette.groupRim()
     return this.clip(shape)
         .background(GlassPalette.groupSurfaceBrush(), shape)
@@ -68,7 +70,7 @@ internal fun WhaleGroup(
                 it,
                 Modifier.padding(start = 4.dp).semantics { heading() },
                 fontSize = WhaleType.Callout,
-                color = GlassPalette.Ink2,
+                color = GlassPalette.pageInk2(),
                 fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
             )
         }
@@ -90,7 +92,7 @@ internal fun WhaleActionHeader(title: String, action: String, onAction: () -> Un
             title,
             Modifier.weight(1f).semantics { heading() },
             fontSize = WhaleType.Callout,
-            color = GlassPalette.Ink2,
+            color = GlassPalette.pageInk2(),
             fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
         )
         Row(
@@ -100,8 +102,8 @@ internal fun WhaleActionHeader(title: String, action: String, onAction: () -> Un
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(action, fontSize = WhaleType.Callout, color = GlassPalette.PrimaryInk, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG))
-            WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.PrimaryInk, size = 14.dp)
+            Text(action, fontSize = WhaleType.Callout, color = GlassPalette.onPage(GlassPalette.PrimaryInk), fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG))
+            WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.onPage(GlassPalette.PrimaryInk), size = 14.dp)
         }
     }
 }

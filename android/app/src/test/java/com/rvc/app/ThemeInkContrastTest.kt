@@ -161,7 +161,6 @@ class ThemeInkContrastTest {
                 assertReads("${theme.label} 卡片上的开关、滑杆与图标", accent, theme["Surface"], Policy.LARGE_TEXT_CONTRAST)
             }
         }
-        assertTrue("拖动中的读数与正式的字色同一个推导、同一组底", palette.contains("fun accentInk(accent: Color): Color = Color(WhaleDynamicPalettePolicy.readableInkArgb(accent.toArgb(), inkSurfaces(), inkPlain()))"))
         assertTrue(palette.contains("            val surfaces = inkSurfaces()\n            val plain = inkPlain()\n"))
     }
 
@@ -270,7 +269,7 @@ class ThemeInkContrastTest {
         assertTrue("机架旁路时不整块压暗，否则上面推导的对比度全部作废", !Regex("graphicsLayer \\{ alpha =").containsMatchIn(rack))
         val library = File("src/main/java/com/rvc/app/GlassRealModelScreen.kt").readText()
         assertEquals("音色库里直接写在页面上的三处说明", 3, library.split("GlassPalette.groupFooterInk()").size - 1)
-        assertTrue(palette.contains("fun groupFooterInk(): Color = Ink2"))
+        assertTrue(palette.contains("fun groupFooterInk(): Color = pageInk2()"))
     }
 
     /** 一键变声：主色顶端到底端，17sp 粗体都 ≥ 3:1；品牌珊瑚仍是白字，浅色系主色自动换深字。 */

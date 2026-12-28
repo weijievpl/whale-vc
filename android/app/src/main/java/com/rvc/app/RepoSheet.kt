@@ -133,8 +133,8 @@ private fun AboutRepo(view: RepoView, onSay: (String) -> Unit) {
 private fun VoiceRow(voice: RepoVoice, picked: Boolean, index: ModelHubNetwork.ModelScopeFile?, onPick: () -> Unit, more: @Composable () -> Unit) {
     val shape = WhaleRadius.Medium
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(GlassPalette.libraryCardSurface())
-            .border(1.dp, if (picked) GlassPalette.primaryRim() else GlassPalette.libraryCardRim(), shape),
+        Modifier.fillMaxWidth().clip(shape).background(GlassPalette.libraryCardBrush(picked))
+            .border(1.dp, GlassPalette.libraryCardRimBrush(picked), shape),
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
@@ -142,7 +142,7 @@ private fun VoiceRow(voice: RepoVoice, picked: Boolean, index: ModelHubNetwork.M
                 .semantics { stateDescription = if (picked) "已选" else "未选" }
                 .padding(12.dp),
         ) {
-            PickMark(picked, Modifier.padding(top = 2.dp))
+            VoiceSeal(voice.title.text, remember(voice) { VoiceBadgePolicy.workOf(voice.title) }, side = 36.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(voice.title.text, color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -162,6 +162,8 @@ private fun VoiceRow(voice: RepoVoice, picked: Boolean, index: ModelHubNetwork.M
                 }
                 voice.doubt?.let { Text(it.note, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro) }
             }
+            Spacer(Modifier.width(12.dp))
+            PickMark(picked, Modifier.padding(top = 2.dp))
         }
         if (picked) more()
     }
