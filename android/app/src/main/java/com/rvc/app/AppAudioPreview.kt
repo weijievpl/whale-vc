@@ -68,7 +68,7 @@ object AppAudioPreview {
 
     @Volatile var useTripleThreading: Boolean = true
     private var worker: Thread? = null
-    private var recorder: AudioRecord? = null
+    private var recorder: MicRecord? = null
     private var player: AudioTrack? = null
     private var activeThreading: ThreadingSession? = null
 
@@ -161,7 +161,7 @@ object AppAudioPreview {
      * 有了这张表，无论字段被谁清空，都能找到**任何一代**的 AudioRecord 并 stop。
      */
     private class Holder {
-        @Volatile var rec: AudioRecord? = null
+        @Volatile var rec: MicRecord? = null
         @Volatile var track: AudioTrack? = null
         @Volatile var captureThread: Thread? = null
         @Volatile var playbackThread: Thread? = null
@@ -188,9 +188,10 @@ object AppAudioPreview {
 
     /**
      * 停掉所有登记在册的 AudioRecord（解阻塞各自的 read）并清表，[also] 是字段里那只。
-     * 句柄当场就取出来，停可能晚一步才做：停的一定是这一刻之前的，碰不到马上要新建的那只。
+     * 句柄当场就取出来，停可能晚一步才做：停的一定是这一刻之前的，碰不到马上要新建的那只；
+     * 轮到时会话自己已经把它放掉了的，由 [StreamGate] 跳过。
      */
-    private fun reapAllHolders(also: AudioRecord? = null) {
+    private fun reapAllHolders(also: MicRecord? = null) {
         val all = synchronized(stateLock) {
             val v = holders.values.toList()
             holders.clear()
@@ -202,7 +203,7 @@ object AppAudioPreview {
             }
         }
         val recorders = (all.map { it.rec } + also).filterNotNull().distinct()
-        if (recorders.isNotEmpty()) deviceLane.run { for (rec in recorders) runCatching { rec.stop() } }
+        if (recorders.isNotEmpty()) deviceLane.run { for (rec in recorders) rec.stop() }
     }
 
     /**
@@ -289,7 +290,7 @@ object AppAudioPreview {
     fun probeAudioPath(): PathProbe {
         val (rec, trk) = synchronized(stateLock) {
             val h = holders.values.lastOrNull()
-            if (h == null) null to null else h.rec to h.track
+            if (h == null) null to null else h.rec?.live to h.track
         }
         val inRate = rec?.sampleRate ?: 48000
         val outRate = trk?.sampleRate ?: 40000
@@ -527,7 +528,7 @@ object AppAudioPreview {
         lastBlockMs = 0L
         adpfActive = false
         val th = Thread({
-            var rec: AudioRecord? = null
+            var rec: MicRecord? = null
             var track: AudioTrack? = null
             var nativeEngine: NativeRvcEngine? = null
             var oboeBridge: OboeAudioBridge? = null
@@ -680,7 +681,7 @@ object AppAudioPreview {
                 if (selectedCaptureId >= 0 && preferredInput == null) {
                     core.logNative("[capture-route] selected input id=$selectedCaptureId unavailable; using platform default")
                 }
-                val openRecordOn: (android.media.AudioDeviceInfo?) -> AudioRecord = { routeTo ->
+                val openRecordOn: (android.media.AudioDeviceInfo?) -> MicRecord = { routeTo ->
                     val captureBuilder = AudioRecord.Builder()
                         .setAudioSource(capSrc)
                         .setAudioFormat(
@@ -705,12 +706,12 @@ object AppAudioPreview {
                             core.logNative("[capture-route] preferred input accepted id=${routeTo.id} name=${routeTo.productName}")
                         }
                     }
-                    built
+                    MicRecord(built)
                 }
                 // T-130：连着蓝牙时手机麦克风可能被占住、读到的全是零；占住过之后再开本地录音都指定手机自己的麦克风。
                 val bluetoothMic = BluetoothMicGuard()
                 // PR-D3B：输入路由丢失后的受控重建 —— 仍在的用户首选输入 > 内置麦 > 平台默认路由。
-                val openRecoveryRecord: () -> AudioRecord = {
+                val openRecoveryRecord: () -> MicRecord = {
                     val inputs = runCatching {
                         context.getSystemService(AudioManager::class.java)
                             ?.getDevices(AudioManager.GET_DEVICES_INPUTS)?.toList()
@@ -723,7 +724,7 @@ object AppAudioPreview {
                     core.logNative("[route-recover] 重建采集路由 → ${target?.let { "${it.id}/${it.type}/${it.productName}" } ?: "平台默认"}")
                     openRecordOn(target)
                 }
-                val openLocalRecord: () -> AudioRecord = {
+                val openLocalRecord: () -> MicRecord = {
                     if (bluetoothMic.phoneMicOnly) openRecoveryRecord() else openRecordOn(preferredInput)
                 }
                 val watchedInputIds = java.util.concurrent.atomic.AtomicReference<Set<Int>>(emptySet())
@@ -733,6 +734,7 @@ object AppAudioPreview {
                 }
                 val builtRecord = openLocalRecord()
                 rec = builtRecord
+                val mic = builtRecord.record
                 val capIsFloat = capEnc == AudioFormat.ENCODING_PCM_FLOAT
 
                 val outMin = AudioTrack.getMinBufferSize(
@@ -815,11 +817,11 @@ object AppAudioPreview {
                     }
                 }
                 val rackOut = FloatArray(INPUT_BLOCK)
-                rec.startRecording()
+                mic.startRecording()
                 // PR-D3B 二次 owner 检查：只在自己仍是 owner 且未请求停止时才发布共享 recorder/player
                 // （与 begin/abandon 同一把锁，检查与发布之间 owner 不会变）。否则旧 worker 迟到走到这里，
                 // 会把**新会话**正在用的 recorder/player 覆盖成自己的，导致 stop() 停错对象、新会话被静音。
-                val recToPublish = rec
+                val recToPublish = builtRecord
                 val trackToPublish = track
                 if (!PreviewSession.publishIfOwner(sid) {
                         synchronized(stateLock) {
@@ -830,7 +832,7 @@ object AppAudioPreview {
                 ) {
                     throw PreviewSupersededException("AudioRecord.startRecording")
                 }
-                noteCaptureRoute(rec)
+                noteCaptureRoute(mic)
 
                 // ============ 【v0.3.7 关键修复：禁用系统音频后处理 ============】
                 // 用户症状："咿咿呀呀 / 机械声 / 说话大了才听得见"
@@ -872,16 +874,16 @@ object AppAudioPreview {
                     outDevType == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
                 runCatching {
                     if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
-                        aec = android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId)
+                        aec = android.media.audiofx.AcousticEchoCanceler.create(mic.audioSessionId)
                         // 外放时必须开着，否则自己的声音会被录回来形成自激
                         aec?.enabled = speakerLike
                     }
                     if (android.media.audiofx.NoiseSuppressor.isAvailable()) {
-                        ns = android.media.audiofx.NoiseSuppressor.create(rec.audioSessionId)
+                        ns = android.media.audiofx.NoiseSuppressor.create(mic.audioSessionId)
                         ns?.enabled = false
                     }
                     if (android.media.audiofx.AutomaticGainControl.isAvailable()) {
-                        agc = android.media.audiofx.AutomaticGainControl.create(rec.audioSessionId)
+                        agc = android.media.audiofx.AutomaticGainControl.create(mic.audioSessionId)
                         agc?.enabled = false
                     }
                     onStatus(
@@ -942,7 +944,7 @@ object AppAudioPreview {
                 }
                 localOutputSafety = LocalAudioOutputMonitor(context) { safetyMuted ->
                     if (PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
-                        // 这里多半在主线程：只改标记，不碰声卡。播放线程下一块（20ms 内）照它调音量、静音。
+                        // 这里多半在主线程：只改标记，不碰声卡。播放线程写完手上这一块，就照它调音量、静音；声卡卡着时要等它让开。
                         tripleSession.localOutputMuted = safetyMuted
                         core.logNative("[local-output] safetyMuted=$safetyMuted effectiveMuted=${safetyMuted || muteLocalPlayback} session=$sid")
                     }
@@ -959,7 +961,7 @@ object AppAudioPreview {
                 var recRouteDesc = "unknown"
                 var playRouteDesc = "unknown"
                 runCatching {
-                    val rd = rec.routedDevice
+                    val rd = mic.routedDevice
                     val td = track.routedDevice
                     recRouteDesc = "${rd?.type}/${rd?.productName}/${rd?.address}"
                     playRouteDesc = "${td?.type}/${td?.productName}/${td?.address}"
@@ -1071,7 +1073,7 @@ object AppAudioPreview {
                 tripleSession?.let { sess ->
                     sess.stopping = true
                     val activeRec = synchronized(stateLock) { holders[sid]?.rec }
-                    runCatching { activeRec?.stop() }
+                    activeRec?.stop()
                     // pause() unblocks a blocking track.write(); flush()/release() stay in the
                     // playback handoff closure so they never race a live child.
                     runCatching { track?.pause() }
@@ -1101,7 +1103,7 @@ object AppAudioPreview {
                         if (captureGroupHandedOff) handoffAfterJoinTimedOut(true, captureClose)
                         else captureClose.closeByParent()
                     } else {
-                        runCatching { rec?.stop() }; runCatching { rec?.release() }
+                        rec?.close()
                         runCatching { rnnRef?.get()?.destroy() }
                         releaseGlobalCaptureResources(sid)
                         runCatching { oboeBridge?.close() }
@@ -1115,8 +1117,7 @@ object AppAudioPreview {
                         runCatching { oboeBridge?.close() }
                     }
                 } else {
-                    runCatching { rec?.stop() }
-                    runCatching { rec?.release() }
+                    rec?.close()
                     runCatching { track?.pause() }
                     runCatching { track?.flush() }
                     runCatching { track?.release() }
@@ -1190,9 +1191,9 @@ object AppAudioPreview {
     private fun runTriplePipeline(
         sess: ThreadingSession,
         sid: Int,
-        rec: AudioRecord,
+        rec: MicRecord,
         capSrc: Int,
-        openLocalRecord: () -> AudioRecord,
+        openLocalRecord: () -> MicRecord,
         track: AudioTrack,
         oboeBridge: OboeAudioBridge?,
         capIsFloat: Boolean,
@@ -1205,13 +1206,13 @@ object AppAudioPreview {
         hopSamples: Int,
         failed: java.util.concurrent.atomic.AtomicBoolean,
         routeRecovery: InputRouteRecoveryPolicy,
-        openRecoveryRecord: () -> AudioRecord,
+        openRecoveryRecord: () -> MicRecord,
         noteCaptureRoute: (AudioRecord) -> Unit,
         bluetoothMic: BluetoothMicGuard,
     ) {
         sess.inputRate = INPUT_RATE
         sess.outputRate = OUTPUT_RATE
-        val activeLocalRecRef = java.util.concurrent.atomic.AtomicReference<AudioRecord?>(rec)
+        val activeLocalRecRef = java.util.concurrent.atomic.AtomicReference<MicRecord?>(rec)
         // 路由重建后为新 AudioRecord 重新挂的回声消除（原 AEC 绑定在旧 audioSessionId 上）。
         val rebuiltAec = java.util.concurrent.atomic.AtomicReference<android.media.audiofx.AcousticEchoCanceler?>(null)
         val shellPullBytes = ByteArray(INPUT_BLOCK * 2)
@@ -1226,21 +1227,26 @@ object AppAudioPreview {
         // 复审 #3：shell 麦远端启停、本地录音的停止 / 重开都在控制线程上做，采集线程只投递请求、交换录音快照。
         val shellControl = ShellMicControl(
             reader = shellReader,
-            ops = object : ShellMicControl.Ops<AudioRecord> {
+            ops = object : ShellMicControl.Ops<MicRecord> {
                 override fun start(): ShellMicControl.StartResult {
                     val r = WhaleShizukuLauncher.startShellMic(capSrc, INPUT_RATE)
                     return ShellMicControl.StartResult(r.sessionToken, r.effectiveSource, r.a11yActive, r.error)
                 }
                 override fun stop(token: Long) = WhaleShizukuLauncher.stopShellMic(token)
                 override fun sessionAlive(): Boolean = shellSessionAlive()
-                override fun openLocal(): AudioRecord? {
+                override fun openLocal(): MicRecord? {
                     val r = openLocalRecord()
-                    r.startRecording()
-                    if (r.recordingState == AudioRecord.RECORDSTATE_RECORDING) return r
-                    runCatching { r.stop() }; runCatching { r.release() }
+                    val started = runCatching {
+                        r.record.startRecording()
+                        r.record.recordingState == AudioRecord.RECORDSTATE_RECORDING
+                    }
+                    if (started.getOrDefault(false)) return r
+                    // 没录起来的也要放掉，再把原因交出去写日志。
+                    r.close()
+                    started.getOrThrow()
                     return null
                 }
-                override fun publishLocal(r: AudioRecord): Boolean = synchronized(stateLock) {
+                override fun publishLocal(r: MicRecord): Boolean = synchronized(stateLock) {
                     if (!shellSessionAlive()) {
                         false
                     } else {
@@ -1250,12 +1256,12 @@ object AppAudioPreview {
                         true
                     }
                 }
-                override fun releaseLocal(r: AudioRecord) {
+                override fun releaseLocal(r: MicRecord) {
                     synchronized(stateLock) {
                         if (holders[sid]?.rec === r) holders[sid]?.rec = null
                         if (recorder === r) recorder = null
                     }
-                    runCatching { r.stop() }; runCatching { r.release() }
+                    r.close()
                 }
                 override fun log(msg: String) { runCatching { core.logNative(msg) } }
             },
@@ -1266,8 +1272,7 @@ object AppAudioPreview {
             // B06 / 复审 #3：读取 / 控制线程可能还阻塞在远端调用里——只撤销代际、置关闭，不等待；
             // 仍持有的 shell token 由控制线程在远端调用返回后按本会话 token 停一次（shellControl.ownedToken）。
             shellControl.shutdown()
-            val currentLocal = activeLocalRecRef.getAndSet(null)
-            runCatching { currentLocal?.stop() }; runCatching { currentLocal?.release() }
+            activeLocalRecRef.getAndSet(null)?.close()
             runCatching { rebuiltAec.getAndSet(null)?.release() }
             runCatching { rnn?.destroy() }
             // PR-D3B：进程级全局（EchidnaRack / DPDF）只在本会话仍是 owner 时释放；
@@ -1363,19 +1368,19 @@ object AppAudioPreview {
                     holders[sid]?.rec = null
                     if (old != null && recorder === old) recorder = null
                 }
-                runCatching { old?.stop() }; runCatching { old?.release() }
+                old?.close()
                 runCatching { rebuiltAec.getAndSet(null)?.release() }
                 if (sess.stopping || !PreviewSession.isOwner(sid) || PreviewSession.isStopped(sid)) return false
-                var reopened: AudioRecord? = null
+                var reopened: MicRecord? = null
                 val started = runCatching {
                     val r = openRecoveryRecord()
                     reopened = r
-                    r.startRecording()
-                    r.recordingState == AudioRecord.RECORDSTATE_RECORDING
+                    r.record.startRecording()
+                    r.record.recordingState == AudioRecord.RECORDSTATE_RECORDING
                 }.onFailure { runCatching { core.logNative("[route-recover] 重建失败：${it.message}") } }.getOrDefault(false)
                 val fresh = reopened
                 if (!started || fresh == null) {
-                    fresh?.let { runCatching { it.stop() }; runCatching { it.release() } }
+                    fresh?.close()
                     routeRecovery.onRebuildFailed(SystemClock.elapsedRealtime())
                     return true
                 }
@@ -1390,11 +1395,11 @@ object AppAudioPreview {
                     }
                 } && activeLocalRecRef.get() === fresh
                 if (!published) {
-                    runCatching { fresh.stop() }; runCatching { fresh.release() }
+                    fresh.close()
                     return false
                 }
                 routeRecovery.onRebuildSucceeded()
-                noteCaptureRoute(fresh)
+                noteCaptureRoute(fresh.record)
                 bluetoothMic.onInputOpened(noiseGated = localNoiseGated)
                 // 原 AEC 绑定在旧 audioSessionId 上。输出若已落到外放 / 听筒（例如蓝牙耳机断开），
                 // 新录音会话必须重新挂上回声消除，否则外放声音会被录回形成自激。
@@ -1403,12 +1408,12 @@ object AppAudioPreview {
                     outType == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
                 runCatching {
                     if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
-                        val aec = android.media.audiofx.AcousticEchoCanceler.create(fresh.audioSessionId)
+                        val aec = android.media.audiofx.AcousticEchoCanceler.create(fresh.record.audioSessionId)
                         aec?.enabled = speakerLike
                         rebuiltAec.set(aec)
                     }
                 }
-                val rd = runCatching { fresh.routedDevice }.getOrNull()
+                val rd = runCatching { fresh.record.routedDevice }.getOrNull()
                 runCatching { core.logNative("[route-recover] 本地采集已重建：rec_dev=${rd?.type}/${rd?.productName} AEC=$speakerLike") }
                 onStatus(if (bluetoothMic.suspect) BluetoothMicGuard.RETAKE_TEXT else "输入设备已变化，已自动切换到可用麦克风")
                 return true
@@ -1522,7 +1527,7 @@ object AppAudioPreview {
                             }
                             InputRouteRecoveryPolicy.Decision.NONE -> Unit
                         }
-                        val localRec = activeLocalRecRef.get()
+                        val localRec = activeLocalRecRef.get()?.record
                         if (localRec == null) {
                             // 重建失败后的退避期：不读、不判死，等退避到期再重建（或连续失败后 FATAL）。
                             routeRecovery.onRecorderLost(SystemClock.elapsedRealtime())
@@ -1604,8 +1609,8 @@ object AppAudioPreview {
                     if (rms in 0.18..0.45 && zcr > 0.10) echoScore++ else if (echoScore > 0) echoScore--
                     if (!echoWarned && echoScore >= 8) {
                         echoWarned = true
+                        // 只公布数值，声卡由播放线程写（[LocalOutputSync]）：这里也写的话，会把它刚写下的静音盖回去。
                         localPlaybackGain = 0.25f
-                        runCatching { track.setVolume(if (sess.localOutputMuted || muteLocalPlayback) 0f else localOutputGain()) }
                         core.logNative("[echo] 三线程模式检测到自激，已把本地播放音量降到 25%")
                         onStatus("检测到外放声音被麦克风录回（自激）。已自动降低播放音量。")
                     }
@@ -1720,8 +1725,11 @@ object AppAudioPreview {
             }
             // T-130：耳返音量拖动时当场生效——每块看一眼，变了才写一次。T-163：静音也只由这里写，见 [LocalOutputSync]。
             val localOutput = LocalOutputSync(object : LocalOutputSync.Device {
-                override fun volume(gain: Float) { runCatching { track.setVolume(gain) } }
-                override fun silence(muted: Boolean) { if (oboeOutputActive) oboeBridge?.setOutputMuted(muted) }
+                override fun volume(gain: Float): Boolean = runCatching { track.setVolume(gain) == AudioTrack.SUCCESS }.getOrDefault(false)
+                override fun silence(muted: Boolean): Boolean {
+                    if (oboeOutputActive) oboeBridge?.setOutputMuted(muted)
+                    return true
+                }
             })
             var oboeGain = localOutputGain()
             // B05：写端与闸门在进入循环前各建一次（循环内零分配）；闸门每次写调用前查停止 / 代际 / 静音。
@@ -1923,7 +1931,7 @@ object AppAudioPreview {
             while (!sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
                 // T-130：采集线程说连着蓝牙却一直全零，请这里看一眼现场（系统查询不能放进采集 / 播放线程）。
                 val lookTicket = bluetoothMic.lookTicket()
-                if (lookTicket != 0) bluetoothMic.answer(lookTicket, lookAtSilentMic(context, activeLocalRecRef.get()))
+                if (lookTicket != 0) bluetoothMic.answer(lookTicket, lookAtSilentMic(context, activeLocalRecRef.get()?.live))
                 val nowNs = SystemClock.elapsedRealtimeNanos()
                 val producedNow = engineProduced
                 if (producedNow != lastOutputCount) {
@@ -2034,7 +2042,7 @@ object AppAudioPreview {
     fun stop() {
         RvcDiagnostics.record("AppAudioPreview.stop requested")
         val sid: Int
-        val rec: AudioRecord?
+        val rec: MicRecord?
         val w: Thread?
         synchronized(stateLock) {
             sid = session

@@ -143,11 +143,11 @@ internal object CharacterNames {
         work("进击的巨人", "attack on titan,shingeki no kyojin", "艾伦=eren yeager,eren jaeger,?eren|三笠=mikasa ackerman,?mikasa|利威尔=levi ackerman,?levi|阿尔敏=armin arlert,?armin|埃尔文=erwin smith"),
         work("航海王", "one piece", "路飞=monkey d luffy,luffy|索隆=roronoa zoro,?zoro|娜美=?nami|山治=?sanji|罗宾=nico robin|乌索普=usopp|乔巴=tony tony chopper,?chopper|乌塔=?uta|" +
                 "甚平=jinbe,jimbei|布鲁克=?brook|弗兰奇=?franky|波雅·汉库克=boa hancock,?hancock|特拉法尔加·罗=trafalgar law,trafalgar d law,?law|尤斯塔斯·基德=eustass kid|萨博=?sabo|波特卡斯·D·艾斯=portgas d ace,?ace|" +
-                "蒙奇·D·龙=monkey d dragon|香克斯=?shanks|本·贝克曼=ben beckman|白胡子=whitebeard|凯多=?kaido|夏洛特·玲玲=charlotte linlin,?big mom|大和=?yamato"),
+                "蒙奇·D·龙=monkey d dragon|香克斯=?shanks|本·贝克曼=ben beckman|白胡子=?whitebeard|凯多=?kaido|夏洛特·玲玲=charlotte linlin,?big mom|大和=?yamato"),
         work(
             "火影忍者", "naruto",
             "漩涡鸣人=uzumaki naruto,naruto|宇智波佐助=uchiha sasuke,sasuke|春野樱=haruno sakura|旗木卡卡西=hatake kakashi,kakashi|宇智波鼬=uchiha itachi,?itachi|日向雏田=hyuga hinata|宇智波斑=uchiha madara,?madara|我爱罗=gaara|" +
-                "自来也=jiraiya|纲手=tsunade|大蛇丸=orochimaru|宇智波带土=uchiha obito,?obito|宇智波止水=uchiha shisui|波风水门=namikaze minato,?minato|漩涡玖辛奈=uzumaki kushina|日向宁次=hyuga neji|" +
+                "自来也=jiraiya|纲手=?tsunade|大蛇丸=orochimaru|宇智波带土=uchiha obito,?obito|宇智波止水=uchiha shisui|波风水门=namikaze minato,?minato|漩涡玖辛奈=uzumaki kushina|日向宁次=hyuga neji|" +
                 "李洛克=rock lee|天天=?ten ten|犬冢牙=inuzuka kiba|油女志乃=aburame shino|山中井野=yamanaka ino|奈良鹿丸=nara shikamaru,shikamaru|秋道丁次=akimichi choji|夕日红=yuhi kurenai|" +
                 "御手洗红豆=mitarashi anko|药师兜=yakushi kabuto,?kabuto",
         ),
@@ -180,7 +180,7 @@ internal object CharacterNames {
         work(
             "英雄联盟", "league of legends,英雄联盟",
             "金克丝=?jinx|阿狸=ahri|凯特琳=caitlyn|拉克丝=?lux|提莫=teemo|亚索=yasuo|永恩=?yone|劫=?zed|伊泽瑞尔=ezreal|卡特琳娜=?katarina|厄运小姐=?miss fortune|盖伦=?garen|德莱厄斯=?darius|" +
-                "德莱文=draven|锤石=?thresh|萨勒芬妮=?seraphine|阿卡丽=?akali|伊芙琳=?evelynn|卡莎=kai'sa,?kaisa|瑟提=?sett|派克=?pyke|莫德凯撒=mordekaiser",
+                "德莱文=draven|锤石=?thresh|萨勒芬妮=?seraphine|阿卡丽=?akali|伊芙琳=?evelynn|卡莎=?kaisa,?kai'sa|瑟提=?sett|派克=?pyke|莫德凯撒=mordekaiser",
         ),
         work(
             "守望先锋", "overwatch",
@@ -192,7 +192,7 @@ internal object CharacterNames {
         ),
         work(
             "明日方舟", "arknights,明日方舟",
-            "阿米娅=amiya|德克萨斯=?texas|能天使=exusiai|斯卡蒂=skadi|凯尔希=kal'tsit|陈=?chen|拉普兰德=lappland|银灰=silverash|史尔特尔=surtr|幽灵鲨=?specter|临光=nearl|煌=?blaze|泥岩=mudrock|" +
+            "阿米娅=amiya|德克萨斯=?texas|能天使=exusiai|斯卡蒂=?skadi|凯尔希=kal'tsit|陈=?chen|拉普兰德=lappland|银灰=silverash|史尔特尔=surtr|幽灵鲨=?specter|临光=nearl|煌=?blaze|泥岩=mudrock|" +
                 "铃兰=?suzuran|普瑞赛斯=?priestess|可露希尔=?closure|缪尔赛思=muelsyse|令=?ling|夕=?dusk|年=?nian|" +
                 "推进之王=?siege|风笛=?bagpipe|傀影=?phantom|温蒂=?weedy|早露=?rosa|迷迭香=rosmontis|山=?mountain|棘刺=?thorns|森蚺=eunectes|瑕光=blemishine|鞭刃=whislash|砾=?gravel|夜莺=?nightingale|" +
                 "闪灵=?shining|星熊=?hoshiguma|塞雷娅=?saria|伊芙利特=?ifrit|艾雅法拉=eyjafjalla|安洁莉娜=?angelina|麦哲伦=magallan|黑=?schwarz|赫拉格=hellagur|莫斯提马=mostima|刻俄柏=ceobe|" +
@@ -232,7 +232,7 @@ internal object CharacterNames {
         work("我的世界", "minecraft", "史蒂夫=?steve"),
         work(
             "边狱巴士", "limbus company,limbus,边狱巴士,边狱公司",
-            "李箱=?yi sang|浮士德=?faust|?堂吉诃德=donquixote,?don quixote|良秀=ryoshu|默尔索=?meursault|鸿璐=?hong lu|希斯克利夫=?heathcliff|以实玛利=?ishmael|罗佳=?rodion|辛克莱=?sinclair|奥提斯=?outis|" +
+            "李箱=?yi sang|浮士德=?faust|?堂吉诃德=?donquixote,?don quixote|良秀=ryoshu|默尔索=?meursault|鸿璐=?hong lu|希斯克利夫=?heathcliff|以实玛利=?ishmael|罗佳=?rodion|辛克莱=?sinclair|奥提斯=?outis|" +
                 "格里高尔=?gregor|但丁=?dante|维吉尔=?vergil|卡门=?carmen|桑丘=?sancho|尤莉=?yuri|克罗默=?kromer|贾惜春=?jia xichun",
         ),
         work(
@@ -283,6 +283,12 @@ internal object CharacterNames {
             }
         }
     }.groupBy { it.key }
+
+    /**
+     * 单独出现时谁都能叫的写法（比对用的字）。只要有一处标了 `?`，同样的字在哪部作品里都算：
+     * `don quixote` 和 `donquixote`、两部作品里的 `skadi`，比对的时候是同一串，不能一处说准、一处说不准。
+     */
+    val doubtful: Set<String> = cast.filterValues { entries -> entries.any { it.risky } }.keys
 
     /**
      * 打中文名去搜时，换成哪几种英文写法：`胡桃` → `hutao`、`hu tao`。只有一个字的不收：「空」「刃」谁都会打。
@@ -365,28 +371,43 @@ internal object CharacterNames {
     /** 汉字连着写的（「绝区零女角色」），把里面的作品名抠掉。 */
     fun cutWorks(text: String): String = chineseWorks.fold(text) { left, name -> left.replace(name, "") }
 
+    /** 认人的时候看得到的出处。[firm] 为 false：只知道仓库里提过好几部，没说这个文件是哪一部的。 */
+    class Scope(val works: Set<String>, val firm: Boolean = true)
+
     /**
-     * 这个名字是谁。[name] 是去掉了训练参数的名字，[around] 是文件夹和仓库里提到的作品。认不准返回 null。
-     * 出处对不上的不认：写着「原神」的仓库里的 robin 不会是星铁的知更鸟。
+     * [near] 是文件名和它外面的文件夹上写着的作品，[around] 是仓库的名字和标签里提到的。近处写着的说了算：
+     * 标签里有星穹铁道的大杂烩仓库，`DC Comics/Robin.zip` 也还是 DC 的罗宾。近处没写，才看仓库。
      */
-    fun find(name: String, around: Set<String>): Known? {
+    fun scope(near: Set<String>, around: Set<String>): Scope = when {
+        near.isEmpty() -> Scope(around, firm = around.count { work -> work !in BROAD || around.none { it != work && work in it } } <= 1)
+        // 只写了「崩坏」「虚拟主播」的，具体是里面哪一部，再看仓库有没有说。
+        near.all { it in BROAD } -> Scope(near + around.filter { work -> near.any { it in work } })
+        else -> Scope(near)
+    }
+
+    /**
+     * 这个名字是谁。[name] 是去掉了训练参数的名字。认不准返回 null。
+     * 出处对不上的不认：写着「原神」的仓库里的 robin 不会是星铁的知更鸟。容易撞名的，还得说得准出处是哪一部。
+     */
+    fun find(name: String, seen: Scope): Known? {
         val words = words(name)
         if (words.isEmpty()) return null
         val whole = words.joinToString("")
-        pick(cast[whole].orEmpty(), around, whole = true)?.let { return it }
+        pick(cast[whole].orEmpty(), seen, whole = true)?.let { return it }
         for (width in minOf(WIDEST, words.size) downTo 1) {
-            val seen = (0..words.size - width).mapNotNull { at -> pick(cast[words.subList(at, at + width).joinToString("")].orEmpty(), around, whole = false) }.distinct()
-            if (seen.isNotEmpty()) return seen.singleOrNull()
+            val people = (0..words.size - width).mapNotNull { at -> pick(cast[words.subList(at, at + width).joinToString("")].orEmpty(), seen, whole = false) }.distinct()
+            if (people.isNotEmpty()) return people.singleOrNull()
         }
         return null
     }
 
-    private fun pick(entries: List<Entry>, around: Set<String>, whole: Boolean): Known? {
+    private fun pick(entries: List<Entry>, seen: Scope, whole: Boolean): Known? {
         // 只写了「崩坏」「虚拟主播」这种大类的，里面哪一部的角色都算对得上。
-        fun here(entry: Entry) = around.any { it == entry.known.work || (it in BROAD && it in entry.known.work) }
+        fun here(entry: Entry) = seen.works.any { it == entry.known.work || (it in BROAD && it in entry.known.work) }
         // 和作品同名的（索尼克、马力欧），名字里还有别的字时说的多半是作品：MarioKart64 不是马力欧的声音。
         val possible = if (whole) entries else entries.filter { it.full || it.key !in works }
-        val sure = possible.filter(::here).ifEmpty { possible.filter { it.full || (whole && !it.risky && (around - BROAD).isEmpty()) } }
+        val sure = possible.filter { here(it) && (seen.firm || it.key !in doubtful) }
+            .ifEmpty { possible.filter { it.key !in doubtful && (it.full || (whole && (seen.works - BROAD).isEmpty())) } }
         return sure.map { it.known }.distinct().singleOrNull()
     }
 }

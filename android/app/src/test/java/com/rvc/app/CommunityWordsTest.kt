@@ -50,6 +50,20 @@ class CommunityWordsTest {
         assertEquals("夹在别的词里也认得", listOf("rvc genshin girl", "rvc genshin"), CommunityWords.phrases("原神 少女", HUGGINGFACE))
     }
 
+    /** T-165 收来的说法。英文只管拿去问，人自己打的 cold、deep 不往回认。 */
+    @Test fun moreEverydayWordsAndNicknames() {
+        val wanted = mapOf(
+            "气泡音" to "rvc vocal fry", "病娇" to "rvc yandere", "傲娇" to "rvc tsundere", "奶音" to "rvc baby", "烟嗓" to "rvc raspy", "播音腔" to "rvc news", "电台" to "rvc radio",
+            "古风" to "rvc ancient", "清唱" to "rvc acapella", "说唱" to "rvc rap", "耳语" to "rvc asmr", "台湾腔" to "rvc taiwanese", "辣妹" to "rvc gyaru", "高冷" to "rvc cold",
+            "椰羊" to "rvc ganyu", "公子" to "rvc childe", "雷电影" to "rvc raiden", "水神" to "rvc furina", "岩神" to "rvc zhongli", "阿帽" to "rvc scaramouche", "大祥老师" to "rvc sakiko",
+        )
+        assertEquals(wanted, wanted.mapValues { (said, _) -> CommunityWords.phrases(said, HUGGINGFACE)?.first() })
+        assertEquals("魔搭上先问原话，再问常见的说法", listOf("RVC 播音腔", "RVC 播音", "RVC 解说", "rvc news", "rvc announcer"), CommunityWords.phrases("播音腔", MODELSCOPE))
+        assertEquals(listOf("RVC 椰羊", "RVC 甘雨", "rvc ganyu"), CommunityWords.phrases("椰羊", MODELSCOPE))
+        for (typed in listOf("cold steel", "deep voice", "radio", "news girl", "baby shark")) assertNull(typed, CommunityWords.phrases(typed, MODELSCOPE))
+        assertEquals("名字里有 radio 的卡片不挂「旁白」", emptyList<String>(), CommunityWords.labels(card("Radio-Demon-RVC")))
+    }
+
     @Test fun nicknamesFindTheCharacter() {
         val wanted = mapOf("鲨鲨" to "gura", "草神" to "nahida", "雷神" to "raiden", "帝君" to "zhongli", "芙芙" to "furina", "流萤" to "firefly", "甘雨" to "ganyu", "初音" to "miku")
         assertEquals(wanted.mapValues { "rvc ${it.value}" }, wanted.mapValues { (said, _) -> CommunityWords.phrases(said, HUGGINGFACE)!!.first() })

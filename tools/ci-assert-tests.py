@@ -251,7 +251,8 @@ import xml.etree.ElementTree as ET
 # T-163 第 1 个 PR：搜索词认口语和角色外号、一千多个角色的中文名谁要看出处谁不用、粘在名字后面的版本号、分类文件夹不当名字、没列全的文件夹只认同名索引、压缩包里作者自带的封面（归谁、越界路径、超大和造假的图、不换掉用户的图）
 # T-163 PR 2 (2968 -> 2984)：液态玻璃轻磨砂在雾面与各种照片上的对比度、照片柔化算法与淡化下限、仓库徽章与声纹环
 # T-163 PR 3（音频开关离开主线程 AudioLane / LocalOutputSync / ClipPlayer / FreshRead 11 项、切页连点不空屏 3 项）
-DEFAULT_MIN_TESTS = 2998
+# 2998 -> 3024：T-171 PR 1，索引配对与出处的对抗用例、声卡音量单写与录音停放先后、对方出错与运行环境、编号沉底与连写拆词、外文声明与口语词
+DEFAULT_MIN_TESTS = 3024
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

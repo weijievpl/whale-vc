@@ -62,8 +62,8 @@ class AudioLaneTest {
 
     private class Card : LocalOutputSync.Device {
         val log = ArrayList<String>()
-        override fun volume(gain: Float) { log += "音量 $gain" }
-        override fun silence(muted: Boolean) { log += if (muted) "静音" else "出声" }
+        override fun volume(gain: Float) = log.add("音量 $gain")
+        override fun silence(muted: Boolean) = log.add(if (muted) "静音" else "出声")
         fun take(): List<String> = log.toList().also { log.clear() }
     }
 
@@ -89,6 +89,96 @@ class AudioLaneTest {
         val card = Card()
         LocalOutputSync(card).sync(muted = true, gain = 1f)
         assertEquals(listOf("音量 0.0", "静音"), card.take())
+    }
+
+    /** 会拒绝、会卡住的声卡。只关心它最后停在什么音量上。 */
+    private class Stubborn : LocalOutputSync.Device {
+        @Volatile var gain = 1f
+        @Volatile var muted = false
+        var refuse = false
+        var wedge: () -> Unit = {}
+        override fun volume(gain: Float): Boolean {
+            wedge()
+            if (refuse) return false
+            this.gain = gain
+            return true
+        }
+        override fun silence(muted: Boolean): Boolean {
+            if (refuse) return false
+            this.muted = muted
+            return true
+        }
+    }
+
+    @Test fun aWriteTheCardRefusedIsTriedAgain() {
+        val card = Stubborn()
+        val output = LocalOutputSync(card)
+        output.sync(muted = false, gain = .8f)
+        card.refuse = true
+        output.sync(muted = true, gain = .8f)
+        assertEquals("这一块没写成", .8f to false, card.gain to card.muted)
+        card.refuse = false
+        output.sync(muted = true, gain = .8f)
+        assertEquals("下一块接着写，不能以为已经静音了", 0f to true, card.gain to card.muted)
+    }
+
+    /**
+     * T-164 P2-C：焦点丢了、耳机拔了、发现自激、焦点回来，按任何先后来，中间写没写成都行，
+     * 播放线程再轮到一次之后，声卡上的音量一定是最后那个状态；静音期间一次都没有响过。
+     */
+    @Test fun whateverTheOrderTheCardEndsWhereTheStateSays() {
+        class State(var focusLost: Boolean = false, var unplugged: Boolean = false, var gain: Float = 1f) {
+            val muted get() = focusLost || unplugged
+        }
+        val events = listOf<Pair<String, (State) -> Unit>>(
+            "焦点丢了" to { it.focusLost = true }, "耳机拔了" to { it.unplugged = true }, "自激" to { it.gain = .25f }, "焦点回来" to { it.focusLost = false },
+        )
+        fun <E> orders(items: List<E>): List<List<E>> = if (items.isEmpty()) listOf(emptyList()) else items.flatMap { first -> orders(items - first).map { listOf(first) + it } }
+        var tried = 0
+        for (order in orders(events)) for (turns in 0 until 81) {
+            val state = State()
+            val card = Stubborn()
+            val output = LocalOutputSync(card)
+            output.sync(state.muted, state.gain)
+            var plan = turns
+            for ((_, happen) in order) {
+                happen(state)
+                // 0：播放线程还没轮到；1：轮到了，写成了；2：轮到了，声卡没答应。
+                val turn = plan % 3
+                plan /= 3
+                card.refuse = turn == 2
+                if (turn != 0) output.sync(state.muted, state.gain)
+                if (turn == 1) assertEquals(if (state.muted) 0f else state.gain, card.gain, 0f)
+            }
+            card.refuse = false
+            output.sync(state.muted, state.gain)
+            assertEquals("${order.map { it.first }} / $turns", (if (state.muted) 0f else state.gain) to state.muted, card.gain to card.muted)
+            tried++
+        }
+        assertEquals(24 * 81, tried)
+    }
+
+    /** 声卡正卡在一次写入里，主线程丢了焦点、采集线程发现自激：两边都不等，声卡让开后先听见的就是静音。 */
+    @Test fun mutingWhileTheCardIsWedgedTakesEffectAsSoonAsItLetsGo() {
+        val card = Stubborn()
+        val wedged = CountDownLatch(1)
+        val letGo = CountDownLatch(1)
+        card.wedge = { wedged.countDown(); letGo.await(5, TimeUnit.SECONDS) }
+        val muted = AtomicReference(false)
+        val gain = AtomicReference(1f)
+        val heard = Collections.synchronizedList(ArrayList<Float>())
+        val playback = Thread {
+            val output = LocalOutputSync(card)
+            repeat(3) { output.sync(muted.get(), gain.get()); heard += card.gain }
+        }.apply { start() }
+        wedged.arrives()
+        muted.set(true)
+        gain.set(.25f)
+        assertEquals("没有别的线程去碰声卡", emptyList<Float>(), heard.toList())
+        letGo.countDown()
+        playback.join(5_000)
+        assertEquals("卡着的那次写完，紧接着就静音，后来降下来的音量没有把它盖掉", listOf(1f, 0f, 0f), heard.toList())
+        assertTrue(card.muted)
     }
 
     // ---- 后台读盘 ----

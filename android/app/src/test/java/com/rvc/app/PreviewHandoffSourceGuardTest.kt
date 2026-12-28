@@ -37,9 +37,9 @@ class PreviewHandoffSourceGuardTest {
     }
 
     @Test fun recorderIsPublishedOnlyAfterStartRecordingOwnerRecheck() {
-        val beforeStart = preview.substringAfter("val builtRecord = openLocalRecord()").substringBefore("rec.startRecording()")
+        val beforeStart = preview.substringAfter("val builtRecord = openLocalRecord()").substringBefore("mic.startRecording()")
         assertFalse("startRecording 之前不得发布共享 recorder", beforeStart.contains("recorder = rec"))
-        val afterStart = preview.substringAfter("rec.startRecording()").substringBefore("noteCaptureRoute(rec)")
+        val afterStart = preview.substringAfter("mic.startRecording()").substringBefore("noteCaptureRoute(mic)")
         assertTrue(afterStart.contains("PreviewSession.publishIfOwner(sid)"))
         assertTrue(afterStart.contains("recorder = recToPublish"))
         assertTrue(afterStart.contains("throw PreviewSupersededException(\"AudioRecord.startRecording\")"))
@@ -54,7 +54,7 @@ class PreviewHandoffSourceGuardTest {
         assertTrue(rebuild.contains("PreviewSession.publishIfOwner(sid)"))
         assertTrue(rebuild.contains("routeRecovery.onRebuildFailed("))
         assertTrue(rebuild.contains("routeRecovery.onRebuildSucceeded()"))
-        assertTrue("重建后输出落在外放时必须重挂 AEC", rebuild.contains("AcousticEchoCanceler.create(fresh.audioSessionId)"))
+        assertTrue("重建后输出落在外放时必须重挂 AEC", rebuild.contains("AcousticEchoCanceler.create(fresh.record.audioSessionId)"))
         val capture = preview.substringAfter("val n = if (usingShellMic) {").substringBefore("if (!readPolicy.onRead(n)) continue")
         assertTrue(capture.contains("routeRecovery.poll(SystemClock.elapsedRealtime())"))
         assertTrue(capture.contains("InputRouteRecoveryPolicy.Decision.FATAL"))

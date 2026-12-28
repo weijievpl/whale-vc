@@ -154,7 +154,7 @@ internal object HuggingFaceCatalog {
             fun of(item: JSONObject): Inside? {
                 val siblings = item.optJSONArray("siblings") ?: return null
                 val names = (0 until siblings.length()).mapNotNull { siblings.optJSONObject(it)?.text("rfilename") }
-                fun count(kind: ModelScopeCatalog.FileKind) = names.count { ModelScopeCatalog.FileKind.of(it) == kind && !VoiceNames.checkpoint(it) }
+                fun count(kind: ModelScopeCatalog.FileKind) = names.count { ModelScopeCatalog.FileKind.of(it) == kind && !VoiceNames.checkpoint(it) && !CommunityFit.runtime(it) }
                 return Inside(count(ModelScopeCatalog.FileKind.PTH), count(ModelScopeCatalog.FileKind.ZIP), count(ModelScopeCatalog.FileKind.INDEX))
             }
         }

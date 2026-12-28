@@ -80,13 +80,6 @@ internal object RepoLinks {
     fun pageOf(card: ModelScopeCatalog.ModelCard, host: String): String =
         if (card.source == CommunitySource.HUGGINGFACE) HuggingFaceCatalog.onHost(card.modelUrl, host) else card.modelUrl
 
-    /** 把简介交给手机里的翻译应用；没有专门的翻译应用，就让人自己挑一个能翻译的。 */
-    fun translate(context: Context, text: String): Boolean {
-        if (go(context, Intent(Intent.ACTION_TRANSLATE).putExtra(Intent.EXTRA_TEXT, text))) return true
-        val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-        return go(context, Intent.createChooser(share, "选一个能翻译的应用"))
-    }
-
     private fun go(context: Context, intent: Intent): Boolean = try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true

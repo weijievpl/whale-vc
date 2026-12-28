@@ -82,6 +82,11 @@ internal object PlainWords {
     private val NO_TIER = rule("该音色缺少(.+?)所需的生成器")
     private val FAILED = rule("^(试听启动失败|采集失败|播放失败)：(.*)$")
 
+    private val THEIRS = rule("HTTP ?[45]\\d\\d|JSON|没有递归文件列表")
+
+    /** 这句说的是对方服务器答得不对，而不是手机没连上网。地址上没有东西（404）另有说法，不算。 */
+    fun theirFault(raw: String): Boolean = "404" !in raw && THEIRS.containsMatchIn(raw)
+
     /** 从上往下认，先认到的算数：具体的在前，笼统的在后。 */
     internal val REASONS: List<Pair<Regex, String>> = listOf(
         // 开启变声、换音色
@@ -121,6 +126,9 @@ internal object PlainWords {
         rule("角色|manifest|model_id|生成器|清单") to "这个音色的文件不完整或被改过，请删掉后重新导入",
         // 下载
         rule("404") to "这个地址上没有文件，可能已经下架",
+        rule("HTTP ?429") to "对方说问得太勤，过一会儿再试",
+        rule("HTTP ?5\\d\\d") to "对方平台暂时出了问题，不是你的网络，过一会儿再试",
+        rule("HTTP ?4\\d\\d") to "对方平台没有给，可能要先登录，也可能已经下架",
         rule("UnknownHost|Unable to resolve|timed? ?out|Timeout|ConnectException|Failed to connect|SSL|重定向|HTTP|镜像|Connection|end of stream|unreachable|URL") to
             "连不上下载地址，请检查网络后再试",
         rule("ModelScope|JSON") to "对方暂时没有给出内容，请稍后再试",

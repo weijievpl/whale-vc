@@ -12,7 +12,7 @@ internal object ModelScopeSelectionPolicy {
      *
      * [whole] 为 false 是文件列表不全（见 [ModelHubNetwork.ModelScopeFilesResult.whole]）：看着只有一个模型，
      * 不等于真的只有一个，这时一个模型配一个索引还要过 [sureAlone]。[holes] 是可能还有文件没列出来的那些文件夹，
-     * 那里面只认名字一字不差的：没露面的那个模型，可能才是这份索引的主人。
+     * 那里面只认名字一字不差、又写得出是谁的一对一（见 [onlyOwner]）：没露面的那个模型，可能才是这份索引的主人。
      */
     fun siblingIndexes(files: List<ModelHubNetwork.ModelScopeFile>, whole: Boolean, holes: Set<String> = emptySet()): Map<String, ModelHubNetwork.ModelScopeFile> = buildMap {
         val folders = files.groupBy { directory(it.metadata.path) }
@@ -28,12 +28,20 @@ internal object ModelScopeSelectionPolicy {
                 continue
             }
             val names = VoiceNames.Namesakes(indexes.map { it.metadata.path })
-            for (voice in voices) names.of(voice)?.let { put(voice, indexes[it]) }
+            val alike = voices.mapNotNull { voice -> names.of(voice)?.let { voice to indexes[it] } }
+            for ((voice, index) in alike) if (folder !in holes || onlyOwner(voice, index, alike)) put(voice, index)
             val voice = voices.singleOrNull()
             val index = indexes.singleOrNull()
             if (voice != null && index != null && voice !in this && folder.isNotEmpty() && folder !in parents && folder !in holes && sureAlone(folder, voice, index.metadata.path)) put(voice, index)
         }
     }
+
+    /**
+     * 没列全的文件夹里，名字一样的这一对能不能信：两边都得写着是谁（`model.pth` 配 `model.index`、都叫 `default_exp_name` 的不算），
+     * 而且只有这一个模型能认领它。同一个人的几个轮次抢一份索引，说不准是哪一个的，留给人自己点。
+     */
+    private fun onlyOwner(voice: String, index: ModelHubNetwork.ModelScopeFile, alike: List<Pair<String, ModelHubNetwork.ModelScopeFile>>): Boolean =
+        VoiceNames.stem(voice).isNotEmpty() && VoiceNames.says(index.metadata.path).isNotEmpty() && alike.count { it.second === index } == 1
 
     /**
      * 列表不全、但这个最里层的文件夹是列全了的，里面这一对能不能信。索引上没写名字的（`default_exp_name`）信；

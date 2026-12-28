@@ -117,6 +117,9 @@ class PlainWordsTest {
 
     @Test fun anExceptionIsExplainedByItsMessageOrItsKind() {
         assertEquals("连不上下载地址，请检查网络后再试", PlainWords.why(java.net.UnknownHostException("hf.co")))
+        assertEquals("对方平台暂时出了问题，不是你的网络，过一会儿再试", PlainWords.why(IllegalStateException("模型下载失败（HTTP 502）")))
+        assertEquals("对方说问得太勤，过一会儿再试", PlainWords.why(IllegalStateException("ModelScope请求失败（HTTP 429）")))
+        assertEquals("对方平台没有给，可能要先登录，也可能已经下架", PlainWords.why(IllegalStateException("模型下载失败（HTTP 403）")))
         assertEquals("找不到这个文件，可能已经被移走", PlainWords.why(java.io.FileNotFoundException("/x/y (ENOENT)")))
         assertEquals("没有权限读取这个文件，请重新选一次", PlainWords.why(SecurityException()))
         assertEquals("只要第一行，不带调用栈", "模型坏了", PlainWords.why(IllegalStateException("模型坏了\n  at com.rvc")))

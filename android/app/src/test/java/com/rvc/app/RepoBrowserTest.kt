@@ -276,6 +276,21 @@ class RepoBrowserTest {
         assertEquals("没连上的那次不记着", listOf("a.pth"), repos.keys)
     }
 
+    /** 魔搭上真有列不出目录的仓库（HTTP 500）。网是好的，不能叫人去检查网络。 */
+    @Test fun aSiteThatFailsToListIsNamedAsSuch() = app { repos ->
+        answer = { error("ModelScope请求失败（HTTP 500）") }
+        repos.opened(two)
+        assertEquals(CommunityFit.BROKEN, repos.seen.note)
+        answer = { list("a.pth") }
+        repos.opened(two)
+        repos.close()
+        clock += PlazaHeld.FRESH_MS
+        answer = { error("ModelScope请求失败（HTTP 500）") }
+        repos.opened(two)
+        until("说一声") { repos.seen.note != null }
+        assertEquals("看过的还摆着上次的", RepoBrowser.THEIR_FAULT to listOf("a.pth"), repos.seen.note to repos.keys)
+    }
+
     @Test fun afterAFailedImportTheListIsAskedAgain() = app { repos ->
         repos.opened(one)
         repos.close()

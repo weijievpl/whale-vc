@@ -51,6 +51,20 @@ internal object CommunityWords {
         slang("童声", "萝莉", "童声 少女", "kid,girl"),
         slang("温柔", "温柔 软糯", "女声", "soft,female", tag = false),
         slang("甜美", "甜美 甜甜", "女声", "sweet,female", tag = false),
+        // T-165：平时常这么说、作者却很少写进名字里的。
+        slang("女声", "奶音 奶声 娃娃音", "女声 少女", "baby,girl", tag = false),
+        slang("女声", "傲娇", "女声 少女", "tsundere,girl", tag = false),
+        slang("女声", "病娇", "女声 少女", "yandere,girl", tag = false),
+        slang("女声", "元气 活泼", "女声 少女", "energetic,girl", tag = false),
+        slang("女声", "高冷 清冷", "女声", "cold,female", tag = false),
+        slang("女声", "辣妹", "女声 少女", "gyaru,girl", tag = false),
+        slang("女声", "慵懒", "女声", "lazy,female", tag = false),
+        slang("女声", "治愈", "女声", "healing,soft", tag = false),
+        slang("女声", "空灵", "女声", "ethereal,female", tag = false),
+        slang("男声", "磁性", "男声", "deep,male", tag = false),
+        slang("男声", "气泡音", "男声", "vocal fry,male", tag = false),
+        slang("男声", "烟嗓 沙哑", "男声 女声", "raspy,male", tag = false),
+        slang("男声", "反派", "男声", "villain,male", tag = false),
         work("原神", "genshin"),
         work("星穹铁道 崩铁 星铁", "star rail,honkai"),
         work("崩坏 崩坏3 崩坏三", "honkai"),
@@ -77,8 +91,17 @@ internal object CommunityWords {
         slang("唱歌", "全音域 宽音域", "唱歌 演唱", "singing,vocal"),
         slang("唱歌", "翻唱", "唱歌 演唱", "sing,cover"),
         slang("唱歌", "戏腔 戏曲 京剧", "唱歌", "opera,sing"),
+        slang("唱歌", "古风 国风", "唱歌 演唱", "ancient,sing", tag = false),
+        slang("唱歌", "清唱", "唱歌 演唱", "acapella,sing", tag = false),
+        slang("唱歌", "高音 海豚音", "唱歌 女声", "soprano,sing", tag = false),
+        slang("唱歌", "说唱 饶舌", "唱歌", "rap,sing", tag = false),
         voice("歌手", "singer", tag = false),
         voice("旁白 解说 播音", "narrator,announcer", also = "announcer"),
+        slang("旁白", "播音腔 新闻腔 新闻", "播音 解说", "news,announcer", tag = false),
+        slang("旁白", "电台", "播音 旁白", "radio,announcer", tag = false),
+        slang("旁白", "有声书 讲故事", "旁白 解说", "audiobook,narrator", tag = false),
+        slang("旁白", "广播剧", "旁白 动漫", "drama,narrator", tag = false),
+        slang("旁白", "耳语 轻声", "温柔 女声", "asmr,whisper", tag = false),
         voice("机器人 机械音", "robot"),
         voice("怪物", "monster"),
         voice("日语 日文 日配", "japanese", also = "ja,jp,jpn"),
@@ -86,6 +109,7 @@ internal object CommunityWords {
         voice("英语 英文 英配", "english", also = "en,eng"),
         voice("韩语 韩文", "korean", also = "ko,kr"),
         voice("粤语 广东话", "cantonese"),
+        slang("中文", "台湾腔 台湾", "中文", "taiwanese,chinese", tag = false),
         voice("游戏", "game,character", tag = false),
         voice("角色 人物", "character", tag = false),
         voice("音乐", "music", tag = false),
@@ -94,10 +118,10 @@ internal object CommunityWords {
     /** 大家平时怎么叫这些角色。右边是 [CharacterNames] 里的中文名。 */
     private const val NICKNAMES =
         "鲨鲨 古拉=噶呜·古拉|阿夸=凑阿库娅|玛琳 玛琳船长=宝钟玛琳|佩克拉=兔田佩克拉|星街=星街彗星|小粥=猫又小粥|" +
-            "草神 小草神 小吉祥草王=纳西妲|雷神=雷电将军|帝君 岩王帝君 岩王爷=钟离|芙芙=芙宁娜|风神 巴巴托斯=温迪|火神=玛薇卡|神子=八重神子|堂主=胡桃|" +
-            "绫华=神里绫华|绫人=神里绫人|万叶=枫原万叶|心海=珊瑚宫心海|一斗=荒泷一斗|国崩=散兵|大黑塔=黑塔|卡妈=卡芙卡|初音=初音未来|" +
+            "草神 小草神 小吉祥草王=纳西妲|雷神 雷电影=雷电将军|帝君 岩王帝君 岩王爷 岩神=钟离|芙芙 水神=芙宁娜|风神 巴巴托斯=温迪|火神=玛薇卡|神子=八重神子|堂主=胡桃|" +
+            "绫华=神里绫华|绫人=神里绫人|万叶=枫原万叶|心海=珊瑚宫心海|一斗=荒泷一斗|国崩 阿帽=散兵|椰羊=甘雨|公子=达达利亚|大黑塔=黑塔|卡妈=卡芙卡|初音=初音未来|" +
             "白子=砂狼白子|星野=小鸟游星野|未花=圣园未花|优香=早濑优香|日奈=空崎日奈|" +
-            "波奇 波奇酱 小孤独=后藤一里|虹夏=伊地知虹夏|爱音=千早爱音|爽世 素世=长崎爽世|祥子=丰川祥子|立希=椎名立希|五条老师=五条悟"
+            "波奇 波奇酱 小孤独=后藤一里|虹夏=伊地知虹夏|爱音=千早爱音|爽世 素世=长崎爽世|祥子 大祥老师=丰川祥子|立希=椎名立希|五条老师=五条悟"
 
     /** 一个角色当成一个说法：连作品一起打时，也单独搜一次。外号把正式的中文名也带上。 */
     private val PEOPLE: List<Term> = CharacterNames.asked.map { (chinese, english) -> Term(chinese, listOf(chinese), english, title = true, tag = false) } +
@@ -149,9 +173,12 @@ internal object CommunityWords {
         return parts
     }
 
-    /** 按头一个字分好：角色有一千多个，不用每打一个字都过一遍。类别和作品排在角色前面，一样长的先认它们。 */
+    /**
+     * 按头一个字分好：角色有一千多个，不用每打一个字都过一遍。类别和作品排在角色前面，一样长的先认它们。
+     * 口语的英文写法只是拿去搜的近似，人自己打的 cold、deep 不往回认，原样去搜。
+     */
     private val KNOWN: Map<Char, List<Part>> = (
-        TERMS.flatMap { term -> term.zh.map { Part(term, it, chinese = true) } + (term.en + term.also).distinct().map { Part(term, it, chinese = false) } } +
+        TERMS.flatMap { term -> term.zh.map { Part(term, it, chinese = true) } + (if (term.wider.isEmpty()) term.en + term.also else emptyList()).distinct().map { Part(term, it, chinese = false) } } +
             PEOPLE.flatMap { term -> term.zh.map { Part(term, it, chinese = true) } }
         ).groupBy { it.said.first() }
 

@@ -186,7 +186,7 @@ internal class RepoBrowser(
             val got = ask(card)
             when {
                 kept == null -> show(card, sort(card, got))
-                got.result.issues.isNotEmpty() -> _view.update { it?.copy(note = "这次没连上，先看上次的列表。") }
+                got.result.issues.isNotEmpty() -> _view.update { it?.copy(note = if (PlainWords.theirFault(got.result.issues.first())) THEIR_FAULT else "这次没连上，先看上次的列表。") }
                 got.result == kept.held.result -> recent[card.key] = Sorted(got, kept.voices)
                 else -> show(card, sort(card, got))
             }
@@ -250,10 +250,11 @@ internal class RepoBrowser(
 
     private fun show(card: ModelScopeCatalog.ModelCard, sorted: Sorted) {
         if (sorted.held.result.issues.isEmpty()) recent[card.key] = sorted
-        _view.update { it?.renewed(sorted.voices, CommunityFit.listNote(sorted.held.result)) }
+        _view.update { it?.renewed(sorted.voices, CommunityFit.listNote(sorted.held.result, sorted.voices.runtimes)) }
     }
 
     companion object {
+        const val THEIR_FAULT = "对方平台这次没给出目录，先看上次的列表。"
         const val INDEX_GONE = "你选的索引已经不在仓库里了，换一个，或者点「不用索引」"
 
         /** 内存里留几个仓库。 */

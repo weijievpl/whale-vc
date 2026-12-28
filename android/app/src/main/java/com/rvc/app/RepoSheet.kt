@@ -90,7 +90,7 @@ internal fun RepoSheet(vm: RvcViewModel, onImport: () -> Unit) {
                 contentPadding = PaddingValues(bottom = (ModelLibraryGeometry.MINI_BAR_HEIGHT_DP + BusHomeGeometry.CARD_PADDING_DP).dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                item(key = "about", contentType = "about") { AboutRepo(view, vm::postNotice) }
+                item(key = "about", contentType = "about") { AboutRepo(view) }
                 items(shown, key = { it.key }, contentType = { "voice" }) { voice ->
                     val picked = view.picked?.key == voice.key
                     VoiceRow(voice, picked, if (picked) view.index else voice.index, onPick = { repos.pick(voice) }) {
@@ -108,16 +108,13 @@ internal fun RepoSheet(vm: RvcViewModel, onImport: () -> Unit) {
 
 /** 作者怎么介绍的、多少人下过、什么许可，和下载前要知道的。 */
 @Composable
-private fun AboutRepo(view: RepoView, onSay: (String) -> Unit) {
+private fun AboutRepo(view: RepoView) {
     val card = view.card
-    val context = LocalContext.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("${CommunityCardText.stats(card)} · ${CommunityCardText.updated(card)}", color = GlassPalette.Ink2, fontSize = WhaleType.Micro, style = WhaleType.Tabular)
         val intro = remember(card) { CommunityCardText.intro(card) }
         intro?.let { Text(it, color = GlassPalette.Ink2, fontSize = WhaleType.Callout, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-        if (intro != null && remember(card) { CommunityCardText.foreign(card) }) {
-            ModelActionPill("翻译简介", onClick = { if (!RepoLinks.translate(context, intro)) onSay("没找到能翻译的应用") })
-        }
+        remember(card) { IntroHints.line(card) }?.let { Text(it, color = GlassPalette.Ink2, fontSize = WhaleType.Micro) }
         Text("这是${card.source.label}上别人公开的模型，下载前请确认可以使用。${CommunityCardText.license(card)}", color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
         if (card.needsAccount) Text(CommunityFit.NEEDS_ACCOUNT, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
         val said = if (view.loading) "正在读取文件列表…" else view.note

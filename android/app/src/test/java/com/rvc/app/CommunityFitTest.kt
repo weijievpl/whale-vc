@@ -61,6 +61,70 @@ class CommunityFitTest {
         assertEquals("索引写着 AliceBob，alice 不能拿", Triple(null, null, "AliceBob.index"), first(three(bob = 0, index = "AliceBob.index")))
     }
 
+    /** T-164 P2-1：alice 文件夹里少列了东西。少列的原因有两种：有一个被挡下了，或者列到这里断了。 */
+    @Test fun aFolderWithSomethingMissingOnlyPairsOneToOneByRealNames() {
+        fun trained(name: String) = "added_IVF9_Flat_nprobe_1_$name.index"
+        val cases = mapOf(
+            listOf("default_exp_name.pth", "default_exp_name.index") to emptyMap(),
+            listOf("default_exp_name_e200.pth", trained("default_exp_name_v2")) to emptyMap(),
+            listOf("model.pth", "model.index") to emptyMap(),
+            listOf("1.pth", "1.index") to emptyMap(),
+            listOf("Alice_v1.pth", "Alice_v2.pth", trained("Alice_v2")) to mapOf("Alice_v2.pth" to trained("Alice_v2")),
+            listOf("Alice_e100.pth", "Alice_e200.pth", trained("Alice_v2")) to emptyMap(),
+            listOf("Alice.pth", "default_exp_name.index") to emptyMap(),
+            listOf("Alice.pth", "AliceBob.index") to emptyMap(),
+            listOf("Alice_v1.pth", trained("Alice_v2")) to emptyMap(),
+            listOf("Alice.pth", "Alice.index") to mapOf("Alice.pth" to "Alice.index"),
+            listOf("Alice_e200_s900.pth", trained("Alice_v2")) to mapOf("Alice_e200_s900.pth" to trained("Alice_v2")),
+        )
+        for ((names, wanted) in cases) {
+            val shown = names.map { entry("alice/$it") }
+            val turnedAway = list(shown + entry("alice/另一个.pth", size = 0))
+            val cut = list((1..ModelHubNetwork.SERVER_LIST_LIMIT - shown.size).map { entry("0/$it.txt") } + shown)
+            for ((why, got) in mapOf("有一个被挡下" to turnedAway, "列到这里断了" to cut)) {
+                assertTrue("$why：真的少列了", !got.whole && "alice" in got.holes)
+                val voices = RepoVoices.of(got.files, got.whole, card("voices"), got.holes)
+                assertEquals("$why $names", wanted, voices.all.mapNotNull { voice -> voice.index?.let { voice.main.metadata.name to it.metadata.name } }.toMap())
+                assertTrue("没配上的还能自己挑", voices.all.all { voices.indexesFor(it).isNotEmpty() })
+                for (voice in voices.all.filter { it.index == null }) {
+                    assertTrue("没配上的索引，不拿来标第几代：${voice.key}", voice.title.tags.none { it.text == "v2" } || "_v2" in voice.key)
+                }
+            }
+        }
+    }
+
+    // ---- 运行环境不是音色 ----
+
+    @Test fun softwarePackedAsZipIsNotAVoice() {
+        for (path in listOf(
+            "ai_runtime_cuda.zip", "models/onnx_output/ai_runtime_ollama.zip", "ai_runtime_transcribe.zip", "assets (rvc_lightwight).zip", "assets.zip", "rvc_lightweight.zip", "pretrained_v2.zip",
+            "hubert_base.zip", "rmvpe.zip", "torch-2.1.0-cu118.zip", "python-3.10-embed-amd64.zip", "python.zip", "ffmpeg.zip", "RVC-webui.zip", "RVC1006Nvidia.zip", "uvr5_weights.zip",
+        )) assertTrue(path, CommunityFit.runtime(path))
+        for (path in listOf(
+            "Barracuda.zip", "Human Torch.zip", "Monty Python.zip", "Hubert.zip", "Hubert_e200.zip", "Alice_rmvpe_e200.zip", "RVC_v2.zip", "Assetsu.zip", "ai_hoshino.zip",
+            "Pythor.zip", "torch.pth", "ai_runtime_cuda/Alice.zip", "Cuda.index",
+        )) assertFalse(path, CommunityFit.runtime(path))
+    }
+
+    @Test fun whatWasLeftOutIsAdmitted() {
+        fun note(vararg paths: String) = list(*paths).let { CommunityFit.listNote(it, RepoVoices.of(it.files, it.whole, card("x"), it.holes).runtimes) }
+        assertEquals("有 2 个压缩包是电脑上用的运行环境，不是音色，没列出来", note("ai_runtime_cuda.zip", "assets.zip", "Alice.zip"))
+        assertEquals("这里面的压缩包是电脑上用的运行环境，不是音色", note("ai_runtime_cuda.zip", "README.md"))
+        assertNull(note("Alice.zip"))
+    }
+
+    // ---- 对方出错和没连上网是两回事 ----
+
+    @Test fun aBrokenSiteIsNotBlamedOnTheNetwork() {
+        fun note(issue: String) = CommunityFit.listNote(ModelHubNetwork.ModelScopeFilesResult(emptyList(), emptyList(), listOf(issue)))
+        for (code in listOf(400, 403, 429, 500, 502, 503)) assertEquals("$code", CommunityFit.BROKEN, note("ModelScope请求失败（HTTP $code）"))
+        assertEquals("目录读不懂，也是对方的事", CommunityFit.BROKEN, note("ModelScope文件列表JSON无效"))
+        assertEquals("连一个文件都没有", CommunityFit.BROKEN, CommunityFit.listNote(list(emptyList())))
+        assertEquals("这才是没连上", "连不上下载地址，请检查网络后再试", note("Unable to resolve host modelscope.cn"))
+        assertEquals("连不上下载地址，请检查网络后再试", note("Read timed out"))
+        assertEquals("仓库已经没有了，另有说法", "这个地址上没有文件，可能已经下架", note("请求失败（HTTP 404）"))
+    }
+
     // ---- 认出 .zip ----
 
     @Test fun zipFilesAreOfferedWithASafeAddressAndHash() {
