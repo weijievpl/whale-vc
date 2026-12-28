@@ -157,7 +157,7 @@ internal data class G0Result(
         append("- 芯片指令: ").append(FEATURES.filterIndexed { bit, _ -> features shr bit and 1 == 1 }.joinToString("、").ifEmpty { "都没有" }).append('\n')
         append("- 内容: 音色 ").append(voice).append("（${sampleRate / 1000}k）声码器第二级残差，$channels 通道 × $positions 个位置，18 层卷积；权重和输入都取自这个音色的真实合成\n")
         append("- 计时: 每种算法和分工轮流跑 3 轮，每轮丢掉第一遍，取中位数；不含进出时的格式转换\n")
-        append("- 裁判: C++ 全精度和 ORT 全精度相差 ").append(db(referenceDb)).append("；信噪比都是对 ORT 全精度算的\n")
+        append("- 裁判: C++ 全精度和 ORT 全精度相差 ").append(db(referenceDb)).append("；信噪比都是对 ORT 全精度算的。全精度那几行只当标准答案，没有为速度写\n")
         append("- 发热状态: 开始 $heatBefore，结束 $heatAfter（0 = 正常）\n\n")
         append("| 算法 | 分工 | 中位数 | 最快 | 信噪比 | 快速卷积快几倍 |\n|---|---|---:|---:|---:|---:|\n")
         for (t in timings) {

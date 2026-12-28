@@ -248,7 +248,6 @@ struct Conv {
 
 template <class L>
 bool compileConv(const whale_g0::ConvSpec& spec, int channels, whale_g0::Method method, Conv<typename L::Scalar>& conv) {
-    using T = typename L::Scalar;
     conv.taps = spec.taps;
     conv.dilation = spec.dilation;
     if (method == whale_g0::kDirect) {
