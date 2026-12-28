@@ -66,7 +66,7 @@ class SettingsRegroupTest {
         val engine = group("引擎与资源")
         val order = listOf(
             "SettingsSection(\"处理档位\") {", "for (tier in EngineSettingsCopy.tiers) M3EngineChoice(", // 标题紧挨着自己的选项
-            "title = \"必备资源\",", "vm.downloadAllRequiredBaseModels()", "title = \"手动分别导入\",", "NativeBaseModels.Kind.HUBERT", "NativeBaseModels.Kind.RMVPE",
+            "title = \"必备资源\",", "vm.downloadAllRequiredBaseModels()", "title = \"手动分别导入\",", "MissingModels.required(baseModelStatus)",
         ).map { engine.indexOf(it) }
         assertTrue("引擎组按「档位 → 必备资源」排：$order", order.all { it >= 0 } && order == order.sorted())
         for (lab in listOf("音高算法", "接缝处理", "引擎状态", "可选资源", "NPU 加速")) {
@@ -84,7 +84,7 @@ class SettingsRegroupTest {
         val button = engine.substringAfter("if (download != null) {").substringBefore("title = \"手动分别导入\",")
         for (kept in listOf("vm.downloadAllRequiredBaseModels()", "LiveProgress { downloadProgress }", "LiveLine({ downloadState }")) assertTrue("少了 $kept", button.contains(kept))
         val manual = engine.substringAfter("visible = manualOpen,")
-        for (kept in listOf("vm.downloadBaseModel(NativeBaseModels.Kind.HUBERT)", "vm.downloadBaseModel(NativeBaseModels.Kind.RMVPE)")) {
+        for (kept in listOf("for (kind in MissingModels.required(baseModelStatus)) {", "vm.downloadBaseModel(kind)")) {
             assertTrue("少了 $kept", manual.contains(kept))
             assertFalse("没展开就不摆出来", button.contains(kept))
         }

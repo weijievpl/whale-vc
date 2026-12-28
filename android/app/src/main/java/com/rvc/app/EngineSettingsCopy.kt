@@ -5,6 +5,7 @@
 package com.rvc.app
 
 import com.rvc.app.nativeengine.DeviceTierAutoTuner
+import com.rvc.app.nativeengine.F0Choice
 import com.rvc.app.nativeengine.GtcrnAssets
 import com.rvc.app.nativeengine.NativeBaseModels
 import com.rvc.app.nativeengine.NativeEngineConfig.Tier
@@ -37,9 +38,15 @@ internal object EngineSettingsCopy {
 
     const val DOWNLOAD_ALL = "一键下载必备资源"
 
+    /** 必备的就两个文件：识别内容的一个，识别音高的一个。 */
+    private const val REQUIRED_FILES = 2
+
+    /** 音高算法那一格下面的小字：哪个是这部手机的默认。 */
+    fun pitchNote(option: String, bigCores: Int): String = if (option == F0Choice.default(bigCores)) "默认" else "可选"
+
     /** 「必备资源」那一行右边的字。[lacking] 是还缺的必备文件。 */
     fun resourceState(lacking: List<NativeBaseModels.Kind>, denoiseMissing: Boolean): String = when {
-        lacking.size == MissingModels.required.size -> "还没下载"
+        lacking.size == REQUIRED_FILES -> "还没下载"
         lacking.isNotEmpty() -> "还差一个文件"
         denoiseMissing -> "还差 AI 降噪"
         else -> "已就绪"

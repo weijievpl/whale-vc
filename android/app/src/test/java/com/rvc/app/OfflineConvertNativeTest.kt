@@ -176,7 +176,7 @@ class OfflineConvertNativeTest {
         val engine = src("nativeengine/NativeRvcEngine.kt")
         val call = "if (detachedPostRack != null) detachedPostRack.processInPlace(output, output.size) else com.rvc.app.EchidnaRack.processPost(output, output.size)"
         assertEquals("正常块与静音块都走同一分支，离线引擎绝不回落到全局后级", 2, Regex(Regex.escape(call)).findAll(engine).count())
-        val realtime = src("AppAudioPreview.kt").substringAfter("nativeEngine = NativeRvcEngine(").substringBefore("nativeEngine!!.start()")
+        val realtime = src("AppAudioPreview.kt").substringAfter("val gone = java.util.concurrent.CountDownLatch(1)\n").substringBefore("nativeEngine!!.start()")
         assertFalse("实时会话照旧用全局后级", realtime.contains("detachedPostRack"))
     }
 

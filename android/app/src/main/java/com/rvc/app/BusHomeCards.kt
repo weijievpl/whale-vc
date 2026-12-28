@@ -60,6 +60,7 @@ import com.rvc.app.nativeengine.VoiceParamDefaults
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
 import com.rvc.app.ui.design.WhaleHapticPolicy
+import com.rvc.app.ui.design.WhaleTone
 import com.rvc.app.ui.design.rememberWhaleHaptics
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Text
@@ -94,6 +95,7 @@ internal fun applyMicFix(context: Context, vm: RvcViewModel, fix: MicCheck.Fix) 
             context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure { vm.postNotice("打不开蓝牙设置，请到系统设置里断开蓝牙") }
         MicCheck.Fix.RESTART, MicCheck.Fix.MODEL -> vm.restartVoice()
+        MicCheck.Fix.OFFLINE -> vm.goOffline()
     }
 }
 
@@ -136,6 +138,39 @@ internal fun MicCheckCard(vm: RvcViewModel, onlyBroken: Boolean = false, onFix: 
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * T-187：第一次开变声时拿真模型试跑过，这部手机跟不上，如实说一声，并给一条走得通的路。
+ * 正在变声时不挡着：真断得厉害会自己往省电的方向让，见 [com.rvc.app.nativeengine.OverloadRelief]。
+ */
+@Composable
+internal fun RealtimeFitCard(vm: RvcViewModel) {
+    val hint by vm.fitHint.collectAsStateWithLifecycle()
+    val said = hint ?: return
+    val shape = RoundedCornerShape(GlassPalette.cardRadius().dp)
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(shape)
+            .background(GlassPalette.Surface)
+            .background(GlassPalette.toneSoft(WhaleTone.WARN))
+            .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(
+            Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(said.title, fontSize = WhaleType.Body, fontWeight = FontWeight(700), color = GlassPalette.toneInk(WhaleTone.WARN))
+            Text(said.detail, fontSize = WhaleType.Callout, color = GlassPalette.Ink)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (OfflineConvertFeature.ENTRY_VISIBLE) {
+                WhaleButton(MicCheck.Fix.OFFLINE.label, onClick = vm::goOffline, style = WhaleButtonStyle.TONAL)
+            }
+            WhaleButton("知道了", onClick = vm::dismissFitHint, style = WhaleButtonStyle.SECONDARY)
         }
     }
 }

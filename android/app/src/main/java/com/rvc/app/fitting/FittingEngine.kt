@@ -10,6 +10,7 @@ import com.rvc.app.OfflineRenderPlan
 import com.rvc.app.RvcCore
 import com.rvc.app.audio.AcousticTuning
 import com.rvc.app.audio.RoleRange
+import com.rvc.app.nativeengine.F0Choice
 import com.rvc.app.nativeengine.GeneratorPurpose
 import com.rvc.app.nativeengine.LiveVoiceParams
 import com.rvc.app.nativeengine.LongHubertWindow
@@ -45,7 +46,7 @@ internal class FittingEngine(context: Context, core: RvcCore, outfit: Outfit, pa
     private val config = NativeEngineConfig(
         roleDir = outfit.dir,
         tier = tier,
-        f0Kind = if (prefs.getString("f0_backend", "rmvpe") == "fcpe") 1 else 0,
+        f0Kind = F0Choice.engineKind(prefs, context.filesDir),
         pitchShift = params.pitchShift,
         indexRate = params.indexRate,
         protect = params.protect,

@@ -56,6 +56,8 @@ object AppAudioPreview {
     /** Native output and playback quantum: 20ms @48k. */
     private const val PLAY_BLOCK = 960
     private const val PLAY_BLOCK_NANOS = 20_000_000L
+    /** 换引擎时等旧的把模型放完，最多这么久；还没放完新的自己会等额度。 */
+    private const val RETIRE_WAIT_MS = 6_000L
 
     @Volatile private var running = false
     @Volatile var localPlaybackGain: Float = 1.0f
@@ -85,6 +87,14 @@ object AppAudioPreview {
         @Volatile var inputRate = 48_000
         @Volatile var outputRate = 48_000
         @Volatile var localOutputMuted = false
+        /** 引擎一段有多长；换了档位跟着变。 */
+        @Volatile var hopSamples = 14_400
+        /** 正在出声的那台引擎的座位：换引擎、暂停都经过它。 */
+        @Volatile var seat: com.rvc.app.nativeengine.EngineHandover<NativeRvcEngine>? = null
+        /** 每台引擎的线程全退出、模型放完，对应的那把锁就开。 */
+        val exits = java.util.concurrent.ConcurrentHashMap<NativeRvcEngine, java.util.concurrent.CountDownLatch>()
+        /** 系统最近一次报的热状态：换上来的引擎要接着知道。 */
+        @Volatile var thermalStatus = 0
         /** B05：本机 AudioTrack 补写统计（播放线程单写者）；连续零进展后 suspended 置位，本机按静音走软件时钟。 */
         val localWrite = LocalTrackWriter.Stats()
         @Volatile var captureHandoff: DelayedCloseHandoff? = null
@@ -401,6 +411,8 @@ object AppAudioPreview {
         formant: Float,
         roleDir: String?,
         timeline: com.rvc.app.nativeengine.StartTimeline,
+        /** T-187：手机跟不跟得上、让出了什么，说给界面听。 */
+        strain: com.rvc.app.nativeengine.StrainListener? = null,
         onStatus: (String) -> Unit,
     ) {
         // ============ 【P1-A】诊断事务在跑 → 快速拒绝（仅提示，不是安全保障） ============
@@ -567,7 +579,7 @@ object AppAudioPreview {
                     "FIXED_FADE" -> NativeEngineConfig.SpliceMode.FIXED_FADE
                     else -> NativeEngineConfig.SpliceMode.AUTO
                 }
-                val f0Kind = if (core.prefs.getString("f0_backend", "rmvpe") == "fcpe") 1 else 0
+                val f0Kind = com.rvc.app.nativeengine.F0Choice.engineKind(core.prefs, context.filesDir)
                 val backend = if (core.prefs.getBoolean("qnn_enabled", false))
                     NativeEngineConfig.BackendPreference.QNN else NativeEngineConfig.BackendPreference.ORT
                 val config = NativeEngineConfig(
@@ -599,27 +611,49 @@ object AppAudioPreview {
                     override fun inOverruns(): Long = tripleSession.input.overrunCount()
                     override fun inDrops(): Long = tripleSession.input.droppedSlots()
                 }
-                nativeEngine = NativeRvcEngine(
-                    config = config,
-                    filesDir = context.filesDir,
-                    onOutput = { output ->
-                        // Native synExec callback is the only output-ring writer.
-                        val written = tripleSession?.output?.write(output) ?: 0
-                        timeline.firstOutput()
-                        engineProduced += output.size.toLong()
-                        if (output.isNotEmpty()) {
-                            var power = 0.0
-                            for (v in output) power += v.toDouble() * v
-                            outputLevel = kotlin.math.sqrt(power / output.size).toFloat()
+                // 合成线程上来的：换档和暂停都只是记一笔、另开线程去做，当场返回。
+                val pressure = if (strain == null) null else object : com.rvc.app.nativeengine.StrainListener {
+                    override fun measured(workMs: Long, blockMs: Int) = strain.measured(workMs, blockMs)
+                    override fun eased(step: com.rvc.app.nativeengine.Relief) {
+                        when (step) {
+                            // 先说「正在换」再动手：换得快时，「换好了」不能抢在它前面。
+                            com.rvc.app.nativeengine.Relief.POWER_SAVE -> tripleSession.seat?.switchToLighter { strain.eased(step) }
+                            com.rvc.app.nativeengine.Relief.PAUSE -> if (tripleSession.seat?.pause() == true) strain.eased(step)
+                            else -> strain.eased(step)
                         }
-                        written
-                    },
-                    onStatus = onStatus,
-                    telemetry = AudioTimelineTelemetry.shared,
-                    ringProbe = ringProbe,
-                    appContext = context.applicationContext,
-                    timeline = timeline,
-                )
+                    }
+                }
+                val reliefLog = com.rvc.app.nativeengine.ReliefLog()
+                val engineFor: (NativeEngineConfig, com.rvc.app.nativeengine.StartTimeline) -> NativeRvcEngine = { wanted, steps ->
+                    val gone = java.util.concurrent.CountDownLatch(1)
+                    NativeRvcEngine(
+                        config = wanted,
+                        filesDir = context.filesDir,
+                        onOutput = { output ->
+                            // Native synExec callback is the only output-ring writer（换引擎时旧的线程全退了才开新的）.
+                            val written = tripleSession?.output?.write(output) ?: 0
+                            steps.firstOutput()
+                            engineProduced += output.size.toLong()
+                            if (output.isNotEmpty()) {
+                                var power = 0.0
+                                for (v in output) power += v.toDouble() * v
+                                outputLevel = kotlin.math.sqrt(power / output.size).toFloat()
+                            }
+                            written
+                        },
+                        onStatus = onStatus,
+                        telemetry = AudioTimelineTelemetry.shared,
+                        ringProbe = ringProbe,
+                        appContext = context.applicationContext,
+                        onWorkersExited = gone::countDown,
+                        timeline = steps,
+                        strain = pressure,
+                        // 只在开始变声时试跑；中途换上来的要赶紧接上，不再花这几秒。
+                        tryOut = steps === timeline,
+                        reliefLog = reliefLog,
+                    ).also { tripleSession.exits[it] = gone }
+                }
+                nativeEngine = engineFor(config, timeline)
                 AudioTimelineTelemetry.shared.updateStartSummary(timeline::describe)
                 AudioTimelineTelemetry.shared.updateDenoiseSummary(AudioMixBus::describeDenoise)
                 try {
@@ -636,7 +670,10 @@ object AppAudioPreview {
                     throw PreviewSupersededException("原生引擎启动")
                 }
                 // T-142：手机热不热由系统报，引擎据此先省算力；收到只记一个数。
-                thermalWatch = ThermalWatch.open(context) { engineToPublish?.onThermalStatus(it) }
+                thermalWatch = ThermalWatch.open(context) {
+                    tripleSession.thermalStatus = it
+                    (tripleSession.seat?.current ?: engineToPublish)?.onThermalStatus(it)
+                }
                 // T-116 P2-A1：启动要几秒，期间改过标签 / 声纹 / 参考音高的按最新快照补一次（更旧的修订会被忽略）。
                 com.rvc.app.audio.PitchRangeSession.forRole(selectedRoleDir)?.let { engineToPublish?.updateRoleRange(it) }
                 // T-133：这几秒里拖过的滑杆同样补上最后一份。
@@ -972,6 +1009,65 @@ object AppAudioPreview {
                     )
                 }
                 val engine = nativeEngine!!
+                tripleSession.hopSamples = tier.blockSamples
+                val seat = com.rvc.app.nativeengine.EngineHandover(engine, object : com.rvc.app.nativeengine.EngineHandover.Ops<NativeRvcEngine> {
+                    private var dir = selectedRoleDir
+                    private var voice = com.rvc.app.nativeengine.LiveVoiceParams.from(config)
+                    private var f0 = f0Kind
+
+                    override fun prepare(): Boolean {
+                        val saving = NativeEngineConfig.Tier.POWER_SAVE
+                        val role = com.rvc.app.nativeengine.StreamQdqRole.open((tripleSession.seat?.current ?: engine).voiceNow().first)
+                        val ready = com.rvc.app.pthimport.TierGraph.ensure(context, role, saving)
+                        return EngineStartFailure.tierPreflight(ready.generatorFrames(ready.generatorFor(saving)), saving) == null
+                    }
+
+                    override fun retire(engine: NativeRvcEngine) {
+                        val (nowDir, nowVoice) = engine.voiceNow()
+                        dir = nowDir
+                        voice = nowVoice
+                        f0 = if (engine.f0BackendName() == "FCPE") 1 else 0
+                        engine.stop(silent = true)
+                        tripleSession.exits[engine]?.await(RETIRE_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    }
+
+                    override fun create(lighter: Boolean): NativeRvcEngine = engineFor(
+                        config.copy(
+                            roleDir = dir, tier = if (lighter) NativeEngineConfig.Tier.POWER_SAVE else tier, f0Kind = f0,
+                            pitchShift = voice.pitchShift, indexRate = voice.indexRate, protect = voice.protect, rmsMix = voice.rmsMix,
+                            formantShift = voice.formantShift, roleRange = com.rvc.app.audio.PitchRangeSession.forRole(dir),
+                        ),
+                        com.rvc.app.nativeengine.StartTimeline(),
+                    )
+
+                    override fun start(engine: NativeRvcEngine) = engine.start()
+                    override fun abort(engine: NativeRvcEngine) = engine.stop(silent = true)
+
+                    override fun adopted(engine: NativeRvcEngine, lighter: Boolean) {
+                        if (!PreviewSession.publishIfOwner(sid) { activeNativeEngine = engine }) return
+                        engine.onThermalStatus(tripleSession.thermalStatus)
+                        com.rvc.app.audio.PitchRangeSession.forRole(dir)?.let(engine::updateRoleRange)
+                        AudioTimelineTelemetry.shared.updateSessionTier(if (lighter) NativeEngineConfig.Tier.POWER_SAVE else tier)
+                        core.logNative("[relief] 已接上新引擎 lighter=$lighter")
+                        strain?.switched(lighter)
+                    }
+
+                    override fun kept() {
+                        core.logNative("[relief] 备不出省电档要用的模型，继续用原来那一档")
+                        strain?.switched(false)
+                    }
+
+                    override fun failed(error: Throwable) {
+                        failed.set(true)
+                        signalTripleFatal(tripleSession, error, onStatus, "试听失败")
+                    }
+                }) { work ->
+                    Thread({
+                        Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
+                        work()
+                    }, "rvc-engine-switch").apply { isDaemon = true }.start()
+                }
+                tripleSession.seat = seat
                 runCatching {
                     val onlineCoresDesc = CpuTopology.describe(CpuTopology.readOnlineCores())
                     AudioTimelineTelemetry.shared.beginSession(
@@ -1043,7 +1139,7 @@ object AppAudioPreview {
                 }
                 runTriplePipeline(
                     tripleSession, sid, rec, capSrc, openLocalRecord, track, oboeBridge, capIsFloat, rnn, rack,
-                    core, context, onStatus, engine, tier.blockSamples, failed,
+                    core, context, onStatus, seat, failed,
                     routeRecovery, openRecoveryRecord, noteCaptureRoute, bluetoothMic,
                 )
             } catch (t: Throwable) {
@@ -1066,8 +1162,11 @@ object AppAudioPreview {
                 var captureGroupHandedOff = false
                 var playbackHandedOff = false
                 // Stop inference executors and close their owned model sessions before releasing audio IO.
-                runCatching { nativeEngine?.stop(silent = failed.get()) }
-                if (activeNativeEngine === nativeEngine) activeNativeEngine = null
+                val seated = tripleSession.seat
+                val lastEngine = if (seated != null) seated.close() else nativeEngine
+                runCatching { lastEngine?.stop(silent = failed.get()) }
+                // 中途换过引擎的话，留在外面的可能是这一代里的任意一台。
+                if (activeNativeEngine?.let(tripleSession.exits::containsKey) == true) activeNativeEngine = null
                 tripleSession?.let { sess ->
                     sess.stopping = true
                     val activeRec = synchronized(stateLock) { holders[sid]?.rec }
@@ -1200,8 +1299,7 @@ object AppAudioPreview {
         core: RvcCore,
         context: Context,
         onStatus: (String) -> Unit,
-        nativeEngine: NativeRvcEngine,
-        hopSamples: Int,
+        seat: com.rvc.app.nativeengine.EngineHandover<NativeRvcEngine>,
         failed: java.util.concurrent.atomic.AtomicBoolean,
         routeRecovery: InputRouteRecoveryPolicy,
         openRecoveryRecord: () -> MicRecord,
@@ -1793,13 +1891,13 @@ object AppAudioPreview {
                         oboeHandover.pending || replaying
                     if (effectiveMuted) {
                         val staleSamples = PlaybackPacingPolicy.mutedBacklogTrimSamples(
-                            sess.output.bufferedSamples(), playBuf.size, hopSamples,
+                            sess.output.bufferedSamples(), playBuf.size, sess.hopSamples,
                         )
                         if (staleSamples > 0) sess.output.discardOldest(staleSamples)
                     }
                     val readSamples = sess.output.read(playBuf, 0, playBuf.size)
                     val ringUnderran = readSamples < playBuf.size
-                    AudioMixBus.mixInPlace(playBuf, playBuf.size, nativeEngine.lagP50Ms)
+                    AudioMixBus.mixInPlace(playBuf, playBuf.size, seat.current?.lagP50Ms ?: 0L)
                     // T-117：收录最终成品（零分配、不取锁）；回听时不收，免得静音把片段顶掉。
                     if (replaying) replayWriter.skip() else replayWriter.write(playBuf, playBuf.size)
                     val localGain = localOutputGain()
@@ -1918,7 +2016,8 @@ object AppAudioPreview {
         playback.start()
         onStatus("三线程原生音频管线已启动")
 
-        val hop = FloatArray(hopSamples)
+        var fed = seat.current
+        var hop = FloatArray(sess.hopSamples)
         var hopLen = 0
         var nextHopAt = 0L
         var lastOutputCount = engineProduced
@@ -1931,6 +2030,8 @@ object AppAudioPreview {
                 val lookTicket = bluetoothMic.lookTicket()
                 if (lookTicket != 0) bluetoothMic.answer(lookTicket, lookAtSilentMic(context, activeLocalRecRef.get()?.live))
                 val nowNs = SystemClock.elapsedRealtimeNanos()
+                // T-187：正在换引擎、或者已经暂停：没有声音是预料之中的，别把通道关掉让对方听到原声。
+                if (seat.quiet(nowNs)) lastOutputAtNs = nowNs
                 val producedNow = engineProduced
                 if (producedNow != lastOutputCount) {
                     lastOutputCount = producedNow
@@ -1951,6 +2052,17 @@ object AppAudioPreview {
                     java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
                     continue
                 }
+                val engine = seat.current
+                if (engine !== fed) {
+                    // 换上来的那台一段的长度可能不一样，从头攒；中间没有引擎时录到的丢掉，不攒成一堆旧话。
+                    fed = engine
+                    hopLen = 0
+                    if (engine != null) {
+                        hop = FloatArray(engine.tierBlockMsSnapshot() * INPUT_RATE / 1000)
+                        sess.hopSamples = hop.size
+                    }
+                }
+                if (engine == null) continue
                 var off = 0
                 while (off < n) {
                     val take = minOf(hop.size - hopLen, n - off)
@@ -1962,7 +2074,7 @@ object AppAudioPreview {
                         // (fixes -56 min boot-vs-monotonic clock skew after device sleep).
                         nextHopAt = System.nanoTime()
                         // 审查 B07：直传 hop——引擎在 submitHop 内同步拷进历史窗口、异步闭包只用长度，返回后即可复写。
-                        nativeEngine.submitHop(hop, nextHopAt)
+                        engine.submitHop(hop, nextHopAt)
                         hopLen = 0
                     }
                 }

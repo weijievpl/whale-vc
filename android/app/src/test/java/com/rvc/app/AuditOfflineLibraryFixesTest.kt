@@ -315,7 +315,7 @@ class AuditOfflineLibraryFixesTest {
         }
         val vm = src("RvcViewModel.kt")
         val start = vm.substringAfter("val roleCheck = withContext(Dispatchers.IO) {").substringBefore("RvcAudioService.start(getApplication())")
-        assertTrue("启动前拦截缺失的基础模型", start.contains("store.resolveHubert(core.filesDir) == null") && start.contains("_halActive.value = false"))
+        assertTrue("启动前拦截缺失的基础模型", start.contains("MissingModels.missing(readBaseModelStatus())") && start.contains("_halActive.value = false"))
         val pth = vm.substringAfter("fun importPth(uri: Uri, indexUri: Uri?, displayName: String) {").substringBefore("fun cancelPthImport()")
         assertTrue("导入结果发全局提示，不再静默", pth.contains("_importResult.value?.let { _notice.value = it }"))
         assertFalse(pth.contains("待原生引擎 M3 启用"))

@@ -459,20 +459,15 @@ fun GlassSettingsScreen(
                     ) {
                         WhaleGroupBlock(last = true) {
                             Column {
-                                NativeBaseModelRow(
-                                    kind = NativeBaseModels.Kind.HUBERT,
-                                    ready = baseModelStatus.hubertReady,
-                                    downloading = downloading,
-                                    onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.HUBERT) },
-                                    onImport = { importingBaseModelKind = NativeBaseModels.Kind.HUBERT; baseModelPicker.launch(arrayOf("*/*")) },
-                                )
-                                NativeBaseModelRow(
-                                    kind = NativeBaseModels.Kind.RMVPE,
-                                    ready = baseModelStatus.rmvpeReady,
-                                    downloading = downloading,
-                                    onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.RMVPE) },
-                                    onImport = { importingBaseModelKind = NativeBaseModels.Kind.RMVPE; baseModelPicker.launch(arrayOf("*/*")) },
-                                )
+                                for (kind in MissingModels.required(baseModelStatus)) {
+                                    NativeBaseModelRow(
+                                        kind = kind,
+                                        ready = MissingModels.ready(baseModelStatus, kind),
+                                        downloading = downloading,
+                                        onDownload = { vm.downloadBaseModel(kind) },
+                                        onImport = { importingBaseModelKind = kind; baseModelPicker.launch(arrayOf("*/*")) },
+                                    )
+                                }
                             }
                             // 齐了以后重新导入，进度只能写在这里。
                             if (downloading && download == null) {
@@ -775,8 +770,9 @@ fun GlassSettingsScreen(
                             )
                             SettingsSection("音高算法") {
                                 Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    M3EngineChoice("rmvpe", "RMVPE", "默认", nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
-                                    M3EngineChoice("fcpe", "FCPE", "可选", nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
+                                    val bigCores = com.rvc.app.nativeengine.F0Choice.bigCores
+                                    M3EngineChoice("rmvpe", "RMVPE", EngineSettingsCopy.pitchNote("rmvpe", bigCores), nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
+                                    M3EngineChoice("fcpe", "FCPE", EngineSettingsCopy.pitchNote("fcpe", bigCores), nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
                                 }
                             }
                             SettingsSection("接缝处理") {
@@ -796,20 +792,15 @@ fun GlassSettingsScreen(
                             }
                             SettingsSection("可选资源") {
                                 Column {
-                                    NativeBaseModelRow(
-                                        kind = NativeBaseModels.Kind.FCPE,
-                                        ready = baseModelStatus.fcpeReady,
-                                        downloading = downloading,
-                                        onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.FCPE) },
-                                        onImport = { importingBaseModelKind = NativeBaseModels.Kind.FCPE; baseModelPicker.launch(arrayOf("*/*")) },
-                                    )
-                                    NativeBaseModelRow(
-                                        kind = NativeBaseModels.Kind.SILERO_VAD,
-                                        ready = baseModelStatus.vadReady,
-                                        downloading = downloading,
-                                        onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.SILERO_VAD) },
-                                        onImport = { importingBaseModelKind = NativeBaseModels.Kind.SILERO_VAD; baseModelPicker.launch(arrayOf("*/*")) },
-                                    )
+                                    for (kind in MissingModels.optional(baseModelStatus)) {
+                                        NativeBaseModelRow(
+                                            kind = kind,
+                                            ready = MissingModels.ready(baseModelStatus, kind),
+                                            downloading = downloading,
+                                            onDownload = { vm.downloadBaseModel(kind) },
+                                            onImport = { importingBaseModelKind = kind; baseModelPicker.launch(arrayOf("*/*")) },
+                                        )
+                                    }
                                 }
                                 val importMessage = importResult
                                 if (!downloading && !importMessage.isNullOrBlank()) {

@@ -15,7 +15,7 @@ import org.junit.Test
 
 /** 设置页「引擎与资源」：平时三档、只说选中的那一档；高音质档收进开发者选项但换得回来；缺什么就一个按钮。 */
 class EngineSettingsCopyTest {
-    private val all = MissingModels.required
+    private val all = listOf(Kind.HUBERT, Kind.RMVPE)
 
     @Test fun threeTiersWithOneNameEach() {
         assertEquals(listOf("省电", "标准（推荐）", "低延迟"), EngineSettingsCopy.tiers.map { it.title })
@@ -33,6 +33,13 @@ class EngineSettingsCopyTest {
             assertTrue(line, PlainWords.isPlain(line) && "实测" !in line)
         }
         assertEquals("认不出来的旧值按标准档说", EngineSettingsCopy.tierLine("standard"), EngineSettingsCopy.tierLine("whatever"))
+    }
+
+    @Test fun theDefaultPitchMarkFollowsThePhone() {
+        fun marks(bigCores: Int) = listOf("rmvpe", "fcpe").map { EngineSettingsCopy.pitchNote(it, bigCores) }
+        assertEquals("两个大核", listOf("可选", "默认"), marks(2))
+        assertEquals("旗舰", listOf("默认", "可选"), marks(6))
+        assertEquals("没读出来", listOf("默认", "可选"), marks(0))
     }
 
     @Test fun anOldQualityUserCanFindTheWayBack() {

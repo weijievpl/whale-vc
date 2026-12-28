@@ -257,7 +257,7 @@ class ThermalGovernorTest {
         assertTrue("默认开", InferenceSchedule().thermalEase && engine.contains("InferenceSchedulePolicy.KEY_THERMAL_EASE, true)"))
         assertTrue("报告不拿着引擎", engine.contains("val heat = thermal\n            telemetry?.updateThermalSummary { heat?.describe().orEmpty() }"))
         val preview = src("AppAudioPreview.kt")
-        assertTrue(preview.contains("thermalWatch = ThermalWatch.open(context) { engineToPublish?.onThermalStatus(it) }"))
+        assertTrue("换过引擎就报给现在这台", preview.contains("(tripleSession.seat?.current ?: engineToPublish)?.onThermalStatus(it)"))
         assertTrue("停下就不再听", preview.substringAfter("} finally {").contains("thermalWatch?.close()"))
         assertTrue(src("ThermalWatch.kt").contains("power.removeThermalStatusListener(listener)"))
         val row = src("GlassSettingsScreen.kt").substringAfter("private fun InferenceScheduleSwitches()").substringAfter("title = \"发烫时先省算力\",").substringBefore("SettingsSwitchRow(")
