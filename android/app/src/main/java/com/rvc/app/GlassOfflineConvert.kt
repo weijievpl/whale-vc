@@ -1,7 +1,6 @@
 package com.rvc.app
 
 import android.content.Intent
-import android.media.MediaPlayer
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -121,12 +120,10 @@ internal fun GlassOfflineWorkshop(
 
     // A/B 试听播放器状态："orig" | "conv" | null
     var playingTrack by remember { mutableStateOf<String?>(null) }
-    var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    val clips = remember(ctx) { ClipPlayer.ofMediaPlayer<Uri> { player, uri -> player.setDataSource(ctx, uri) } }
 
     fun stopPlayback() {
-        runCatching { player?.stop() }
-        runCatching { player?.release() }
-        player = null
+        clips.stop()
         playingTrack = null
     }
 
@@ -135,34 +132,18 @@ internal fun GlassOfflineWorkshop(
             stopPlayback()
             return
         }
-        stopPlayback()
-        runCatching {
-            val mp = MediaPlayer()
-            // 先登记再准备：准备途中失败也能释放；迟到的回调只认自己还是不是当前这一个。
-            player = mp
-            playingTrack = kind
-            mp.setDataSource(ctx, uri)
-            mp.setOnPreparedListener { ready ->
-                if (player === ready) {
-                    runCatching { ready.start() }.onFailure {
-                        stopPlayback()
-                        vm.showNotice("播放失败：${PlainWords.why(it)}")
-                    }
-                }
+        playingTrack = kind
+        // 播放器的开关都在后台线程上；换了一段或已经停掉的，它的回报不会再来。
+        clips.play(uri, object : ClipPlayer.Listener {
+            override fun onFinished() {
+                playingTrack = null
             }
-            mp.setOnCompletionListener { finished -> if (player === finished) stopPlayback() }
-            mp.setOnErrorListener { failed, _, _ ->
-                if (player === failed) {
-                    stopPlayback()
-                    vm.showNotice("播放失败：这个音频打不开")
-                }
-                true
+
+            override fun onFailed(why: Throwable?) {
+                playingTrack = null
+                vm.showNotice("播放失败：${why?.let(PlainWords::why) ?: "这个音频打不开"}")
             }
-            mp.prepareAsync()
-        }.onFailure {
-            stopPlayback()
-            vm.showNotice("播放失败：${PlainWords.why(it)}")
-        }
+        })
     }
 
     // 切到别的页或退到后台时本页生命周期降到 STOP：只停试听，转换照常进行。

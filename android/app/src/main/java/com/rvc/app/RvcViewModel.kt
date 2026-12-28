@@ -1742,9 +1742,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun refreshBaseModelStatus() {
-        _baseModelStatus.value = readBaseModelStatus()
-    }
+    private val baseModelRead = FreshRead(viewModelScope, Dispatchers.IO, ::readBaseModelStatus) { _baseModelStatus.value = it }
+
+    /** 重新看一遍手机里有哪些基础模型。要翻好几个文件，在后台做；要等结果的 join 一下。 */
+    fun refreshBaseModelStatus() = baseModelRead.refresh()
 
     /** 点了开始却缺基础模型：由外壳上的弹窗接手，把缺哪个文件、怎么补一次说清。 */
     private val _missingModelPrompt = MutableStateFlow(false)
@@ -1756,9 +1757,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 还没点开始就知道缺基础模型的地方（试衣间）也用同一个弹窗。 */
     fun showMissingModels() {
-        refreshBaseModelStatus()
-        _importResult.value = null
-        _missingModelPrompt.value = true
+        viewModelScope.launch {
+            refreshBaseModelStatus().join()
+            _importResult.value = null
+            _missingModelPrompt.value = true
+        }
     }
 
     /** 本地 SAF 选择的基础模型，校验后安装到 app 私有 native-models 目录。 */
@@ -1781,8 +1784,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             _downloadState.value = message
             _importResult.value = message
             _downloadProgress.value = 100
+            // 先换上新状态再说「下完了」：反过来会闪一下「还缺」。
+            refreshBaseModelStatus().join()
             _downloading.value = false
-            refreshBaseModelStatus()
         }
     }
 
@@ -1805,8 +1809,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             _downloadState.value = message
             _importResult.value = message
             _downloadProgress.value = if (success) 100 else 0
+            refreshBaseModelStatus().join()
             _downloading.value = false
-            refreshBaseModelStatus()
         }
     }
 
@@ -1835,8 +1839,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 else -> "必备资源已就绪；AI 降噪没下载成功，先用轻度降噪"
             }
             _importResult.value = _downloadState.value
+            refreshBaseModelStatus().join()
             _downloading.value = false
-            refreshBaseModelStatus()
         }
     }
 
@@ -2161,7 +2165,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             if (missingBase.isNotEmpty()) {
                 _halActive.value = false
                 debugLog(com.rvc.app.nativeengine.NativeModelStore.missingBaseModelMessage(missingBase.joinToString("、")))
-                refreshBaseModelStatus()
+                refreshBaseModelStatus().join()
                 _importResult.value = null
                 _missingModelPrompt.value = true
                 return@launch
@@ -4361,23 +4365,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** Legacy Python live-record/process/play diagnostic is unavailable after M3. */
     fun runLive() {
         debugLog("UNSUPPORTED: M2 Python live diagnostic was retired; use the native 48kHz preview path")
-    }
-
-    /** 播放 40k float PCM(AudioTrack MODE_STATIC)。 */
-    private fun playFloatPcm(outF: FloatArray) {
-        val tr = android.media.AudioTrack.Builder()
-            .setAudioAttributes(android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            .setAudioFormat(android.media.AudioFormat.Builder()
-                .setSampleRate(40000)
-                .setEncoding(android.media.AudioFormat.ENCODING_PCM_FLOAT)
-                .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
-            .setBufferSizeInBytes(outF.size * 4)
-            .setTransferMode(android.media.AudioTrack.MODE_STATIC)
-            .build()
-        tr.write(outF, 0, outF.size, android.media.AudioTrack.WRITE_BLOCKING)
-        tr.play()
     }
 
     /** T-142：上次量的结果留着，换手机、换系统版本之前都差不多。 */

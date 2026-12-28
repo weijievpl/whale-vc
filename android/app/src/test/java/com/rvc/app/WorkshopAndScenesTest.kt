@@ -59,9 +59,6 @@ class WorkshopAndScenesTest {
         assertTrue(lifecycle.contains("if (event == Lifecycle.Event.ON_STOP) stopPlayback()"))
         assertFalse("离开本页不取消转换", lifecycle.contains("cancelOfflineConvert"))
         assertEquals("取消只来自那颗红色按钮", 1, page.occurrences("vm.cancelOfflineConvert()"))
-        // 迟到的播放器回调只认自己还是不是当前这一个，不会停掉后来点开的那一段。
-        for (guard in listOf("if (player === ready)", "if (player === finished) stopPlayback()", "if (player === failed)")) assertTrue(guard, page.contains(guard))
-        assertTrue("先登记再准备，准备失败也能释放", page.indexOf("player = mp") in 0 until page.indexOf("mp.setDataSource("))
         assertTrue("去工坊前先停掉首页的回听", src("GlassAppShell.kt").contains("ReplayPlayer.stop()\n                                        openTab(GlassTab.WORKSHOP)"))
     }
 
