@@ -93,6 +93,25 @@ class CommunityFitTest {
         }
     }
 
+    /** T-172 P2-1：有一个文件看得见、却没法校验，列表照样是全的；它在的那个文件夹里，配对一样不走捷径。 */
+    @Test fun aFileThatCannotBeVerifiedAlsoRulesOutTheShortcut() {
+        for ((names, wanted) in listOf(
+            listOf("model.pth", "model.index") to null, listOf("default_exp_name.pth", "default_exp_name.index") to null, listOf("Alice.pth", "other.index") to null,
+            listOf("Alice_v1.pth", "Alice_v2.index") to null, listOf("Alice.pth", "Alice.index") to "Alice.index",
+        )) {
+            val got = list(names.map { entry("alice/$it") } + entry("alice/另一个.zip", hash = null) + entry("bob/bob.pth") + entry("bob/$unnamed"))
+            assertTrue("两种说法同时成立", got.whole && got.holes == setOf("alice"))
+            val voices = RepoVoices.of(got.files, got.whole, card("voices"), got.holes).all.associate { it.key to it.index?.metadata?.name }
+            assertEquals("$names", wanted, voices["alice/${names.first()}"])
+            assertEquals("别的文件夹不受牵连", unnamed, voices["bob/bob.pth"])
+        }
+    }
+
+    @Test fun aCompleteFolderStillKeepsGenerationsApart() {
+        assertEquals("不替他配，标的还是文件名上写的 v1，自己照样能挑", Triple(null, "v1", "Alice_v2.index"), first(listOf(entry("alice/Alice_v1.pth"), entry("alice/Alice_v2.index"))))
+        assertEquals(Triple("Alice_v2.index", "v2", "Alice_v2.index"), first(listOf(entry("alice/Alice_v2.pth"), entry("alice/Alice_v2.index"))))
+    }
+
     // ---- 运行环境不是音色 ----
 
     @Test fun softwarePackedAsZipIsNotAVoice() {

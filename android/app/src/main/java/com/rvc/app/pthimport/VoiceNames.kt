@@ -29,6 +29,9 @@ internal object VoiceNames {
     /** 训练存档：G_2333333.pth、D_2333333.pth、f0G40k.pth 之类。 */
     private val checkpoints = Regex("(f0)?[gd](_\\d+|\\d+k|_latest)\\.pth", RegexOption.IGNORE_CASE)
 
+    /** 写着第几代的词：`v1`、`rvc2`、`rvcv2`，和贴在名字后面的 `alicev1`、`爱丽丝v1`。前面少于三个字母的（`tv2`）不算。 */
+    private val generation = Regex("(?:.*rvc|.*(?:[a-z]{3}|[^a-z0-9])v|v)([12])")
+
     private const val EXACT = 1000
 
     /** 旁边的索引不超过这么多个，就算写着别的名字也先列出来。 */
@@ -110,10 +113,10 @@ internal object VoiceNames {
 
     /**
      * 名字里写着的第几代对不对得上：两边都写了、却没有一个相同的，就不是一对。`Alice_v1.pth` 不拿 `Alice_v2.index`；
-     * 训练工具总在索引最后加一个第几代，`Alice_v1_v2.index` 两个都写着，配得上。
+     * 训练工具总在索引最后加一个第几代，`Alice_v1_v2.index` 两个都写着，配得上。贴着名字写的（`AliceV1`、`RVCv1`）一样算。
      */
     fun sameGeneration(model: String, index: String): Boolean {
-        fun written(path: String) = words(base(path)).filterTo(HashSet()) { it == "v1" || it == "v2" }
+        fun written(path: String) = words(base(path)).mapNotNullTo(HashSet()) { generation.matchEntire(it)?.groupValues?.get(1) }
         val (mine, its) = written(model) to written(index)
         return mine.isEmpty() || its.isEmpty() || mine.any { it in its }
     }

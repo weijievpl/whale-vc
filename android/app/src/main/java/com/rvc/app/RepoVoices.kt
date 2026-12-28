@@ -183,7 +183,9 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
             val words = ArrayList<String>()
             for (piece in word.split(hump)) {
                 val before = words.lastOrNull()
-                val glued = before != null && (before.length == 1 || before.drop(before.indexOfLast(Char::isUpperCase)) in prefixes)
+                // `erikaRatUmi` 的头一段一个大写都没有，那就说不上是哪个姓的开头。
+                val capital = before?.indexOfLast(Char::isUpperCase) ?: -1
+                val glued = before != null && (before.length == 1 || capital >= 0 && before.drop(capital) in prefixes)
                 if (glued) words[words.lastIndex] = before + piece else words += piece
             }
             return words

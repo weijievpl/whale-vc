@@ -139,6 +139,36 @@ class VoiceModelsCatalogTest {
         assertFalse(VoiceLink.Hosted("jarari", "RVC-v2", "VO_furina_kr.zip").same == wanted.same)
     }
 
+    /** T-172 P1-B：指明了 main 以外的版本，就是另一份文件。鲸变只会照 main 查，所以不接，原来的地址一个字不改。 */
+    @Test fun aLinkToAnotherRevisionIsNeverTurnedIntoMain() {
+        val base = "https://huggingface.co/jarari/RVC-v2"
+        val main = listOf("/resolve/main/vo_furina_kr.zip", "/tree/main/KR", "").map { VoiceLink.read(base + it)!!.same }
+        val commit = "0123456789abcdef0123456789abcdef01234567"
+        val known = HashSet<String>()
+        for (revision in listOf("v1.0", "dev", "Main", "main2", commit, commit.take(7), "refs%2Fpr%2F1")) for (kind in listOf("resolve", "blob", "raw", "tree")) {
+            for (tail in listOf("/vo_furina_kr.zip", "/vo_furina_kr.zip?download=true", "/KR/vo%20furina.zip", "", "/")) {
+                val raw = "$base/$kind/$revision$tail"
+                val link = VoiceLink.read(raw)!!
+                assertEquals(VoiceLink.Outside(raw, "huggingface.co"), link)
+                assertEquals("存下来再读，还是它", link, VoiceLink.read(link.url))
+                assertTrue("和 main、和别的版本都不算同一个：$raw", known.add(link.same) && link.same !in main)
+            }
+        }
+        for (page in listOf("commit/$commit", "commits/v1.0", "blame/v1.0/a.pth")) assertEquals(VoiceLink.Outside("$base/$page", "huggingface.co"), VoiceLink.read("$base/$page"))
+        assertEquals("镜像上的也一样", VoiceLink.Outside("https://hf-mirror.com/a/b/resolve/v1.0/x.zip", "hf-mirror.com"), VoiceLink.read("http://www.hf-mirror.com/a/b/resolve/v1.0/x.zip"))
+        assertEquals("main 的提交记录，说的还是这个仓库", VoiceLink.Hosted("jarari", "RVC-v2"), VoiceLink.read("$base/commits/main"))
+    }
+
+    @Test fun aRowThatNamesAnotherRevisionOpensItsPage() {
+        val url = "https://huggingface.co/jarari/RVC-v2/resolve/v1.0/vo_furina_kr.zip"
+        val card = read(row("7", "Furina v1.0", url, size = "139.21 MB")).single()
+        assertEquals(VoiceLink.Outside(url, "huggingface.co"), card.link)
+        assertTrue(card.outside && card.filesOn == CommunitySource.VOICE_MODELS)
+        assertNull("写不出 main 上的下载地址", ModelHubNetwork.fileUrl(card, "vo_furina_kr.zip"))
+        assertEquals("https://voice-models.com/model/7", RepoLinks.pageOf(card, "hf-mirror.com"))
+        assertEquals("139.2 MB · 文件在 huggingface.co，要到浏览器里去下", CommunityCardText.intro(card))
+    }
+
     @Test fun namesWithSpacesAndBracketsSurviveTheTrip() {
         val path = "Final Fantasy/Aerith Gainsborough (Final Fantasy 7 + Remake) [v2] 爱丽丝's.zip"
         val link = VoiceLink.Hosted("Sergeantzero", "Final_Fantasy_Series", path)
