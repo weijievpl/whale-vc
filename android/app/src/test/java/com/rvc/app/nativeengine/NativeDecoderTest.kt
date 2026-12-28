@@ -6,6 +6,8 @@ package com.rvc.app.nativeengine
 
 import com.rvc.app.pthimport.DecoderPack
 import com.rvc.app.pthimport.DecoderShape
+import com.rvc.app.pthimport.FaissImport
+import com.rvc.app.pthimport.Half
 import com.rvc.app.pthimport.PthImport
 import com.rvc.app.pthimport.TemplateFit
 import java.io.File
@@ -92,6 +94,28 @@ class NativeDecoderTest {
         return 10 * Math.log10(signal / error)
     }
 
+    /**
+     * 权重包里存的是半精度，光是舍入就差出 65 dB 上下。参考图换成同样舍入过的权重，剩下的差别就只能来自算法。
+     * 音色那一层先并进第一层的偏置再舍入，和打包时一样。
+     */
+    private fun rounded(weights: Map<String, OnnxReference.Tensor>): Map<String, OnnxReference.Tensor> {
+        fun half(t: OnnxReference.Tensor) =
+            OnnxReference.Tensor(t.dims, DoubleArray(t.v.size) { FaissImport.half(Half.fromFloat(t.v[it].toFloat()).toInt() and 0xffff).toDouble() })
+        val speaker = weights.getValue("n.emb_g.weight").let { t -> t.v.copyOf(t.dims.last()) }
+        val cond = weights.getValue("n.dec.cond.weight").v
+        val shift = weights.getValue("n.dec.cond.bias").v
+        return weights.mapValues { (name, t) ->
+            when (name) {
+                "n.emb_g.weight", "n.dec.m_source.l_linear.weight", "n.dec.m_source.l_linear.bias" -> t
+                "n.dec.cond.weight", "n.dec.cond.bias" -> OnnxReference.Tensor(t.dims, DoubleArray(t.v.size))
+                "n.dec.conv_pre.bias" -> half(OnnxReference.Tensor(t.dims, DoubleArray(t.v.size) { c ->
+                    t.v[c] + shift[c] + speaker.indices.sumOf { cond[c * speaker.size + it] * speaker[it] }
+                }))
+                else -> half(t)
+            }
+        }
+    }
+
     @Test fun everyRealTemplateGivesTheSameSound() {
         for (base in TemplateFit.templates.keys) {
             val shape = small(base)
@@ -102,22 +126,27 @@ class NativeDecoderTest {
             val pitch = FloatArray(frames) { if (it % 13 > 10) 0f else (200 + 90 * Math.sin(it * 0.4)).toFloat() }
             val phase = 0.37f
 
-            val reference = OnnxReference(kitBytes("${base}_L35_f32.onnx"), weights)
-            val startPhase = reference.nodes.single { it.op == "ScatterND" && it.name.startsWith("/dec/m_source") }.outputs.single()
-            val want = reference.run(
-                mapOf(
-                    "/Mul_3_output_0" to OnnxReference.Tensor(listOf(1, shape.features, frames), z),
-                    "/Slice_1_output_0" to OnnxReference.Tensor(listOf(1, frames), pitch),
-                    startPhase to OnnxReference.Tensor(listOf(1, 1, 1), floatArrayOf(phase)),
-                ),
-                "audio",
-            )
+            fun reference(used: Map<String, OnnxReference.Tensor>): DoubleArray {
+                val graph = OnnxReference(kitBytes("${base}_L35_f32.onnx"), used)
+                val startPhase = graph.nodes.single { it.op == "ScatterND" && it.name.startsWith("/dec/m_source") }.outputs.single()
+                return graph.run(
+                    mapOf(
+                        "/Mul_3_output_0" to OnnxReference.Tensor(listOf(1, shape.features, frames), z),
+                        "/Slice_1_output_0" to OnnxReference.Tensor(listOf(1, frames), pitch),
+                        startPhase to OnnxReference.Tensor(listOf(1, 1, 1), floatArrayOf(phase)),
+                    ),
+                    "audio",
+                ).v
+            }
+            // 全精度那条查算法，和舍入过的权重比；半精度是手机上跑的，和没动过的原始权重比。
+            val algorithm = reference(rounded(weights))
+            val original = reference(weights)
             val pack = DecoderPack.open(packed(shape, weights, resampler(base)))!!
-            for ((kind, floor) in listOf(DecoderNative.FLOAT to 90.0, DecoderNative.HALF to 40.0)) {
+            for ((kind, want, floor) in listOf(Triple(DecoderNative.FLOAT, algorithm, 90.0), Triple(DecoderNative.HALF, original, 40.0))) {
                 NativeDecoder.open(pack, frames, 2, kind).use { decoder ->
                     val out = FloatArray(frames * 480)
                     assertFalse(decoder.decode(direct(z), frames, 0, frames, 0, pitch, 0, phase, 0, 1, out, noise = 0f))
-                    val match = snr(want.v, out)
+                    val match = snr(want, out)
                     HostNativeBuild.note("[T-189] $base ${if (kind == DecoderNative.HALF) "半精度" else "全精度"}：${"%.1f".format(match)} dB")
                     assertTrue("$base 第 $kind 种精度只有 $match dB", match > floor)
                 }
