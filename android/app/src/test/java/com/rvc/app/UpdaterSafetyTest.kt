@@ -12,7 +12,7 @@ class UpdaterSafetyTest {
     fun acceptsTrustedReleaseManifestWithMandatoryDigestSizeAndVersionCode() {
         val info = Updater.parse(validManifest(), "https://raw.githubusercontent.com/weijievpl/whale-vc/main/update.json")
         assertEquals("0.6.0", info.version)
-        assertEquals(260L, info.versionCode)
+        assertEquals(BuildConfig.VERSION_CODE.toLong(), info.versionCode)
         assertEquals("a".repeat(64), info.sha256)
     }
 
@@ -54,7 +54,7 @@ class UpdaterSafetyTest {
     private fun validManifest() = JSONObject()
         .put("tag", "v0.6.0")
         .put("version", "0.6.0")
-        .put("version_code", 260)
+        .put("version_code", BuildConfig.VERSION_CODE.toLong())
         .put("apk_url", "https://github.com/weijievpl/whale-vc/releases/download/v0.6.0/app-debug.apk")
         .put("page_url", "https://github.com/weijievpl/whale-vc/releases")
         .put("size", 1000)

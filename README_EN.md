@@ -5,7 +5,7 @@
 **A free, open-source real-time voice changer for Android.** You talk, and the people in your WeChat, QQ, Discord or game voice chat hear someone else.
 
 - Everything runs on the phone: no audio uploads and no account.
-- Comes with two starter voices, one female and one male, that you can preview before downloading. For more, search ModelScope and HuggingFace together inside the app, or import your own RVC voices (`.pth` or `.zip`).
+- Comes with two starter voices, one female and one male, that you can preview before downloading. For more, search ModelScope, HuggingFace and VoiceModels together inside the app, or import your own RVC voices (`.pth` or `.zip`).
 - Say a few words and compare your own voice with the converted one before you use it.
 
 ## Will it work on my phone?
@@ -23,7 +23,7 @@
 
 ## Getting started
 
-1. **Install** `app-release.apk` (about 16 MB) from [Releases](https://github.com/weijievpl/whale-vc/releases/latest).
+1. **Install** `app-release.apk` (v0.9.9, about 17 MB) from [Releases](https://github.com/weijievpl/whale-vc/releases/latest).
 2. **Get the required files**: open the app and follow the one-tap download.
 3. **Pick a voice** on the 音色 (Voices) tab; preview, then download.
 4. **Tap 一键变声 (Start)** and listen to yourself on headphones first.
