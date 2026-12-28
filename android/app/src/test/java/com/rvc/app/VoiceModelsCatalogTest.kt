@@ -159,6 +159,43 @@ class VoiceModelsCatalogTest {
         assertEquals("main 的提交记录，说的还是这个仓库", VoiceLink.Hosted("jarari", "RVC-v2"), VoiceLink.read("$base/commits/main"))
     }
 
+    /** T-176 P1-B：版本名里可以有斜杠，写进网址就是 %2F。`main%2Farchive` 是一个标签，不是 main 里的 archive 文件夹。 */
+    @Test fun aSlashInsideTheRevisionIsNotAFolder() {
+        val base = "https://huggingface.co/unit/voices"
+        val known = HashSet<String>()
+        for (kind in listOf("resolve", "blob", "raw", "tree")) {
+            val plain = VoiceLink.read("$base/$kind/main/archive/Alice.zip")
+            assertEquals("真在 main 里的照常认", VoiceLink.Hosted("unit", "voices", "archive/Alice.zip", folder = kind == "tree"), plain)
+            for (slash in listOf("%2F", "%2f", "%252F", "%252f", "%25252F")) for (tail in listOf("/Alice.zip", "/Alice.zip?download=true", "/Alice.zip%3Fdownload%3Dtrue?download=true", "/", "")) {
+                val raw = "$base/$kind/main${slash}archive$tail"
+                val link = VoiceLink.read(raw)!!
+                assertEquals("地址一个字不改", VoiceLink.Outside(raw, "huggingface.co"), link)
+                assertEquals("存下来再读，还是它", link, VoiceLink.read(link.url))
+                assertTrue("和谁都不算同一个：$raw", known.add(link.same) && link.same != plain!!.same)
+            }
+        }
+    }
+
+    /** 该是版本、页面、仓库名的地方写得说不准，就不猜成 main。 */
+    @Test fun whatCannotBeReadForSureIsLeftAlone() {
+        val base = "https://huggingface.co/unit/voices"
+        for (raw in listOf(
+            "$base/resolve%2Fv1.0%2FAlice.zip", "$base/resolve%2Fmain%2FAlice.zip", "$base/%72esolve/v1.0/Alice.zip", "$base/resolve/%6Dain/Alice.zip", "$base/resolve/main%2F/Alice.zip",
+            "$base/commits/main%2Farchive", "$base/blame/main%2Farchive/Alice.pth", "$base/../other/resolve/main/Alice.zip", "https://huggingface.co/unit%2Fvoices/resolve/main/Alice.zip",
+        )) assertEquals(VoiceLink.Outside(raw, "huggingface.co"), VoiceLink.read(raw))
+        for (raw in listOf(base, "$base/", "$base/tree", "$base/tree/main", "$base/tree/main/", "$base/discussions/3")) assertEquals("没提版本的，还是这个仓库：$raw", VoiceLink.Hosted("unit", "voices"), VoiceLink.read(raw))
+    }
+
+    @Test fun theFilePartIsStillReadHoweverItIsWritten() {
+        val base = "https://huggingface.co/unit/voices/resolve/main"
+        val wanted = VoiceLink.Hosted("unit", "voices", "archive/Alice (v2).zip")
+        for (tail in listOf(
+            "archive/Alice (v2).zip", "archive/Alice%20%28v2%29.zip", "archive/Alice%2520%2528v2%2529.zip", "archive%2FAlice%20(v2).zip", "archive%252FAlice%2520(v2).zip", "archive//Alice%20(v2).zip", "archive%2F%2FAlice%20(v2).zip",
+            "archive/Alice%20(v2).zip?download=true?download=true", "archive/Alice%20(v2).zip%3Fdownload%3Dtrue?download=true", "archive/Alice%2520(v2).zip%253Fdownload%253Dtrue?download=true",
+        )) assertEquals(tail, wanted, VoiceLink.read("$base/$tail"))
+        assertEquals("往上跳的照样不认", VoiceLink.Outside("$base/%252e%252e/v1.0/Alice.zip", "huggingface.co"), VoiceLink.read("$base/%252e%252e/v1.0/Alice.zip"))
+    }
+
     @Test fun aRowThatNamesAnotherRevisionOpensItsPage() {
         val url = "https://huggingface.co/jarari/RVC-v2/resolve/v1.0/vo_furina_kr.zip"
         val card = read(row("7", "Furina v1.0", url, size = "139.21 MB")).single()

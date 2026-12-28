@@ -116,6 +116,45 @@ class VoiceModelsPlazaTest {
         assertEquals("存下的搜索结果也一样", got.cards, again.list(query)!!.results.cards)
     }
 
+    /** T-176 P1-B：`main%2Farchive` 这个标签里的文件，和 main 的 archive 文件夹里那个，谁先到都是两份。 */
+    @Test fun aTagSpelledLikeAFolderOfMainStaysApartWhicheverComesFirst() {
+        val inMain = listed("1", "Keqing main", keqing.replace("/main/", "/main/archive/"))
+        val real = hosted("Dolyfin/Keqing", "archive/KeqingEN.zip")
+        for (kind in listOf("resolve", "blob", "raw", "tree")) for (slash in listOf("%2F", "%252F")) for (dead in listOf(false, true)) {
+            val tagged = listed("2", "Keqing tagged", keqing.replace("/resolve/main/", "/$kind/main${slash}archive/"), dead = dead)
+            for ((why, got) in mapOf(
+                "登记的先到" to plus(HUGGINGFACE to listOf(real), before = plus(VOICE_MODELS to listOf(tagged))),
+                "原主先到" to plus(VOICE_MODELS to listOf(tagged), before = plus(HUGGINGFACE to listOf(real))),
+                "一起到" to plus(VOICE_MODELS to listOf(tagged, inMain), HUGGINGFACE to listOf(real)),
+            )) {
+                val what = "$why $kind $slash 失效=$dead"
+                assertEquals(what, setOf("Keqing", "Keqing tagged"), got.cards.map { it.name }.toSet())
+                assertEquals("$what：只有 main 的能在鲸变里下", listOf("Keqing"), visible(got))
+            }
+            assertEquals("两条都是登记来的，一样分得开", 2, plus(VOICE_MODELS to listOf(inMain), before = plus(VOICE_MODELS to listOf(tagged))).cards.size)
+        }
+    }
+
+    @Test fun aTagSpelledLikeAFolderOfMainIsStillThatTagAfterARestart() {
+        val main = keqing.replace("/main/", "/main/archive/")
+        val tags = listOf("resolve", "blob", "raw", "tree").flatMap { kind -> listOf("%2F", "%252F").map { keqing.replace("/resolve/main/", "/$kind/main${it}archive/") } }
+        val cards = (listOf(main) + tags).mapIndexed { i, url -> listed("$i", "Keqing $i", url) }
+        val query = PlazaQuery("keqing", null, SortBy.DOWNLOADS)
+        fun shelf() = PlazaShelf({ File(root, "stars.json") }, { File(root, "lists") })
+        val results = plus(VOICE_MODELS to cards)
+        assertTrue(shelf().keepStars(cards))
+        shelf().keep(query, PlazaHeld(results, System.currentTimeMillis()))
+        for ((where, back) in mapOf("收藏" to shelf().stars(), "搜索缓存" to shelf().list(query)!!.results.cards)) {
+            assertEquals("$where 里指的还是原来那一份", listOf(main) + tags, back.map { it.link!!.url })
+            assertEquals("$where 里只有 main 的写得出下载地址", cards.indices.map { i -> main.takeIf { i == 0 } }, back.map { ModelHubNetwork.fileUrl(it, "archive/KeqingEN.zip") })
+            assertEquals(where, cards.indices.map { i -> i != 0 }, back.map { it.outside })
+        }
+        browse(cards.first(), { tree("archive/KeqingEN.zip", "KeqingEN.zip") }) { repos ->
+            assertEquals("main 里的那个照常打开、选好、下的就是它", main, repos.view.value!!.picked?.main?.metadata?.downloadUrl)
+            assertTrue(repos.mayImport())
+        }
+    }
+
     // ---- 登记的那张失效了，原主还在 ----
 
     private fun visible(got: CommunityResults) = PlazaView(results = got).cards.map { it.name }
