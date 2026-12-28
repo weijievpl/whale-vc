@@ -125,11 +125,12 @@ internal class PlazaShelf(
         .put("src", card.source.name).put("id", card.repoId).put("name", card.name).put("url", card.modelUrl).put("account", card.needsAccount)
         .put("tags", JSONArray(card.tags.take(MAX_TAGS))).with("author", card.author).with("downloads", card.downloads).with("likes", card.likes)
         .with("intro", card.description?.take(MAX_INTRO)).with("license", card.license).with("title", card.displayName).with("updated", card.updatedAtSec)
+        .with("link", card.link?.url).with("dead", card.dead.takeIf { it }).with("sole", card.sole)
         .with("face", card.avatarUrl).with("bytes", card.bytes).with("inside", card.inside?.let { kinds -> JSONArray(kinds.map { it.name }) })
 
     /** 只剩下还能认出是谁的。 */
     private fun bare(card: ModelScopeCatalog.ModelCard): JSONObject =
-        JSONObject().put("src", card.source.name).put("id", card.repoId).put("account", card.needsAccount)
+        JSONObject().put("src", card.source.name).put("id", card.repoId).put("account", card.needsAccount).with("link", card.link?.url)
 
     private fun card(item: JSONObject): ModelScopeCatalog.ModelCard? {
         val source = source(item) ?: return null
@@ -140,6 +141,7 @@ internal class PlazaShelf(
         val url = when (source) {
             CommunitySource.HUGGINGFACE -> item.text("url")?.let(HuggingFaceCatalog::apiUrl) ?: HuggingFaceCatalog.repoPage(parts[0], parts[1])
             CommunitySource.MODELSCOPE -> item.text("url")?.let(ModelScopeCatalog::validateUrl) ?: ModelScopeCatalog.repoPage(parts[0], parts[1])
+            CommunitySource.VOICE_MODELS -> VoiceModelsCatalog.page(parts[1]) ?: return null
         }
         return ModelScopeCatalog.ModelCard(
             repoId = id,
@@ -159,6 +161,9 @@ internal class PlazaShelf(
             needsAccount = item.optBoolean("account"),
             inside = item.optJSONArray("inside")?.texts()?.mapNotNull { name -> ModelScopeCatalog.FileKind.entries.firstOrNull { it.name == name } }?.toSet(),
             bytes = item.number("bytes"),
+            link = item.text("link")?.takeIf { source == CommunitySource.VOICE_MODELS }?.let(VoiceLink::read),
+            dead = item.optBoolean("dead"),
+            sole = item.text("sole"),
         )
     }
 

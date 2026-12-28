@@ -524,7 +524,8 @@ internal fun GlassRealModelScreen(
                         val model = cards[index]
                         val fold = community.folds[model.key]
                         CommunityCard(
-                            model, starred = community.isStarred(model), dated = dated, onStar = { plaza.star(model) }, onClick = { vm.repos.open(model) },
+                            model, starred = community.isStarred(model), dated = dated, onStar = { plaza.star(model) },
+                            onClick = { if (!model.outside) vm.repos.open(model) else if (!RepoLinks.openPage(context, model)) vm.postNotice("没找到浏览器，打不开原页") },
                             rank = community.ranks[model.key], fold = fold, onFold = { if (fold != null) plaza.unfold(fold) },
                         )
                     }

@@ -51,7 +51,7 @@ internal object VoiceBadgePolicy {
     /** 渐变的另一头在色带上再走这么远。 */
     const val SPREAD = .07f
 
-    private val SETS = Regex("合集|合辑|整合|大全|全角色|多角色|(?<![a-z])(?:collections?|packs?|bundle|archive|models|voices)(?![a-z])", RegexOption.IGNORE_CASE)
+    private val SETS = Regex("合集|合辑|整合|大全|全角色|多角色|(?<![a-z])(?:collections?|packs?|bundle|(?<!blue[ _.-])archive|models|voices)(?![a-z])", RegexOption.IGNORE_CASE)
 
     /** 说明不了是哪一类时为 null，改画按名字算出来的声纹。[labels] 是 [CommunityWords.labels] 认出来的类别。 */
     fun kindOf(title: String, labels: Collection<String>): Kind? = when {

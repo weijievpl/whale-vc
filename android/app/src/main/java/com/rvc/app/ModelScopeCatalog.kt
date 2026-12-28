@@ -36,7 +36,7 @@ object ModelScopeCatalog {
         }
     }
 
-    /** 两家官方搜索都支持的四档排序，[api] 和 [hf] 是魔搭、HuggingFace 各自认的写法。界面照这里的顺序排，第一个是默认。 */
+    /** 魔搭和 HuggingFace 都支持的四档排序，[api] 和 [hf] 是它们各自认的写法；VoiceModels 不分。界面照这里的顺序排，第一个是默认。 */
     enum class SortBy(val api: String, val hf: String, val label: String) {
         DOWNLOADS("DownloadsCount", "downloads", "最多下载"),
         STARS("StarsCount", "likes", "最多收藏"),
@@ -78,16 +78,42 @@ object ModelScopeCatalog {
         val inside: Set<FileKind>? = null,
         /** 整个仓库多大；对方没说的为 null。 */
         val bytes: Long? = null,
+        /** 只登记链接的那一家（VoiceModels）写的：文件真正放在哪。别家的文件就在自己的仓库里，为 null。 */
+        val link: VoiceLink? = null,
+        /** 登记的那一家自己说，原来的链接已经打不开了。 */
+        val dead: Boolean = false,
+        /** 整个仓库只有这一个能导入的音色时，它的路径；有好几个，或者对方没给文件名的，为 null。 */
+        val sole: String? = null,
     ) {
-        /** 两家可能有同名的仓库，认的时候要连着是哪一家。 */
+        /** 几家可能有同名的仓库，认的时候要连着是哪一家。 */
         val key: String get() = "$source:$repoId"
+
+        /**
+         * 说的是同一样东西的几种认法，有一种对得上就是重复的：自己这一条、整个仓库、仓库里唯一的那个文件。
+         * 一个仓库装着好几个音色的，单说其中一个文件的那一条不算和它重复。
+         */
+        val same: List<String>
+            get() = listOfNotNull(
+                key, link?.same,
+                VoiceLink.sameHosted(repoId).takeIf { source == CommunitySource.HUGGINGFACE },
+                sole?.let { VoiceLink.sameHosted(repoId, it) }.takeIf { source == CommunitySource.HUGGINGFACE },
+            )
+
+        /** 文件不在鲸变能下的地方，只能去浏览器里打开原页。 */
+        val outside: Boolean get() = source == CommunitySource.VOICE_MODELS && link !is VoiceLink.Hosted
+
+        /** 文件要去哪一家下。 */
+        val filesOn: CommunitySource get() = if (link is VoiceLink.Hosted) CommunitySource.HUGGINGFACE else source
+
+        /** 是谁传的。 */
+        val by: String get() = author ?: if (source == CommunitySource.VOICE_MODELS) "没写是谁传的" else namespace
 
         /** 标题里写明是加密的：得用作者自己的软件打开，鲸变导入不了。写着「未加密」「不加密」的不算。 */
         val locked: Boolean get() = LOCKED.containsMatchIn(name) || displayName?.let(LOCKED::containsMatchIn) == true
 
-        /** 看起来能导入。只有明摆着不行的才算不行：写着加密，列出来的文件里没有，或者小得装不下一个音色。 */
+        /** 看起来能导入。只有明摆着不行的才算不行：写着加密，链接失效了，列出来的文件里没有，或者小得装不下一个音色。 */
         val usable: Boolean
-            get() = !locked && (inside == null || FileKind.PTH in inside || FileKind.ZIP in inside) && (bytes == null || bytes >= SMALLEST_REPO)
+            get() = !locked && !dead && (inside == null || FileKind.PTH in inside || FileKind.ZIP in inside) && (bytes == null || bytes >= SMALLEST_REPO)
     }
 
     data class ModelFile(

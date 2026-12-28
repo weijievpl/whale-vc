@@ -150,8 +150,31 @@ internal object CommunityWords {
         return when (source) {
             CommunitySource.MODELSCOPE -> chinese.map { "RVC $it" } + english.map { "rvc $it" }
             CommunitySource.HUGGINGFACE -> english.map { "rvc $it" }
+            CommunitySource.VOICE_MODELS -> plain(parts)
         }.distinct().take(MAX_PHRASES)
     }
+
+    /**
+     * 只认标题里连着写的一串字的那一家：几个词合在一句里一个也搜不到，挑最说明问题的一样去问。
+     * 先看人自己打的英文名字，再看是哪个角色，再看出自哪里；都没有才把类别合着问，再单问头一个。
+     */
+    private fun plain(parts: List<Part>): List<String> {
+        val typed = parts.filter { it.term == null }.joinToString(" ") { it.said }
+        val terms = parts.mapNotNull { it.term }
+        val asked = when {
+            typed.isNotEmpty() -> listOf(typed)
+            else -> (terms.firstOrNull { it.title && !it.tag } ?: terms.firstOrNull { it.title })?.en
+                ?: (listOf(terms.joinToString(" ") { it.en.first() }) + terms.first().en)
+        }
+        // raiden 搜得到的已经包括 raiden shogun，不用再问一遍。
+        return asked.filterIndexed { i, long -> asked.withIndex().none { (j, short) -> j != i && short != long && long.startsWith(short) } }.distinct().take(MAX_PLAIN)
+    }
+
+    private const val MAX_PLAIN = 2
+    private val RVC_WORD = Regex("(?<![A-Za-z0-9])rvc(?![A-Za-z0-9])", RegexOption.IGNORE_CASE)
+
+    /** 只收 RVC 的那一家不用再写 RVC，写了反而搜不到。只写了 RVC 的原样留着。 */
+    fun withoutRvc(words: String): String = words.replace(RVC_WORD, " ").replace(Regex("\\s+"), " ").trim().ifEmpty { ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY }
 
     private const val MAX_PHRASES = 5
 

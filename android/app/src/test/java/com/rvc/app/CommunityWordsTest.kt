@@ -77,7 +77,7 @@ class CommunityWordsTest {
         for (name in CharacterNames.asked.keys) for (source in CommunitySource.entries) {
             val phrases = CommunityWords.phrases(name, source)!!
             assertTrue("$name $phrases", phrases.size in 1..5 && phrases.all { ModelScopeCatalog.readInput(it) is ModelScopeCatalog.Input.Words })
-            if (source == HUGGINGFACE) assertTrue("$name $phrases", phrases.all { line -> line.all { it.code < 128 } })
+            if (source != MODELSCOPE) assertTrue("$name $phrases", phrases.all { line -> line.all { it.code < 128 } })
         }
     }
 
@@ -94,8 +94,8 @@ class CommunityWordsTest {
         assertEquals("一个中文词只归一处", said.size, said.toSet().size)
         for (term in CommunityWords.TERMS) for (word in term.zh) for (source in CommunitySource.entries) {
             val phrases = CommunityWords.phrases(word, source)!!
-            assertTrue("$word $phrases", phrases.size in 1..5 && phrases.all { it.startsWith("rvc ", ignoreCase = true) && ModelScopeCatalog.readInput(it) is ModelScopeCatalog.Input.Words })
-            if (source == HUGGINGFACE) assertTrue("$word 换成的都是英文", phrases.all { line -> line.all { it.code < 128 } })
+            assertTrue("$word $phrases", phrases.size in 1..5 && phrases.all { it.startsWith("rvc ", ignoreCase = true) == (source != CommunitySource.VOICE_MODELS) && ModelScopeCatalog.readInput(it) is ModelScopeCatalog.Input.Words })
+            if (source != MODELSCOPE) assertTrue("$word 换成的都是英文", phrases.all { line -> line.all { it.code < 128 } })
         }
     }
 

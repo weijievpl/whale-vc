@@ -49,12 +49,13 @@ internal object CommunityRanking {
         val names = listOfNotNull(card.name, card.displayName)
         val voice = card.tags.any { it.lowercase(Locale.ROOT) in voiceKinds }
         return when {
-            names.any(software::containsMatchIn) -> Aside.SOFTWARE
+            // VoiceModels 只收音色，标题里写着 OG Pretrain 的说的是拿什么训练的。
+            card.source != CommunitySource.VOICE_MODELS && names.any(software::containsMatchIn) -> Aside.SOFTWARE
             names.any(paid::containsMatchIn) -> Aside.PAID
             apple.containsMatchIn(card.name) || card.tags.any { it.equals("mlx", ignoreCase = true) } -> Aside.OTHER
             !voice && card.tags.any(otherKinds::matches) -> Aside.OTHER
             !voice && names.none(rvc::containsMatchIn) && names.any(otherTools::containsMatchIn) -> Aside.OTHER
-            !card.usable || card.needsAccount -> Aside.SHUT
+            !card.usable || card.needsAccount || card.outside -> Aside.SHUT
             else -> null
         }
     }
@@ -79,7 +80,7 @@ internal object CommunityRanking {
     // ---- 卡片上的小标签 ----
 
     private val rate48 = Regex("(?<![0-9a-z.])48(?:\\s?k(?:hz)?|000)(?![0-9a-z])", RegexOption.IGNORE_CASE)
-    private val collection = Regex("合集|大全|全角色|归档|音色库|(?<![a-z])(?:collections?|archives?|voice[ _.-]?packs?|model[ _.-]?packs?)(?![a-z])", RegexOption.IGNORE_CASE)
+    private val collection = Regex("合集|大全|全角色|归档|音色库|(?<![a-z])(?:collections?|(?<!blue[ _.-])archives?|voice[ _.-]?packs?|model[ _.-]?packs?)(?![a-z])", RegexOption.IGNORE_CASE)
 
     /** 一个音色连训练存档也就几个 GB，过了这个数的一定装着很多个。 */
     private const val HUGE = 10L shl 30
@@ -108,7 +109,11 @@ internal object CommunityRanking {
     /** [cards] 是该摆出来的；[folds] 按卡片的 key 找那张卡上要写的。 */
     class Crowd(val cards: List<ModelScopeCatalog.ModelCard>, val folds: Map<String, Fold>)
 
-    fun authorOf(card: ModelScopeCatalog.ModelCard): String = "${card.source}:${card.namespace.lowercase(Locale.ROOT)}"
+    /** VoiceModels 上没写是谁传的，各算各的，不能当成同一个人。 */
+    fun authorOf(card: ModelScopeCatalog.ModelCard): String = whose(card)?.let { "${card.source}:$it" } ?: card.key
+
+    private fun whose(card: ModelScopeCatalog.ModelCard): String? =
+        (if (card.source == CommunitySource.VOICE_MODELS) card.author else card.namespace)?.lowercase(Locale.ROOT)
 
     /**
      * [words] 是搜的字：就是在找这位作者的，不折。[open] 是人点开了的那几位。[done] 是后面再没有了。
@@ -130,7 +135,7 @@ internal object CommunityRanking {
                     if (author !in folded) anchors[author] = card.key
                     true
                 }
-                wanted.any { plain(card.namespace.lowercase(Locale.ROOT)).startsWith(it) } -> true
+                wanted.any { plain(whose(card).orEmpty()).startsWith(it) } -> true
                 else -> {
                     folded[author] = (folded[author] ?: 0) + 1
                     author in open

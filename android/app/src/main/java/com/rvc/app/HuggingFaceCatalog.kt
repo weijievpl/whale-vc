@@ -71,8 +71,12 @@ internal object HuggingFaceCatalog {
     fun fileUrl(raw: String): String? = ModelScopeCatalog.httpsUrl(raw) { it in hosts.all || storage.matches(it) }
 
     /** 仓库里一个文件的地址，写的是官网。 */
-    fun fileAt(owner: String, name: String, path: String): String =
-        "https://$HOME/${repoPath(owner, name)}/resolve/main/" + path.split('/').joinToString("/") { ModelScopeCatalog.encode(it) }
+    fun fileAt(owner: String, name: String, path: String): String = "${repoPage(owner, name)}/resolve/main/${encoded(path)}"
+
+    /** 仓库里一个文件夹的网页，写的是官网。 */
+    fun folderPage(owner: String, name: String, path: String): String = "${repoPage(owner, name)}/tree/main/${encoded(path)}"
+
+    private fun encoded(path: String) = path.split('/').joinToString("/") { ModelScopeCatalog.encode(it) }
 
     /** 换成 [host] 上的同一个地址。 */
     fun onHost(url: String, host: String): String = "https://$host/" + url.removePrefix("https://$HOME/")
@@ -88,8 +92,10 @@ internal object HuggingFaceCatalog {
 
     fun repoUrl(host: String, owner: String, name: String): String = "https://$host/api/models/${repoPath(owner, name)}"
 
-    fun treeUrl(host: String, owner: String, name: String, after: String?): String =
-        repoUrl(host, owner, name) + "/tree/main?recursive=true&limit=$TREE_PAGE_SIZE" + after?.let { "&cursor=$it" }.orEmpty()
+    /** [folder] 是只看哪个文件夹，空串是整个仓库；[deep] 为 false 时只列这一层。 */
+    fun treeUrl(host: String, owner: String, name: String, after: String?, folder: String = "", deep: Boolean = true): String =
+        repoUrl(host, owner, name) + "/tree/main" + (if (folder.isEmpty()) "" else "/${encoded(folder)}") + "?recursive=$deep&limit=$TREE_PAGE_SIZE" +
+            after?.let { "&cursor=$it" }.orEmpty()
 
     /** 下一页的记号。对方把整条地址写在响应头里，只取记号，地址还是自己拼。没有下一页时为 null。 */
     fun nextCursor(link: String?): String? = nextPage.find(link.orEmpty())?.let { cursor.find(it.groupValues[1]) }?.groupValues?.get(1)
@@ -136,11 +142,15 @@ internal object HuggingFaceCatalog {
             source = CommunitySource.HUGGINGFACE,
             needsAccount = item.opt("gated").let { it == true || it is String },
             inside = inside?.kinds,
+            sole = inside?.voices?.singleOrNull(),
         )
     }
 
     /** 仓库里有几个能用的文件，只看名字；对方没给清单时没有这一项。 */
-    private class Inside(val pth: Int, val zip: Int, val index: Int) {
+    private class Inside(val voices: List<String>, val index: Int) {
+        private val zip = voices.count { ModelScopeCatalog.FileKind.of(it) == ModelScopeCatalog.FileKind.ZIP }
+        private val pth = voices.size - zip
+
         val kinds: Set<ModelScopeCatalog.FileKind>
             get() = setOfNotNull(
                 ModelScopeCatalog.FileKind.PTH.takeIf { pth > 0 }, ModelScopeCatalog.FileKind.ZIP.takeIf { zip > 0 }, ModelScopeCatalog.FileKind.INDEX.takeIf { index > 0 },
@@ -154,8 +164,9 @@ internal object HuggingFaceCatalog {
             fun of(item: JSONObject): Inside? {
                 val siblings = item.optJSONArray("siblings") ?: return null
                 val names = (0 until siblings.length()).mapNotNull { siblings.optJSONObject(it)?.text("rfilename") }
-                fun count(kind: ModelScopeCatalog.FileKind) = names.count { ModelScopeCatalog.FileKind.of(it) == kind && !VoiceNames.checkpoint(it) && !CommunityFit.runtime(it) }
-                return Inside(count(ModelScopeCatalog.FileKind.PTH), count(ModelScopeCatalog.FileKind.ZIP), count(ModelScopeCatalog.FileKind.INDEX))
+                val (indexes, voices) = names.filter { ModelScopeCatalog.FileKind.of(it) != null && !VoiceNames.checkpoint(it) && !CommunityFit.runtime(it) }
+                    .partition { ModelScopeCatalog.FileKind.of(it) == ModelScopeCatalog.FileKind.INDEX }
+                return Inside(voices, indexes.size)
             }
         }
     }

@@ -58,7 +58,8 @@ class CommunityPlazaTest {
             use(
                 CommunityPlaza(
                     scope, PlazaShelf({ File(root, "data/stars.json") }, { File(root, "lists") }) { clock },
-                    search = { ask, sort -> asked += ask to sort; answer(ask) }, look = { source, owner, name ->
+                    // 第三家在这里总是说没有，它自己的规矩在 [VoiceModelsPlazaTest] 里试。
+                    search = { ask, sort -> if (ask.lane.source == CommunitySource.VOICE_MODELS) page(ask) else { asked += ask to sort; answer(ask) } }, look = { source, owner, name ->
                         looking = true
                         slow?.await()
                         looking = false

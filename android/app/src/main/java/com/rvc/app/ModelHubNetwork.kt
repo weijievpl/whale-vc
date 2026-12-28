@@ -44,12 +44,12 @@ object ModelHubNetwork {
     /** 实测：再大的仓库，魔搭的文件列表也只给这么多条，也没有下一页。 */
     const val SERVER_LIST_LIMIT = 3_000
     private const val CONNECT_TIMEOUT_MS = 7_000
-    private const val MIRRORED_CONNECT_TIMEOUT_MS = 4_000
+    private const val SHORT_CONNECT_TIMEOUT_MS = 4_000
     private const val READ_TIMEOUT_MS = 10_000
     private const val MAX_REDIRECTS = 5
     private const val SHA256 = "^[0-9a-fA-F]{64}$"
 
-    /** 社区仓库里的一个文件。名字是只有魔搭时起的，现在两家共用，是哪家的看 [ModelScopeCatalog.ModelFile.source]。 */
+    /** 社区仓库里的一个文件。名字是只有魔搭时起的，现在几家共用，是哪家的看 [ModelScopeCatalog.ModelFile.source]。 */
     data class ModelScopeFile(
         val metadata: ModelScopeCatalog.ModelFile,
         /** Null when the public API omitted a verifiable SHA-256. Such a file cannot be downloaded. */
@@ -153,7 +153,13 @@ object ModelHubNetwork {
                 // 没读懂的（比如网关塞了一张网页）也算这个地址没答上来，换镜像再问。
                 HuggingFaceCatalog.parseSearch(response.body, response.link).also { check(!it.failed) { it.issues.first() } }
             }
+            // 那边不分怎么排，换排序时问过的几页直接拿出来用。
+            CommunitySource.VOICE_MODELS -> voiceModels.search(ask.lane.phrase, ask.page)
         }
+    }
+
+    private val voiceModels = VoiceModelsDesk { form ->
+        requestBoundedText(VoiceModelsCatalog.SEARCH, CommunitySource.VOICE_MODELS, method = "POST", form = form, maxBytes = VoiceModelsCatalog.SEARCH_BYTES).body
     }
 
     /** 直接找一个仓库；没有或没公开时返回 null。 */
@@ -167,6 +173,8 @@ object ModelHubNetwork {
                     HuggingFaceCatalog.parseRepo(requestBoundedText(HuggingFaceCatalog.repoUrl(host, namespace, name), source).body)
                         ?: error("HuggingFace仓库信息JSON无效")
                 }
+                // 那边没有「作者/仓库名」这回事。
+                CommunitySource.VOICE_MODELS -> null
             }
         } catch (_: NotFound) {
             null
@@ -176,9 +184,10 @@ object ModelHubNetwork {
     /** 官网问不通就问镜像。对方明确说没有的，换个地址也一样。 */
     private suspend inline fun <T> onHuggingFace(request: (host: String) -> T): T = HuggingFaceCatalog.hosts.ask({ it !is NotFound }, request)
 
-    private suspend fun listHuggingFaceFiles(owner: String, name: String): ModelScopeFilesResult = onHuggingFace { host ->
+    /** [folder] 是只看哪个文件夹，空串是整个仓库；[deep] 为 false 时只列这一层。 */
+    private suspend fun listHuggingFaceFiles(owner: String, name: String, folder: String = "", deep: Boolean = true): ModelScopeFilesResult = onHuggingFace { host ->
         val tree = HuggingFaceCatalog.walkTree { cursor ->
-            val page = requestBoundedText(HuggingFaceCatalog.treeUrl(host, owner, name, cursor), CommunitySource.HUGGINGFACE)
+            val page = requestBoundedText(HuggingFaceCatalog.treeUrl(host, owner, name, cursor, folder, deep), CommunitySource.HUGGINGFACE)
             JSONArray(page.body) to HuggingFaceCatalog.nextCursor(page.link)
         }
         HuggingFaceCatalog.readTree(tree.entries, owner, name, complete = tree.complete)
@@ -219,6 +228,11 @@ object ModelHubNetwork {
     suspend fun listCommunityFiles(model: ModelScopeCatalog.ModelCard, root: String = ""): ModelScopeFilesResult = when (model.source) {
         CommunitySource.MODELSCOPE -> listModelScopeFiles(model, revision = "master", root = root)
         CommunitySource.HUGGINGFACE -> withContext(Dispatchers.IO) { listHuggingFaceFiles(model.namespace, model.name) }
+        CommunitySource.VOICE_MODELS -> when (val link = model.link) {
+            // 指着一个文件的，只看它在的那一层：索引多半就放在旁边。
+            is VoiceLink.Hosted -> withContext(Dispatchers.IO) { listHuggingFaceFiles(link.owner, link.repo, link.directory, deep = link.folder) }
+            else -> ModelScopeFilesResult(emptyList(), emptyList(), listOf(CommunityFit.OUTSIDE))
+        }
     }
 
     /** Repository-oriented API for callers that only retain namespace and repository name. */
@@ -417,17 +431,21 @@ object ModelHubNetwork {
     private fun apiAddress(source: CommunitySource, raw: String): String? = when (source) {
         CommunitySource.MODELSCOPE -> raw.takeIf(ModelScopeCatalog::isAllowedApiUrl)?.let(ModelScopeCatalog::validateUrl)
         CommunitySource.HUGGINGFACE -> HuggingFaceCatalog.apiUrl(raw)
+        CommunitySource.VOICE_MODELS -> VoiceModelsCatalog.apiUrl(raw)
     }
 
     internal fun fileAddress(source: CommunitySource, raw: String): String? = when (source) {
         CommunitySource.MODELSCOPE -> ModelScopeCatalog.validateUrl(raw)
         CommunitySource.HUGGINGFACE -> HuggingFaceCatalog.fileUrl(raw)
+        // 它自己不放文件。
+        CommunitySource.VOICE_MODELS -> null
     }
 
     /** 照着仓库和路径就能写出来的下载地址；写不出合格的返回 null。 */
     internal fun fileUrl(card: ModelScopeCatalog.ModelCard, path: String): String? = when (card.source) {
         CommunitySource.MODELSCOPE -> ModelScopeCatalog.validateUrl(ModelScopeCatalog.fileUrl(card.namespace, card.name, path))
         CommunitySource.HUGGINGFACE -> HuggingFaceCatalog.fileAt(card.namespace, card.name, path)
+        CommunitySource.VOICE_MODELS -> (card.link as? VoiceLink.Hosted)?.let { HuggingFaceCatalog.fileAt(it.owner, it.repo, path) }
     }
 
     private fun requireAddress(checked: String?): String = checked ?: error("检测到不允许的URL/重定向目标")
@@ -439,6 +457,8 @@ object ModelHubNetwork {
         method: String = "GET",
         jsonBody: String? = null,
         maxBytes: Int = MAX_JSON_BYTES,
+        /** 像网页表单那样寄出去的内容，和 [jsonBody] 只用一样。 */
+        form: String? = null,
     ): HttpText = coroutineScope {
         val open = AtomicReference<HttpURLConnection?>()
         // 换了词、离开了页面，就立刻断开，不等对方把话说完。
@@ -450,7 +470,7 @@ object ModelHubNetwork {
             }
         }
         try {
-            readBoundedText(startUrl, source, method, jsonBody, maxBytes, open)
+            readBoundedText(startUrl, source, method, jsonBody ?: form, if (form == null) "application/json" else "application/x-www-form-urlencoded", maxBytes, open)
         } catch (e: java.io.IOException) {
             // 是我们自己断开的，不算对方没答上来。
             currentCoroutineContext().ensureActive()
@@ -465,7 +485,8 @@ object ModelHubNetwork {
         startUrl: String,
         source: CommunitySource,
         method: String,
-        jsonBody: String?,
+        body: String?,
+        bodyType: String,
         maxBytes: Int,
         open: AtomicReference<HttpURLConnection?>,
     ): HttpText {
@@ -479,16 +500,16 @@ object ModelHubNetwork {
                 requestMethod = method
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("User-Agent", "WhaleVC-ModelHub/1.0")
-                if (jsonBody != null) {
+                if (body != null) {
                     doOutput = true
-                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    setRequestProperty("Content-Type", "$bodyType; charset=UTF-8")
                 }
             }
             open.set(connection)
             try {
-                if (jsonBody != null) {
+                if (body != null) {
                     connection.outputStream.use { output ->
-                        output.write(jsonBody.toByteArray(Charsets.UTF_8))
+                        output.write(body.toByteArray(Charsets.UTF_8))
                     }
                 }
                 val code = connection.responseCode
@@ -501,9 +522,8 @@ object ModelHubNetwork {
                     // HuggingFace 上没有的仓库，没登录时回的是 401。
                     val missing = code == HttpURLConnection.HTTP_NOT_FOUND || source == CommunitySource.HUGGINGFACE && code == HttpURLConnection.HTTP_UNAUTHORIZED
                     if (missing) throw NotFound()
-                    require(code in 200..299) { "${source.label}请求失败（HTTP $code）" }
-                    val body = readBounded(connection, maxBytes)
-                    return HttpText(body.toString(Charsets.UTF_8), connection.getHeaderField("Link"))
+                    if (code !in 200..299) throw HttpRefused(code, waitMs(connection.getHeaderField("Retry-After")), "${source.label}请求失败（HTTP $code）")
+                    return HttpText(readBounded(connection, maxBytes).toString(Charsets.UTF_8), connection.getHeaderField("Link"))
                 }
             } finally {
                 connection.disconnect()
@@ -512,8 +532,11 @@ object ModelHubNetwork {
         error("${source.label}重定向次数超限")
     }
 
-    /** 官网连不上还有镜像，不用等满。 */
-    private fun connectTimeoutMs(source: CommunitySource): Int = if (source == CommunitySource.HUGGINGFACE) MIRRORED_CONNECT_TIMEOUT_MS else CONNECT_TIMEOUT_MS
+    /** 对方说过多少秒再来。写成日期的不认，按自己的规矩等。 */
+    private fun waitMs(header: String?): Long? = header?.trim()?.toLongOrNull()?.takeIf { it in 0L..86_400L }?.let { it * 1_000L }
+
+    /** 官网连不上还有镜像，小网站连不上还有另外两家，都不用等满。 */
+    private fun connectTimeoutMs(source: CommunitySource): Int = if (source == CommunitySource.MODELSCOPE) CONNECT_TIMEOUT_MS else SHORT_CONNECT_TIMEOUT_MS
 
     private suspend fun readBounded(connection: HttpURLConnection, maxBytes: Int): ByteArray {
         val declared = connection.contentLengthLong
