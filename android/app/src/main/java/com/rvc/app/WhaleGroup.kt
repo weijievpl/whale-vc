@@ -94,7 +94,7 @@ internal fun WhaleActionHeader(title: String, action: String, onAction: () -> Un
             fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
         )
         Row(
-            Modifier.heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
+            Modifier.heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp).clip(WhaleRadius.Medium)
                 .clickable(role = Role.Button, onClickLabel = "打开$title", onClick = onAction)
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,

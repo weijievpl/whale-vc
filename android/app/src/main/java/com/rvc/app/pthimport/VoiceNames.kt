@@ -23,10 +23,16 @@ internal object VoiceNames {
     /** RVC 给索引起名的固定开头：added_IVF1024_Flat_nprobe_1_。 */
     private val indexHead = Regex("^(?:(?:added|trained|total)[\\s_-]+(?:ivf\\d+[\\s_-]+)?|ivf\\d+[\\s_-]+)(?:flat[\\s_-]*)?(?:nprobe[\\s_-]*\\d+[\\s_-]*)?", RegexOption.IGNORE_CASE)
 
+    /** 训练工具没改过的默认名字，几百个角色的索引都叫这个，说明不了是谁的。比的是 [key] 的结果。 */
+    private val unnamed = setOf("defaultexpname", "expname", "mitest", "srcfeat")
+
     /** 训练存档：G_2333333.pth、D_2333333.pth、f0G40k.pth 之类。 */
     private val checkpoints = Regex("(f0)?[gd](_\\d+|\\d+k|_latest)\\.pth", RegexOption.IGNORE_CASE)
 
     private const val EXACT = 1000
+
+    /** 旁边的索引不超过这么多个，就算写着别的名字也先列出来。 */
+    private const val FEW_BESIDE = 3
     private const val MAX_NAME = 48
 
     /** 整理条目路径；文件夹、苹果电脑和系统留下的杂物返回 null。 */
@@ -101,13 +107,31 @@ internal object VoiceNames {
         }
     }
 
-    /** 给 [model] 手动挑索引时的先后（下标）：名字像的在前，一样像的离得近的在前。 */
-    fun ranked(model: String, indexes: List<String>): List<Int> {
-        val voice = key(full(model, ""))
-        val like = indexes.map { likeness(voice, model, it) }
-        val near = indexes.map { closeness(model, it) }
-        return indexes.indices.sortedWith(compareByDescending<Int> { like[it] }.thenByDescending { near[it] }.thenByDescending { grade(indexes[it]) })
+    /**
+     * 给 [model] 手动挑索引时的先后（下标）：放在一起的最前，别处同名的、或者在同名文件夹里的其次，其余的最后；一样的离得近的在前。
+     * [alias] 是这个音色的另一个叫法，比如文件叫 suxi、大家叫它苏茜。
+     * 几百个索引全堆在一个文件夹里时，旁边那些写着别人名字的不算「放在一起」，不然自己的那个会被埋掉。
+     */
+    fun ranked(model: String, indexes: List<String>, alias: String = ""): List<Int> {
+        val names = listOf(key(full(model, "")), key(alias)).filter { it.isNotEmpty() }.distinct()
+        val like = indexes.map { index -> names.maxOfOrNull { likeness(it, model, index) } ?: 0 }
+        val beside = indexes.map { closeness(model, it) == 2 }
+        val few = beside.count { it } <= FEW_BESIDE
+        val group = indexes.indices.map { if (beside[it] && (few || like[it] > 0 || says(indexes[it]).isEmpty())) 0 else if (like[it] > 0) 1 else 2 }
+        val shared = indexes.map { folders(model).zip(folders(it)).takeWhile { (a, b) -> a == b }.size }
+        return indexes.indices.sortedWith(
+            compareBy<Int> { group[it] }.thenByDescending { like[it] }.thenByDescending { shared[it] }.thenByDescending { grade(indexes[it]) },
+        )
     }
+
+    /** 比对用的名字：小写，去掉训练尾巴和分隔符。`Suxi_e200.pth` 和 `suxi` 一样；看不出是谁的为空。 */
+    fun stem(path: String): String = key(base(path))
+
+    /** 索引的文件名里写着谁的名字，写法同 [stem]；只有训练工具加的默认名字时为空。 */
+    fun says(index: String): String = keyOf(index)
+
+    /** 两个 [stem] 说的可能是同一个：一样，或者一个包着另一个。 */
+    fun akin(a: String, b: String): Boolean = overlap(a, b) > 0
 
     private fun owners(index: String, models: List<String>, keys: List<String>, alike: List<Int>): List<Int> {
         if (models.size == 1) return listOf(0)
@@ -136,7 +160,7 @@ internal object VoiceNames {
         return maxOf(2 * overlap(voice, keyOf(index)), byFolder)
     }
 
-    private fun keyOf(index: String): String = key(base(index).replace(indexHead, ""))
+    private fun keyOf(index: String): String = key(base(index).replace(indexHead, "")).takeUnless { it in unnamed }.orEmpty()
 
     private fun overlap(a: String, b: String): Int = when {
         a.isEmpty() || b.isEmpty() -> 0

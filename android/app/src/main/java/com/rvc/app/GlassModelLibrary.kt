@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -130,7 +131,7 @@ internal fun ModelSearchField(
                 }
                 if (unsent && onSearch != null) {
                     Box(
-                        Modifier.size(G.TOUCH_TARGET_DP.dp).clickable(role = Role.Button, onClickLabel = "搜索", onClick = onSearch),
+                        Modifier.size(G.TOUCH_TARGET_DP.dp).clip(WhaleRadius.Medium).clickable(role = Role.Button, onClickLabel = "搜索", onClick = onSearch),
                         contentAlignment = Alignment.CenterEnd,
                     ) {
                         Text("搜索", color = GlassPalette.PrimaryInk, fontSize = WhaleType.Callout, fontWeight = FontWeight(700), maxLines = 1)
@@ -164,16 +165,17 @@ internal fun ChoiceChips(
         labels.forEachIndexed { index, label ->
             val active = index == selected
             val shape = GlassPalette.PillShape
-            // 可见胶囊约 32dp，外层热区补足到 48dp（与角色菜单里的标签胶囊同一写法）。
+            val press = remember { MutableInteractionSource() }
+            // 可见胶囊约 32dp，外层热区补足到 48dp（与角色菜单里的标签胶囊同一写法）；按下的反馈只画在胶囊里，见 [pressMark]。
             Box(
                 Modifier.heightIn(min = G.TOUCH_TARGET_DP.dp)
-                    .clickable(role = Role.Tab, onClickLabel = onClickLabel(label)) { onSelect(index) }
+                    .clickable(interactionSource = press, indication = null, role = Role.Tab, onClickLabel = onClickLabel(label)) { onSelect(index) }
                     .semantics { this.selected = active },
                 contentAlignment = Alignment.Center,
             ) {
                 val ink = if (active) GlassPalette.filterChipSelectedInk() else GlassPalette.Ink2
                 Row(
-                    Modifier.clip(shape)
+                    Modifier.pressMark(press, shape)
                         .background(if (active) GlassPalette.filterChipSelectedBg() else GlassPalette.filterChipBg())
                         .border(1.dp, if (active) GlassPalette.filterChipSelectedRim() else GlassPalette.filterChipRim(), shape)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -278,7 +280,7 @@ internal fun FilterCapsule(
 internal fun ChoiceSwitch(title: String, note: String, on: Boolean, onChange: (Boolean) -> Unit) {
     val haptics = com.rvc.app.ui.design.rememberWhaleHaptics()
     Row(
-        Modifier.fillMaxWidth().heightIn(min = G.TOUCH_TARGET_DP.dp)
+        Modifier.fillMaxWidth().heightIn(min = G.TOUCH_TARGET_DP.dp).clip(WhaleRadius.Small)
             .toggleable(value = on, role = Role.Switch) {
                 haptics.toggled(it)
                 onChange(it)
@@ -467,7 +469,7 @@ internal fun CurrentVoiceMiniBar(
             Icon(painter = rememberVectorPainter(MiuixIcons.Tune), contentDescription = "音色参数", tint = GlassPalette.Ink2, modifier = Modifier.size(22.dp))
         }
         Box(
-            Modifier.size(G.TOUCH_TARGET_DP.dp)
+            Modifier.size(G.TOUCH_TARGET_DP.dp).clip(CircleShape)
                 .clickable(role = Role.Button, onClickLabel = if (running) "停止试听" else "开始试听", onClick = onTogglePreview)
                 .semantics {
                     contentDescription = if (running) "停止实时试听：$name" else "开始实时试听：$name"
@@ -651,10 +653,11 @@ internal fun RoleCardMenuDialog(
             RoleTags.EDITABLE.forEach { tag ->
                 val on = tag in editedTags
                 val chipShape = GlassPalette.PillShape
+                val press = remember { MutableInteractionSource() }
                 // 可见胶囊约 32dp，外层热区补足到 48dp。
                 Box(
                     Modifier.heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
-                        .clickable(role = Role.Checkbox, onClickLabel = if (on) "移除标签$tag" else "添加标签$tag") {
+                        .clickable(interactionSource = press, indication = null, role = Role.Checkbox, onClickLabel = if (on) "移除标签$tag" else "添加标签$tag") {
                             val next = if (on) editedTags - tag else editedTags + tag
                             editedTags = next
                             onSetTags(next)
@@ -663,7 +666,7 @@ internal fun RoleCardMenuDialog(
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
-                        Modifier.clip(chipShape)
+                        Modifier.pressMark(press, chipShape)
                             .background(if (on) GlassPalette.filterChipSelectedBg() else GlassPalette.filterChipBg())
                             .border(1.dp, if (on) GlassPalette.filterChipSelectedRim() else GlassPalette.filterChipRim(), chipShape)
                             .padding(horizontal = 12.dp, vertical = 8.dp),

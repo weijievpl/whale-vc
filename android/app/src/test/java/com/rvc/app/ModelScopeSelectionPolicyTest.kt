@@ -57,6 +57,49 @@ class ModelScopeSelectionPolicyTest {
         assertEquals("同名的照样认", "added_IVF9_Flat_nprobe_1_A.index", chosen("A.pth", "A.pth", "added_IVF9_Flat_nprobe_1_A.index", whole = false))
     }
 
+    // ---- 列表不全的大仓库。文件名照 aihobbyist/RVC_Model_Collection 里真有的写：3,000 个文件就断，一个文件夹放一个角色 ----
+
+    private val unnamed = "added_IVF3206_Flat_nprobe_1_default_exp_name_v2.index"
+
+    private fun paired(vararg paths: String, holes: Set<String> = emptySet()): Map<String, String> =
+        ModelScopeSelectionPolicy.siblingIndexes(paths.map { file(it, ModelScopeCatalog.FileKind.of(it)!!) }, whole = false, holes).mapValues { it.value.metadata.path }
+
+    @Test fun aFolderOfItsOwnIsPairedEvenWhenTheListIsCut() {
+        val yunjin = "48k（新版）/原神/中文/云堇"
+        val suxi = "40k（旧版）/绝区零（已更新1.0）/苏茜"
+        assertEquals(
+            mapOf("$yunjin/云堇.pth" to "$yunjin/$unnamed", "$suxi/suxi.pth" to "$suxi/added_IVF124_Flat_nprobe_1_suxi_v2.index"),
+            paired("$yunjin/$unnamed", "$yunjin/云堇.pth", "$suxi/added_IVF124_Flat_nprobe_1_suxi_v2.index", "$suxi/suxi.pth"),
+        )
+        for (plain in listOf("added_IVF256_Flat_nprobe_1.index", "added_IVF256_Flat_nprobe_1_mi-test.index", "trained_IVF512_Flat_nprobe_1_v2.index")) {
+            assertEquals("没写名字的都算：$plain", mapOf("voices/七七/qiqi.pth" to "voices/七七/$plain"), paired("voices/七七/qiqi.pth", "voices/七七/$plain"))
+        }
+    }
+
+    @Test fun aCutListStillNeverPairsAStranger() {
+        assertEquals("索引上写着别人的名字", emptyMap<String, String>(), paired("a/云堇/云堇.pth", "a/云堇/added_IVF9_Flat_nprobe_1_七七_v2.index"))
+        assertEquals("两个音色、一个没写名字的索引", emptyMap<String, String>(), paired("a/云堇/云堇.pth", "a/云堇/云堇2.pth", "a/云堇/$unnamed"))
+        assertEquals("两个没写名字的索引", emptyMap<String, String>(), paired("a/云堇/云堇.pth", "a/云堇/$unnamed", "a/云堇/added_IVF9.index"))
+        assertEquals("散放在最外面", emptyMap<String, String>(), paired("云堇.pth", unnamed))
+        assertEquals("里面还有别人的文件夹，外面这一对就不一定是一对", emptyMap<String, String>(), paired("a/云堇.pth", "a/$unnamed", "a/七七/qiqi.pth"))
+    }
+
+    /** 列到一半断在哪个文件夹，那里面可能还有一个 .pth 没露面。 */
+    @Test fun aFolderWithAHoleOnlyTrustsItsOwnName() {
+        val holes = setOf("a/合集", "a/云堇")
+        assertEquals("可能还有别的音色没列出来", emptyMap<String, String>(), paired("a/合集/qiqi.pth", "a/合集/$unnamed", holes = holes))
+        assertEquals("文件夹就叫这个名字，是专门给它的", mapOf("a/云堇/云堇.pth" to "a/云堇/$unnamed"), paired("a/云堇/云堇.pth", "a/云堇/$unnamed", holes = holes))
+        assertEquals("名字里带着自己的也认", mapOf("a/云堇/云堇.pth" to "a/云堇/云堇新.index"), paired("a/云堇/云堇.pth", "a/云堇/云堇新.index", holes = holes))
+    }
+
+    @Test fun holesAreWhereSomethingMayBeMissing() {
+        val files = listOf("a/1.pth", "b/2.pth").map { file(it, ModelScopeCatalog.FileKind.PTH) }
+        fun result(rejected: List<String> = emptyList(), truncated: Boolean = false) = ModelHubNetwork.ModelScopeFilesResult(files, rejected, emptyList(), truncated = truncated)
+        assertEquals(emptySet<String>(), result().holes)
+        assertEquals("断在最后一个文件夹", setOf("b"), result(truncated = true).holes)
+        assertEquals("有文件被挡下的", setOf("40k（旧版）/苏茜", ""), result(listOf("40k（旧版）/苏茜/suxi.pth (size缺失、无效或超过2GiB)", "x.pth（缺少可验证SHA-256，保留显示但禁用下载）")).holes)
+    }
+
     @Test fun namesAreComparedWithoutWhatTheTrainerAdds() {
         val mixed = arrayOf("Alice_e200_s3000.pth", "Bob.pth", "added_IVF512_Flat_nprobe_1_Alice_v2.index", "added_IVF256_Flat_nprobe_1_Bob_v2.index")
         assertEquals(mixed[2], chosen("Alice_e200_s3000.pth", *mixed))

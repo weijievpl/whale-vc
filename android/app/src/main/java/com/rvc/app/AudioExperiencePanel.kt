@@ -723,6 +723,7 @@ private fun PanelSwitchRow(title: String, note: String?, on: Boolean, onChange: 
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)
+            .clip(WhaleRadius.Small)
             .toggleable(value = on, role = Role.Switch) { next ->
                 haptics.toggled(next)
                 onChange(next)

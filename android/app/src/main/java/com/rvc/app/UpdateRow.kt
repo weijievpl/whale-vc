@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +58,7 @@ internal fun UpdateRow(vm: RvcViewModel) {
                 .fillMaxWidth()
                 // 先可点、后留白：整行都能点，不再只有文字那一条能点中。
                 .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+                .clip(WhaleRadius.Small)
                 .clickable(enabled = !busy, role = Role.Button, onClickLabel = "检查更新") {
                     busy = true
                     say("检查中…")

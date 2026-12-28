@@ -846,6 +846,7 @@ fun GlassSettingsScreen(
                     Row(
                         Modifier.fillMaxWidth()
                             .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+                            .clip(WhaleRadius.Small)
                             .semantics { stateDescription = SettingsGeometry.expandState(developerSourceOpen) }
                             .clickable(onClickLabel = SettingsGeometry.expandAction(developerSourceOpen, "内置音色源"), role = Role.Button) { developerSourceOpen = !developerSourceOpen },
                         verticalAlignment = Alignment.CenterVertically,
@@ -1787,7 +1788,7 @@ private fun GlassInfoRow(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
-                .let { if (onClick != null) it.clickable(role = Role.Button) { onClick() } else it }
+                .let { if (onClick != null) it.clip(WhaleRadius.Small).clickable(role = Role.Button) { onClick() } else it }
                 .padding(vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

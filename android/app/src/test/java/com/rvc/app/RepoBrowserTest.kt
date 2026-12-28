@@ -175,6 +175,77 @@ class RepoBrowserTest {
         assertEquals("选好的、去掉的索引、打的字都没动", listOf("a.pth", null, "a"), listOf(repos.seen.picked?.key, repos.seen.index, repos.seen.typed))
     }
 
+    /** 先摆出旧列表、选好 a.pth，做一次 [touch]，再换上 [fresh] 这份新的。 */
+    private suspend fun RepoBrowser.renewedWith(vararg fresh: String, touch: RepoBrowser.() -> Unit) {
+        opened(one)
+        close()
+        clock += PlazaHeld.FRESH_MS
+        val gate = CompletableDeferred<Unit>()
+        answer = { gate.await(); list(*fresh) }
+        opened(one)
+        pick("a.pth")
+        touch()
+        gate.complete(Unit)
+        until("换上新的") { seen.voices.all.any { it.key == fresh.first() } }
+    }
+
+    private val RepoBrowser.goingWith get() = seen.picked?.key to seen.index?.metadata?.path
+
+    @Test fun anUntouchedIndexFollowsTheNewList() = app { repos ->
+        answer = { list("a.pth", "b.pth") }
+        repos.renewedWith("new.pth", "a.pth", "a.index", "b.pth") {}
+        assertEquals("旧列表没配上，作者后来补了索引：选着的这个也跟着配上", "a.pth" to "a.index", repos.goingWith)
+        assertEquals(IndexWish.Auto, repos.seen.wish)
+    }
+
+    @Test fun anUntouchedIndexIsDroppedWhenTheNewListHasNone() = app { repos ->
+        repos.renewedWith("new.pth", "a.pth", "b.pth") {}
+        assertEquals("a.pth" to null, repos.goingWith)
+        assertFalse("不是人挑的，没了就没了", repos.seen.indexGone)
+        assertTrue(repos.mayImport())
+    }
+
+    @Test fun sayingNoIndexIsRemembered() = app { repos ->
+        answer = { list("a.pth", "b.pth", "b.index") }
+        repos.renewedWith("new.pth", "a.pth", "a.index", "b.pth", "b.index") { useIndex(null) }
+        assertEquals("人说了不用，新列表配得出来也不加回去", "a.pth" to null, repos.goingWith)
+        repos.pick("b.pth")
+        assertEquals("换一个音色就重新算", "b.pth" to "b.index", repos.goingWith)
+    }
+
+    @Test fun aHandPickedIndexIsKeptOrMissedOutLoud() {
+        app { repos ->
+            answer = { list("a.pth", "a.index", "b.pth", "b.index") }
+            repos.renewedWith("new.pth", "a.pth", "a.index", "b.pth", "b.index") { useIndex(seen.voices.indexes.single { it.metadata.path == "b.index" }) }
+            assertEquals("自己挑的，不换回自动配的", "a.pth" to "b.index", repos.goingWith)
+        }
+        root.listFiles().orEmpty().forEach { it.delete() }
+        app { repos ->
+            answer = { list("a.pth", "a.index", "b.pth", "b.index") }
+            repos.renewedWith("new.pth", "a.pth", "a.index", "b.pth") { useIndex(seen.voices.indexes.single { it.metadata.path == "b.index" }) }
+            assertEquals("作者拿掉了，不悄悄换成别的", "a.pth" to null, repos.goingWith)
+            assertTrue(repos.seen.indexGone)
+            assertFalse("也不一声不响地少装一样", repos.mayImport())
+            assertEquals(RepoBrowser.INDEX_GONE, repos.seen.refusal)
+            repos.useIndex(null)
+            assertTrue("点了「不用索引」就能下", repos.mayImport())
+            assertNull(repos.seen.refusal)
+        }
+    }
+
+    @Test fun aCutListPairsFoldersThatAreComplete() {
+        val index = "added_IVF9_Flat_nprobe_1_default_exp_name_v2.index"
+        answer = { list("x/七七/$index", "x/七七/qiqi.pth", "x/其他/$index", "x/其他/abc.pth").copy(truncated = true) }
+        for (from in listOf("刚问来的", "从手机里拿出来的")) app { repos ->
+            repos.opened(one)
+            assertEquals(
+                "$from：列到最后断掉的那个文件夹，可能还有别人没露面",
+                listOf("x/七七/qiqi.pth" to "x/七七/$index", "x/其他/abc.pth" to null), repos.seen.voices.all.map { it.key to it.index?.metadata?.path },
+            )
+            assertEquals("只问过一次", 1, asked.size)
+        }
+    }
+
     @Test fun aVoiceThatIsGoneIsNoLongerPicked() = app { repos ->
         repos.opened(one)
         repos.close()
