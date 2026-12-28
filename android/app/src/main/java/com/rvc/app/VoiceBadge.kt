@@ -55,7 +55,7 @@ internal object VoiceBadgePolicy {
 
     /** 说明不了是哪一类时为 null，改画按名字算出来的声纹。[labels] 是 [CommunityWords.labels] 认出来的类别。 */
     fun kindOf(title: String, labels: Collection<String>): Kind? = when {
-        SETS.containsMatchIn(title.replace('_', ' ')) || ("女声" in labels && "男声" in labels) -> Kind.SET
+        SETS.containsMatchIn(voiceDisplayName(title)) || ("女声" in labels && "男声" in labels) -> Kind.SET
         "唱歌" in labels -> Kind.SONG
         "女声" in labels -> Kind.FEMALE
         "男声" in labels -> Kind.MALE

@@ -80,10 +80,11 @@ class GlassPaletteColorGuardTest {
             assertEquals("撤掉的角色取色与固定色板不得复活：$gone", emptySet<String>(), src.filterValues { it.contains(gone) }.keys)
         }
         assertEquals(
-            "渐变条的颜色只由它自己和取名的地方用，不会流到别的控件上",
-            setOf("com/rvc/app/AccentBar.kt", "com/rvc/app/SettingsLayout.kt"),
+            "渐变条的颜色只由它自己、取名的地方和色板用，不会流到别的控件上",
+            setOf("com/rvc/app/AccentBar.kt", "com/rvc/app/SettingsLayout.kt", "com/rvc/app/GlassPalette.kt"),
             src.filterValues { it.contains("import com.rvc.app.theme.AccentHue\n") || it.contains("import com.rvc.app.theme.AccentHue\r\n") }.keys,
         )
+        assertEquals("色板从色带上取的只有徽章色，也只有徽章在用", setOf("com/rvc/app/VoiceBadge.kt"), src.filterValues { it.contains("GlassPalette.badgeTone(") }.keys)
     }
 
     @Test fun shellResolvesAccentThroughResolverOnly() {
