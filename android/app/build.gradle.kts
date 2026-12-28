@@ -55,8 +55,8 @@ android {
         applicationId = "com.whalevc.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 259
-        versionName = "0.9.6"
+        versionCode = 260
+        versionName = "0.9.8"
         buildConfigField("String", "GIT_BUILD_METADATA", "\"$gitBuildMetadata\"")
         buildConfigField("boolean", "DESIGN_BUILD", "false")
 
