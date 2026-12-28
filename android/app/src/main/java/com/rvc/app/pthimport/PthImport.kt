@@ -562,6 +562,8 @@ object PthImport {
         tmp: File,
         out: File,
         threads: Int = 4,
+        /** T-189：每个激活在校准语料上的最小值、最大值。 */
+        measured: (low: Map<String, Float>, high: Map<String, Float>) -> Unit = { _, _ -> },
         progress: (String, Float) -> Unit = { _, _ -> },
     ) {
         val quantized = File(tmp.path + ".int8")
@@ -569,6 +571,7 @@ object PthImport {
             progress("拼装 fp32", 0f)
             val pending = assemble(plan, weights, tplF32, tmp, quantized) { progress("拼装 fp32", 0.1f * it) }
             val ranges = calibrate(env, tmp, plan, cal, emb, threads, progress)
+            measured(ranges.low, ranges.high)
             tmp.delete()
             progress("量化", 0.85f)
             finish(plan, tplQdq, ranges, pending, quantized, out)

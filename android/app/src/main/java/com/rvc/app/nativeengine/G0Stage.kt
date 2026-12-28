@@ -24,6 +24,8 @@ internal class OnnxPieces(file: ByteBuffer) {
     private val bytes: ByteBuffer = file.duplicate().order(ByteOrder.LITTLE_ENDIAN)
     val nodes = ArrayList<Node>()
     val constants = HashMap<String, Constant>()
+    /** 图的输入，名字 → 类型和形状那一段。 */
+    val inputs = LinkedHashMap<String, Piece>()
     /** 格式版本和算子版本，切出来的小图照抄。 */
     val header = java.io.ByteArrayOutputStream()
 
@@ -36,6 +38,7 @@ internal class OnnxPieces(file: ByteBuffer) {
                 val body = Piece(part.from, part.to)
                 if (part.number == 1) nodes += node(body)
                 if (part.number == 5) constant(body)
+                if (part.number == 11) fields(body).firstOrNull { it.number == 1 }?.let { inputs[text(it)] = body }
             }
         }
     }
@@ -55,6 +58,21 @@ internal class OnnxPieces(file: ByteBuffer) {
             body = body,
             raw = fields.firstOrNull { it.number == 9 }?.let { Piece(it.from, it.to) },
         )
+    }
+
+    /** 从 [output] 往前追，到 [stops] 为止，按原来的顺序返回要用到的节点。 */
+    fun behind(output: String, stops: Set<String>): List<Node> {
+        val makers = HashMap<String, Node>()
+        for (node in nodes) for (name in node.outputs) makers[name] = node
+        val wanted = HashSet<Node>()
+        val left = ArrayDeque(listOf(output))
+        while (left.isNotEmpty()) {
+            val name = left.removeLast()
+            if (name in stops || name.isEmpty() || name in constants) continue
+            val node = makers[name] ?: throw Unfit("找不到 $name 是谁算出来的")
+            if (wanted.add(node)) left += node.inputs
+        }
+        return nodes.filter { it in wanted }
     }
 
     fun read(piece: Piece): ByteArray = ByteArray(piece.to - piece.from).also {
@@ -204,15 +222,7 @@ internal class G0Stage private constructor(
         fun cut(pieces: OnnxPieces): G0Stage {
             val makers = HashMap<String, OnnxPieces.Node>()
             for (node in pieces.nodes) for (name in node.outputs) makers[name] = node
-            val wanted = HashSet<OnnxPieces.Node>()
-            val left = ArrayDeque(listOf(OUTPUT))
-            while (left.isNotEmpty()) {
-                val name = left.removeLast()
-                if (name == INPUT || name.isEmpty() || name in pieces.constants) continue
-                val node = makers[name] ?: throw OnnxPieces.Unfit("找不到 $name 是谁算出来的")
-                if (wanted.add(node)) left += node.inputs
-            }
-            val nodes = pieces.nodes.filter { it in wanted }
+            val nodes = pieces.behind(OUTPUT, setOf(INPUT))
             val layers = arrayOfNulls<OnnxPieces.Node>(LAYERS)
             for (node in nodes.filter { it.op == "Conv" }) {
                 val (block, half, unit) = LAYER.matchEntire(node.name)?.destructured ?: throw OnnxPieces.Unfit("多出一层卷积 ${node.name}")
@@ -269,7 +279,7 @@ internal class G0Stage private constructor(
             return FloatArray(numbers.size) { numbers[it].toFloat() * scale[it / each] }
         }
 
-        private fun tensorInfo(name: String, dims: List<Int>): ByteArray {
+        internal fun tensorInfo(name: String, dims: List<Int>): ByteArray {
             val shape = PthImport.Pb()
             for (size in dims) shape.bytes(1, PthImport.Pb().apply { int(1, size.toLong()) }.out())
             val tensor = PthImport.Pb().apply { int(1, PthImport.FLOAT.toLong()); bytes(2, shape.out()) }

@@ -262,7 +262,8 @@ import xml.etree.ElementTree as ET
 # T-187 PR 3：校准会话关掉内存池前后，范围和成品逐字节一样；开关关不掉也照样导入
 # T-187 PR 4：声码器测速桩，真实模板切出来的一级与 C++ 内核对答案、两种算法过 ASan 与模拟半精度、报告与过线判定
 # T-189 PR 1：整个声码器的 C++ 内核，六种真实模板照 ONNX 定义对答案、分块接着解、断开就从头、坏文件不打开、过 ASan 和线程检查
-DEFAULT_MIN_TESTS = 3202
+# T-189 PR 2：导入时做两档共用的半精度权重、装不下就记原因、旧音色重新导入只多一个文件、前半张图切得干净
+DEFAULT_MIN_TESTS = 3207
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

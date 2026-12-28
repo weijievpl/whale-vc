@@ -108,7 +108,7 @@ class BuildKey private constructor(
 
     companion object {
         /** 导出器修订：转换逻辑改变（影响产物字节）时递增，进程内缓存随之失效。 */
-        const val EXPORTER_REV = 1
+        const val EXPORTER_REV = 2
 
         fun of(
             pthSha256: String,

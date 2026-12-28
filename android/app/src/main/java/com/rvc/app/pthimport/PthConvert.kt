@@ -17,6 +17,7 @@ import android.os.StatFs
 import com.rvc.app.ArchivePathSafety
 import com.rvc.app.PlainWords
 import com.rvc.app.PthImportProgress
+import com.rvc.app.RvcDiagnostics
 import java.io.File
 import java.io.InputStream
 import java.nio.file.Files
@@ -292,6 +293,8 @@ object PthConvert {
             val tiers = PthTierPolicy.selected(preferredTier, buildBothTiers).map { tier ->
                 tier to PthInstall.suffixes[if (tier == "std") 0 else 1]
             }
+            // T-189：快速声码器的权重两档共用，跟着第一档做一次。
+            val decoder = DecoderImport.start(staged, info.vocoder, info.f0 != 0, DecoderShape.of(base))
             for ((tierIndex, tierAndSuffix) in tiers.withIndex()) {
                 val (tier, suffix) = tierAndSuffix
                 val tierName = if (tier == "std") "标准档" else "省电档 / 高音质档"
@@ -301,10 +304,14 @@ object PthConvert {
                 val tmp = File(work, "tmp_f32.onnx")
                 val out = File(staged, vid + suffix)
                 PthImport.build(
-                    env, plan, { sink -> PthImport.weightsToSink(pth, plan, sink) },
-                    kit.tplF32(tier), kit.tplQdq(tier), cal, emb, tmp, out, threads,
+                    env, plan, { sink -> PthImport.weightsToSink(pth, plan, if (tierIndex == 0) decoder.beside(sink) else sink) },
+                    kit.tplF32(tier), kit.tplQdq(tier), cal, emb, tmp, out, threads, decoder::measured,
                 ) { _, fraction ->
                     progress(buildLabel, if (buildBothTiers) PthImportProgress.tierPercent(tierIndex, fraction) else PthTierPolicy.singleTierPercent(fraction))
+                }
+                if (tierIndex == 0) {
+                    val why = decoder.finish(kit.tplF32(tier))
+                    RvcDiagnostics.record("快速声码器的权重：${why?.let { "没有做（$it）" } ?: "做好了，两档共用"}")
                 }
                 if (!out.isFile || out.length() <= 0) fail(PthImportErrors.ERR_CONVERT, "转换产物为空（$tierName）")
                 val validationPct = if (!buildBothTiers) 97 else if (tier == "std") 55 else 95
