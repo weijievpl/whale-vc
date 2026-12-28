@@ -27,6 +27,12 @@ class CustomThemeStore(private val context: Context) {
         private val _overlay = MutableStateFlow(ThemeColorPolicies.DEFAULT_OVERLAY)
         val overlayAlpha = _overlay.asStateFlow()
         private fun changed() { _changes.value++ }
+        private val _photos = MutableStateFlow(0L)
+        /** 照片换过几次。只换强调色时不变，不用把照片重新读一遍、磨一遍。 */
+        val photoChanges = _photos.asStateFlow()
+        private val _touched = MutableStateFlow<Int?>(null)
+        /** 手指底下的强调色，选定以后就是选定的那个；恢复默认后为 null。只在内存里，全站的颜色跟着它变（见 AccentTide）。 */
+        internal val touched = _touched.asStateFlow()
     }
     private val prefs=AppPrefs.of(context, PrefStore.CUSTOM_THEME)
     init { _blur.value=ThemeColorPolicies.clampBlur(prefs.getFloat("blur",8f)); _overlay.value=ThemeColorPolicies.clampOverlay(prefs.getFloat("overlay",ThemeColorPolicies.DEFAULT_OVERLAY)) }
@@ -37,7 +43,7 @@ class CustomThemeStore(private val context: Context) {
     fun setBlur(value:Float){ val v=ThemeColorPolicies.clampBlur(value); prefs.edit().putFloat("blur",v).apply(); _blur.value=v }
     fun setOverlay(value:Float){ val v=ThemeColorPolicies.clampOverlay(value); prefs.edit().putFloat("overlay",v).apply(); _overlay.value=v }
     /** 只移除照片和从照片里取的颜色；用户自己选的强调色不动，要还原有单独的「默认珊瑚 / 默认陶土」。 */
-    fun removePhoto(){ imageFile.delete(); prefs.edit().remove("photo_color").apply(); changed() }
+    fun removePhoto(){ imageFile.delete(); prefs.edit().remove("photo_color").apply(); _photos.value++; changed() }
     /** 导入结果：成功（可能没提取到主色）或失败原因。 */
     sealed interface ImportResult {
         data class Ok(val extractedColor:Int?) : ImportResult
@@ -60,6 +66,7 @@ class CustomThemeStore(private val context: Context) {
             for(i in pixels.indices){ val x=(i%256)*w/256; val y=(i/256)*h/256; pixels[i]=bitmap.getPixel(x.coerceAtMost(w-1),y.coerceAtMost(h-1)) }
             val extracted=ThemeColorPolicies.medianCut(pixels,5).firstOrNull()
             if (extracted != null) prefs.edit().putInt("photo_color",extracted).apply()
+            _photos.value++
             changed()
             ImportResult.Ok(extracted)
         } catch (e: java.io.IOException) {
@@ -67,7 +74,10 @@ class CustomThemeStore(private val context: Context) {
         } finally { bitmap.recycle() }
     }
     fun accentColor():Int?=if(prefs.contains("accent")) prefs.getInt("accent",0).takeIf { (it ushr 24) != 0 } else null
+    /** 还在拖：全站先变过去看看，不写盘。松手时由 [setAccent] 存下来。 */
+    fun previewAccent(color:Int){ _touched.value=color }
     fun setAccent(color:Int){
+        _touched.value=color.takeIf { (it ushr 24) != 0 }
         if ((color ushr 24) == 0) { prefs.edit().remove("accent").apply(); changed(); return }
         prefs.edit().remove("photo_color").putInt("accent",color).apply(); changed()
     }

@@ -32,13 +32,15 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
+import com.rvc.app.theme.CustomThemeStore
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** 一整套外观：材质、深浅、强调色、材质档。四样永远一起换，不会出现换了一半的画面。 */
+/** 一整套外观：材质、深浅、强调色、材质档。四样永远一起换，不会出现换了一半的画面；只有强调色变了，就只流过去一个颜色。 */
 internal data class WhaleLook(
     val skin: String,
     val mode: String,
@@ -97,6 +99,24 @@ internal class LookFader<L : Any, P : Any>(first: L) {
         if (smooth && old != null) fade(progress) { progress = it }
         old = null
     }
+
+    /** 底下已经自己换好了，不用盖旧画面。 */
+    fun settle(to: L) {
+        shown = to
+    }
+}
+
+/** 换成 [to]：只差一个强调色的，由 [tide] 流过去；材质、深浅也变了，或者旧画面还没淡完，就整个换。 */
+internal suspend fun <P : Any> LookFader<WhaleLook, P>.wear(
+    to: WhaleLook,
+    smooth: Boolean,
+    tide: AccentTide,
+    shoot: suspend () -> P?,
+    fade: suspend (from: Float, each: (Float) -> Unit) -> Unit,
+) {
+    if (old != null || shown.copy(accent = to.accent) != to) return show(to, smooth, shoot, fade)
+    tide.flow(to.accent, calm = !smooth)
+    settle(to)
 }
 
 /** 外壳用的那一个：想要的外观一变，就换过去。 */
@@ -104,14 +124,20 @@ internal class LookFader<L : Any, P : Any>(first: L) {
 internal fun rememberLookFader(wanted: WhaleLook, reduceMotion: Boolean): LookFader<WhaleLook, ImageBitmap> {
     val view = LocalView.current
     val fader = remember { LookFader<WhaleLook, ImageBitmap>(wanted) }
+    val tide = remember { AccentTide(painted = { GlassPalette.worn }, paint = GlassPalette::tint) }
     LaunchedEffect(fader, view, wanted, reduceMotion) {
         if (wanted != fader.shown) UiFrameContext.noteAction("切换外观", SystemClock.uptimeMillis())
-        fader.show(
+        fader.wear(
             to = wanted,
             smooth = !reduceMotion,
+            tide = tide,
             shoot = { view.picture() },
             fade = { from, each -> fadeOldLook(from, each) },
         )
+        // 换好以后，跟着手指底下还没选定的颜色走。选定了会从上面再来一遍，那时已经在这个颜色上了。
+        CustomThemeStore.touched.collectLatest { argb ->
+            if (argb != null) tide.flow(ThemeAccentResolver.resolve(ThemeAccentInputs(wanted.skin, wanted.mode, argb, photoColor = null)), calm = reduceMotion)
+        }
     }
     return fader
 }

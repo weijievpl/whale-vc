@@ -10,7 +10,7 @@ import kotlin.math.log10
 /**
  * 社区搜索结果怎么摆（纯 JVM，只看搜索时已经拿到的名字、标签和数字，不为它多问一次网络）。
  *
- * 不推荐谁，也不藏谁：不像音色的沉到这一批的最后，一位作者连着传了几百个的先折起来，点一下就全展开。
+ * 不推荐谁，也不藏谁：不像音色的沉到这一批的最后，一位作者连着传了几百个的先折起来，点一下就在原处摆出来。
  */
 internal object CommunityRanking {
     /** 为什么往后放。[label] 写在卡片上；为 null 的卡片上已经另有说明。 */
@@ -103,10 +103,15 @@ internal object CommunityRanking {
     /** 全搜完了，一共也没几个的，全摆出来，不折。 */
     const val FEW = 10
 
-    /** 一位作者折起来的 [count] 个，写在他先摆出来的最后一张卡上。[open] 是点开了。 */
-    data class Fold(val author: String, val count: Int, val open: Boolean)
+    /** 点开以后，框里一次先摆这么多个，再多的一批一批往下加：有人一口气传了几百个。 */
+    const val BOX = 10
 
-    /** [cards] 是该摆出来的；[folds] 按卡片的 key 找那张卡上要写的。 */
+    /** 一位作者折起来的 [rest]，跟着他先摆出来的最后一张卡。[open] 是点开了：就摆在那张卡里的框中，列表别处不再出现。 */
+    data class Fold(val author: String, val rest: List<ModelScopeCatalog.ModelCard>, val open: Boolean) {
+        val count: Int get() = rest.size
+    }
+
+    /** [cards] 是列表里一张张摆的；[folds] 按卡片的 key 找那张卡里折着的。两边合起来一个不少，也没有哪个出现两次。 */
     class Crowd(val cards: List<ModelScopeCatalog.ModelCard>, val folds: Map<String, Fold>)
 
     /** VoiceModels 上没写是谁传的，各算各的，不能当成同一个人。 */
@@ -124,7 +129,7 @@ internal object CommunityRanking {
         val wanted = words.orEmpty().lowercase(Locale.ROOT).split(' ').map(::plain).filter { it.length >= 3 && it != "rvc" }
         val had = HashMap<Pair<Int, String>, Int>()
         val anchors = HashMap<String, String>()
-        val folded = HashMap<String, Int>()
+        val folded = LinkedHashMap<String, MutableList<ModelScopeCatalog.ModelCard>>()
         val shown = cards.filterIndexed { i, card ->
             val author = authorOf(card)
             val spot = i / WINDOW to author
@@ -137,12 +142,12 @@ internal object CommunityRanking {
                 }
                 wanted.any { plain(whose(card).orEmpty()).startsWith(it) } -> true
                 else -> {
-                    folded[author] = (folded[author] ?: 0) + 1
-                    author in open
+                    folded.getOrPut(author) { ArrayList() }.add(card)
+                    false
                 }
             }
         }
-        return Crowd(shown, folded.entries.associate { (author, count) -> anchors.getValue(author) to Fold(author, count, author in open) })
+        return Crowd(shown, folded.entries.associate { (author, rest) -> anchors.getValue(author) to Fold(author, rest, author in open) })
     }
 
     private fun plain(name: String) = name.filter(Char::isLetterOrDigit)

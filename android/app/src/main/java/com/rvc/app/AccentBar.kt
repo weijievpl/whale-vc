@@ -4,6 +4,7 @@
  */
 package com.rvc.app
 
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,7 +27,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -39,15 +39,18 @@ import top.yukonga.miuix.kmp.basic.Text
 /**
  * T-129 强调色：横向长椭圆的全光谱渐变条，取代六颗固定圆点。
  *
- * - 拖动时只有圆钮和标题下那行读数跟着变，松手才换全站的颜色，整个界面不会在手指底下一帧一帧地重排。
- * - 色带只画一次，圆钮自成一层（[SlideBar]）；拖动中不新建任何画笔。
+ * - T-173：拖到哪里，全站的颜色就跟到哪里（[onPreview] 只改内存里的颜色，见 [AccentTide]）；松手或点一下才由 [onPick] 存下来。
+ * - 点一下，圆钮带着弹性滑过去；恢复默认也是滑回去。
+ * - 色带只画一次，圆钮自成一层（[SlideBar]）；拖动中这里不重组，也不新建任何画笔。
  * - 颜色全部来自 [AccentHue]，亮度锁死，拖到哪里都看得清字。旧版本存下的颜色原样保留，圆钮停在它的色相上，直到再次拖动。
  * - 「默认珊瑚 / 默认陶土」只在自己选过颜色时出现，点了一定有变化。
  */
 @Composable
-internal fun AccentBar(chosen: Int?, fromPhoto: Boolean, skin: String, onPick: (Int) -> Unit, onReset: () -> Unit) {
-    val resting = chosen ?: GlassPalette.Primary.toArgb()
-    val status = SettingsGeometry.accentStatus(chosen, fromPhoto, skin)
+internal fun AccentBar(chosen: Int?, photo: Int?, skin: String, onPreview: (Int) -> Unit, onPick: (Int) -> Unit, onReset: () -> Unit) {
+    val mode = GlassPalette.themeMode
+    // 定下来的颜色。全站正画着的可能还在过渡，圆钮不能拿它当位置，不然会跟着走一段弯路。
+    val resting = remember(chosen, photo, skin, mode) { ThemeAccentResolver.resolve(ThemeAccentInputs(skin, mode, chosen, photo)).primary }
+    val status = SettingsGeometry.accentStatus(chosen, fromPhoto = photo != null, skin)
     // 手指底下还没定下来的颜色，0 表示没有。选中的颜色落定（chosen 变了）时换一个新的，读数不会闪回旧名字。
     val preview = remember(chosen) { mutableIntStateOf(0) }
     var dragging by remember { mutableStateOf(false) }
@@ -76,13 +79,14 @@ internal fun AccentBar(chosen: Int?, fromPhoto: Boolean, skin: String, onPick: (
             valueRange = 0f..1f,
             onValueChange = { at ->
                 preview.intValue = AccentHue.argbAt(at)
-                if (!dragging) onPick(preview.intValue)
+                if (dragging) onPreview(preview.intValue) else onPick(preview.intValue)
             },
             modifier = Modifier.drawCached(AccentBand(GlassPalette.accentBandRim(), rtl), accentBandDraw),
             step = AccentHue.STEP,
             height = SettingsGeometry.ACCENT_BAR_HEIGHT_DP.dp,
             pad = (SettingsGeometry.ACCENT_KNOB_DP / 2f).dp,
             heldScale = 1.1f,
+            glide = KnobGlide,
             onDragState = { down ->
                 dragging = down
                 if (!down && preview.intValue != 0) onPick(preview.intValue)
@@ -99,6 +103,9 @@ internal fun AccentBar(chosen: Int?, fromPhoto: Boolean, skin: String, onPick: (
         }
     }
 }
+
+/** 圆钮滑过去的手感：过一点头，再回来停住。 */
+private val KnobGlide = spring<Float>(dampingRatio = .7f, stiffness = 280f, visibilityThreshold = .0005f)
 
 /** 标题下的读数单独一块：拖动时一秒变几十次，只重组这一行字。字色按预览中的颜色推导，任何颜色都 ≥ 4.5:1。 */
 @Composable

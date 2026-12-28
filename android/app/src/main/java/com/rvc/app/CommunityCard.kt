@@ -4,11 +4,18 @@
  */
 package com.rvc.app
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,10 +33,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -50,10 +61,11 @@ internal fun CommunityCard(
     starred: Boolean,
     dated: Boolean,
     onStar: () -> Unit,
-    onClick: () -> Unit,
+    /** 打开一个仓库：这一张，或者框里的哪一个。 */
+    onOpen: (ModelScopeCatalog.ModelCard) -> Unit,
     /** 按下载或收藏排的时候第几名，见 [PlazaView.ranks]。 */
     rank: Int? = null,
-    /** 这位作者还有几个折着，见 [PlazaView.folds]。 */
+    /** 这位作者折着的别的音色，见 [PlazaView.folds]。 */
     fold: CommunityRanking.Fold? = null,
     onFold: () -> Unit = {},
 ) {
@@ -65,7 +77,7 @@ internal fun CommunityCard(
             .materialEdge(shape, 1.dp)
             .border(1.dp, GlassPalette.libraryCardRimBrush(), shape)
             .materialPress(shape, interaction, 1.dp)
-            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClickLabel = if (card.outside) "到浏览器里打开原页" else "查看仓库文件", onClick = onClick)
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClickLabel = openLabel(card), onClick = { onOpen(card) })
             .padding(start = 16.dp, top = 8.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -94,7 +106,59 @@ internal fun CommunityCard(
         FlowRow(Modifier.padding(end = 16.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             tags.forEach { HueTag(it.text, it.hue) }
         }
-        fold?.let { ModelActionPill(CommunityCardText.fold(it), onClick = onFold) }
+        if (fold != null) FoldedVoices(fold, dated, onFold, onOpen)
+    }
+}
+
+private fun openLabel(card: ModelScopeCatalog.ModelCard) = if (card.outside) "到浏览器里打开原页" else "查看仓库文件"
+
+/** 「这位作者还有几个」，点开就在按钮底下的框里摆出来：列表别处不会再有，也不夹着别人的。 */
+@Composable
+private fun FoldedVoices(fold: CommunityRanking.Fold, dated: Boolean, onFold: () -> Unit, onOpen: (ModelScopeCatalog.ModelCard) -> Unit) {
+    val still = LocalGlassReduceMotion.current
+    Column {
+        ModelActionPill(CommunityCardText.fold(fold), onClick = onFold)
+        AnimatedVisibility(
+            visible = fold.open,
+            enter = if (still) fadeIn(snap()) else expandVertically() + fadeIn(),
+            exit = if (still) fadeOut(snap()) else shrinkVertically() + fadeOut(),
+        ) {
+            var room by rememberSaveable(fold.author) { mutableIntStateOf(CommunityRanking.BOX) }
+            Column(
+                Modifier.padding(top = 8.dp, end = 16.dp).fillMaxWidth().clip(WhaleRadius.Medium).background(GlassPalette.neutralFill())
+                    // 点在行与行的缝里不算点了外面那张卡。
+                    .pointerInput(Unit) { detectTapGestures { } },
+            ) {
+                fold.rest.take(room).forEachIndexed { index, card ->
+                    key(card.key) {
+                        if (index > 0) WhaleHairline(Modifier.padding(horizontal = 12.dp))
+                        FoldedVoice(card, dated) { onOpen(card) }
+                    }
+                }
+                val left = fold.count - room
+                if (left > 0) Row(Modifier.padding(horizontal = 12.dp)) { ModelActionPill(CommunityCardText.foldMore(left), onClick = { room += CommunityRanking.BOX }) }
+            }
+        }
+    }
+}
+
+/** 框里的一个音色：一枚声纹、名字和一行说明。同一位作者的，不用每行再写一遍是谁。 */
+@Composable
+private fun FoldedVoice(card: ModelScopeCatalog.ModelCard, dated: Boolean, onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+            .clickable(role = Role.Button, onClickLabel = openLabel(card), onClick = onOpen)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RepoBadge(card, 28.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            val title = remember(card) { VoiceTitles(card).ofRepo().text }
+            Text(title, color = GlassPalette.Ink, fontSize = WhaleType.Callout, fontWeight = FontWeight(600), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val brief = remember(card, dated) { CommunityCardText.brief(card, dated) }
+            if (brief != null) Text(brief, color = GlassPalette.Ink2, fontSize = WhaleType.Micro, style = WhaleType.Tabular, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

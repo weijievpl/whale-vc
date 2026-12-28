@@ -4,6 +4,7 @@
  */
 package com.rvc.app
 
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -13,6 +14,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
@@ -42,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.rvc.app.ui.design.WhaleHaptic
 import com.rvc.app.ui.design.WhaleHapticPolicy
 import com.rvc.app.ui.design.rememberWhaleHaptics
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -91,6 +95,7 @@ internal fun WhaleSlider(
  * - [step] 大于 0 时先吸附再回写，同一格不重复写；圆钮自己始终跟手（T-121），一格一格的只有数值。
  * - 圆钮的位置与缩放只在绘制阶段读，整条自成一层：拖动时每帧只重画这一小条。[paint] 收到的就是这两个数，里面同样不新建对象。
  * - 读屏把它念成一根可调的进度条：名称、当前值、量程、步进都来自同一份参数。
+ * - 给了 [glide]，点一下就按它滑过去，数值从别处改了（比如恢复默认）也滑过去；不给就是干脆的一小段。
  */
 @Composable
 internal fun SlideBar(
@@ -105,6 +110,7 @@ internal fun SlideBar(
     height: Dp = RackGeometry.SLIDER_HEIGHT_DP.dp,
     pad: Dp = RackGeometry.SLIDER_THUMB_PAD_DP.dp,
     heldScale: Float = 1.18f,
+    glide: AnimationSpec<Float>? = null,
     onDragState: (Boolean) -> Unit = {},
     paint: DrawScope.(at: Float, grow: Float) -> Unit,
 ) {
@@ -116,9 +122,11 @@ internal fun SlideBar(
     val send by rememberUpdatedState(onValueChange)
     val notifyDrag by rememberUpdatedState(onDragState)
     val calm by rememberUpdatedState(LocalGlassReduceMotion.current)
+    val travel by rememberUpdatedState(glide)
     val haptics = rememberWhaleHaptics()
     val scope = rememberCoroutineScope()
     val thumb = remember(scope) { SliderThumb(scope) }
+    SideEffect { thumb.tell(RackSliderMath.fraction(shown, min, max), glide.takeUnless { calm }) }
     var dragging by remember { mutableStateOf(false) }
     val grow = animateFloatAsState(
         targetValue = if (dragging) heldScale else 1f,
@@ -149,7 +157,7 @@ internal fun SlideBar(
                             val next = RackSliderMath.snap(sliderValueAt(at.x, pad.toPx(), min, max, rtl) ?: return@detectTapGestures, min, max, step)
                             if (next == held) return@detectTapGestures
                             haptics.perform(WhaleHaptic.PICK)
-                            thumb.settle(resting = RackSliderMath.fraction(held, min, max), to = RackSliderMath.fraction(next, min, max), calm = calm)
+                            thumb.settle(resting = RackSliderMath.fraction(held, min, max), to = RackSliderMath.fraction(next, min, max), calm = calm, glide = travel)
                             send(next)
                         }
                     }
@@ -201,9 +209,9 @@ internal fun SlideBar(
     }
 }
 
-/** 圆钮（或槽的两端）此刻的圆心：两端各让出 [padPx]；从右往左排版时镜像。 */
+/** 圆钮（或槽的两端）此刻的圆心：两端各让出 [padPx]，弹过头也不越出去；从右往左排版时镜像。 */
 internal fun DrawScope.slideSpot(fraction: Float, padPx: Float, rtl: Boolean): Offset {
-    val x = padPx + (size.width - 2f * padPx).coerceAtLeast(0f) * fraction
+    val x = padPx + (size.width - 2f * padPx).coerceAtLeast(0f) * fraction.coerceIn(0f, 1f)
     return Offset(if (rtl) size.width - x else x, center.y)
 }
 
@@ -215,38 +223,69 @@ private fun PointerInputScope.sliderValueAt(x: Float, padPx: Float, min: Float, 
 
 /**
  * 圆钮此刻画在槽的哪里（0..1）。没人碰时跟着数值走；按着时跟手，格与格之间也不跳；
- * 松手或点一下，从眼前的位置滑到吸附好的那一格，再交还给数值。
+ * 松手或点一下，从眼前的位置滑到吸附好的那一格，等新数值真的到了再交还给它，中途不会退回旧位置。
  */
 internal class SliderThumb(private val scope: CoroutineScope) {
     /** NaN 表示没人碰，跟着数值走。 */
     private val live = mutableFloatStateOf(Float.NaN)
-    private var glide: Job? = null
+    private var sliding: Job? = null
+
+    /** 数值最近一次报上来的位置；还没报过是 NaN。 */
+    private var told = Float.NaN
 
     fun position(resting: Float): Float = live.floatValue.let { if (it.isNaN()) resting else it }
 
     fun follow(finger: Float) {
-        glide?.cancel()
+        sliding?.cancel()
         live.floatValue = finger
     }
 
-    /** [resting] 是数值原来的位置，[to] 是刚写出去的那一格。新数值要晚一两帧才回来，这段时间由这里占着位置，不会往回闪；[calm] 时直接到位。 */
-    fun settle(resting: Float, to: Float, calm: Boolean) {
+    /** 数值报一声自己在哪，每次重组完都会来。给了 [glide]，没人碰的时候变了也滑过去，不跳。 */
+    fun tell(resting: Float, glide: AnimationSpec<Float>? = null) {
+        val before = told
+        told = resting
+        if (glide != null && live.floatValue.isNaN() && !before.isNaN() && before != resting) settle(before, resting, calm = false, glide)
+    }
+
+    /**
+     * [resting] 是数值原来的位置，[to] 是刚写出去的那一格。新数值要晚几帧才回来，这段时间由这里占着位置，不会往回闪；[calm] 时直接到位。
+     * 等了 [HOLD_MS] 还没来，就是没收下（比如引擎把它改小了），也从这里滑回数值真正的位置。
+     */
+    fun settle(resting: Float, to: Float, calm: Boolean, glide: AnimationSpec<Float>? = null) {
         val from = if (calm) to else position(resting)
-        glide?.cancel()
+        sliding?.cancel()
         if (from.isNaN() || to.isNaN()) return release()
         live.floatValue = from
-        glide = scope.launch {
-            animate(from, to, animationSpec = tween(SETTLE_MS)) { now, _ -> live.floatValue = now }
+        val before = told
+        val how: AnimationSpec<Float> = if (calm || glide == null) tween(SETTLE_MS) else glide
+        sliding = scope.launch {
+            animate(from, to, animationSpec = how) { now, _ -> live.floatValue = now }
+            var since = Long.MIN_VALUE
+            while (told == before && astray(to)) {
+                val at = withFrameNanos { it }
+                if (since == Long.MIN_VALUE) since = at
+                if (at - since >= HOLD_MS * 1_000_000L) break
+            }
+            if (!calm && astray(to)) animate(to, told, animationSpec = how) { now, _ -> live.floatValue = now }
             live.floatValue = Float.NaN
         }
     }
 
+    /** 数值还不在 [at]。 */
+    private fun astray(at: Float): Boolean = !told.isNaN() && abs(told - at) > CLOSE
+
     fun release() {
-        glide?.cancel()
+        sliding?.cancel()
         live.floatValue = Float.NaN
     }
 
     companion object {
         const val SETTLE_MS = 120
+
+        /** 最多等新数值这么久。 */
+        const val HOLD_MS = 400L
+
+        /** 差得比这还小，肉眼看不出来。 */
+        private const val CLOSE = .002f
     }
 }

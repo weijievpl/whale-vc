@@ -4,6 +4,7 @@
  */
 package com.rvc.app
 
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.BroadcastFrameClock
 import com.rvc.app.audio.ModelVoiceCard
 import com.rvc.app.nativeengine.LiveVoiceParams
@@ -163,6 +164,68 @@ class WhaleSliderTest {
         rig.thumb.settle(resting = .5f, to = Float.NaN, calm = false)
         assertEquals("量程算不出位置就不动", .4f, rig.thumb.position(.4f), 0f)
     }
+
+    /** T-173：老板抓到的抽搐——圆钮滑到了，新数值还没回来，就先弹回旧位置，再跳过去。 */
+    @Test fun theThumbWaitsForTheNewValueInsteadOfFlashingBack() = Rig().use { rig ->
+        for (glide in listOf(null, bouncy)) {
+            rig.thumb.tell(.2f)
+            rig.thumb.settle(resting = .2f, to = .8f, calm = false, glide = glide)
+            val path = rig.run(700, resting = .2f)
+            val there = path.indexOfFirst { it >= .8f - 1e-3f }
+            assertTrue("半秒内滑到", there in 3..60)
+            assertTrue("到了就守在那里，不退回去：$path", path.drop(there).all { it >= .78f })
+            assertTrue("去的路上不回头", path.take(there + 1).zipWithNext().all { (a, b) -> b >= a })
+            rig.thumb.tell(.8f)
+            assertEquals(setOf(.8f), rig.run(5 * FRAME_MS, resting = .8f).toSet())
+        }
+    }
+
+    /** 写出去的数值没被收下（引擎把它改小了）：等一小会儿，再滑回真正的位置，不能永远停在假的地方。 */
+    @Test fun aValueThatIsNotTakenSendsTheThumbBack() = Rig().use { rig ->
+        rig.thumb.tell(.2f)
+        rig.thumb.settle(resting = .2f, to = .8f, calm = false)
+        val path = rig.run(SliderThumb.SETTLE_MS + SliderThumb.HOLD_MS + SliderThumb.SETTLE_MS + 10 * FRAME_MS, resting = .2f)
+        assertEquals("最后停在真正的数值上", .2f, path.last(), 0f)
+        assertTrue("回去也是滑的，不跳", path.zipWithNext().all { (a, b) -> kotlin.math.abs(a - b) < .15f })
+        rig.thumb.settle(resting = .2f, to = .8f, calm = false)
+        rig.run(48, resting = .2f)
+        rig.thumb.tell(.5f)
+        assertEquals("改成了别的，就停到别的上", .5f, rig.run(400, resting = .5f).last(), 0f)
+    }
+
+    /** 恢复默认这样从别处改了数值：给了手感的滑过去，没给的照旧直接到位；手指按着时谁也不插手。 */
+    @Test fun aChangeFromOutsideGlidesOnlyWhenAsked() = Rig().use { rig ->
+        rig.thumb.tell(.3f, bouncy)
+        assertEquals("第一次出现就在自己的位置上，不从别处飞过来", .3f, rig.thumb.position(.3f), 0f)
+        rig.thumb.tell(.7f, bouncy)
+        assertEquals("从原来的位置出发", .3f, rig.thumb.position(.7f), 0f)
+        val path = rig.run(700, resting = .7f)
+        assertTrue("过一点头就回来：${path.max()}", path.max() in .701f..<.74f)
+        assertEquals(.7f, path.last(), 0f)
+        rig.thumb.tell(.1f)
+        assertEquals("别的滑杆还是直接到位", .1f, rig.thumb.position(.1f), 0f)
+        rig.thumb.follow(.45f)
+        rig.thumb.tell(.9f, bouncy)
+        assertEquals("手指还按着", setOf(.45f), rig.run(200, resting = .9f).toSet())
+    }
+
+    /** 点着玩一样连点：每次都从眼前的位置接着走，没有一帧跳开。 */
+    @Test fun tappingAgainAndAgainNeverJumps() = Rig().use { rig ->
+        rig.thumb.tell(.1f, bouncy)
+        var told = .1f
+        val path = ArrayList<Float>()
+        for (to in listOf(.9f, .2f, .6f, .05f, .95f)) {
+            rig.thumb.settle(resting = told, to = to, calm = false, glide = bouncy)
+            path += rig.run(5 * FRAME_MS, resting = told)
+            rig.thumb.tell(to, bouncy)
+            told = to
+            path += rig.run(12 * FRAME_MS, resting = told)
+        }
+        assertTrue("最大的一步 ${path.zipWithNext { a, b -> kotlin.math.abs(a - b) }.max()}", path.zipWithNext().all { (a, b) -> kotlin.math.abs(a - b) < .12f })
+        assertEquals(.95f, rig.run(900, resting = told).last(), 0f)
+    }
+
+    private val bouncy = spring<Float>(dampingRatio = .7f, stiffness = 280f, visibilityThreshold = .0005f)
 
     private companion object {
         const val FRAME_MS = 8L

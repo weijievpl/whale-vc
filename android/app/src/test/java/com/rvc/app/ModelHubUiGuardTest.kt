@@ -25,7 +25,7 @@ class ModelHubUiGuardTest {
         val bottom = source("ui/liquid/WhaleSlidingBottomBar.kt")
         assertTrue(bottom.contains("Animatable(0f)"))
         assertTrue(bottom.contains("if (dragging) dragOffsetPx else offsetPx.value"))
-        assertTrue("涨大只在图层里读", bottom.contains("scaleX = 1f + .06f * swell.value"))
+        assertTrue("涨大只在图层里读", bottom.contains("scaleX = (1f + .06f * swell.value) * DropletTail.wide(stretch)"))
         assertTrue(bottom.contains("finally"))
         assertTrue(bottom.contains("role = Role.Tab"))
         assertTrue(bottom.contains("this.selected = selected"))

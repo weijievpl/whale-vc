@@ -124,7 +124,7 @@ class LookFaderTest {
         assertTrue("减弱动效听设置的", text.contains("smooth = !reduceMotion,"))
     }
 
-    /** 材质、深浅、强调色、材质档四样一起换；跟随系统切深浅时页面不重建，走的是同一段过渡。 */
+    /** 材质、深浅、强调色、材质档四样一起算；跟随系统切深浅时页面不重建，走的是同一段过渡。只差强调色的见 [AccentTideTest]。 */
     @Test fun everyKindOfLookChangeGoesThroughTheFade() {
         val shell = src("GlassAppShell.kt")
         assertTrue(shell.contains("return WhaleLook(skin, resolvedThemeMode, themeAccent, material)\n"))

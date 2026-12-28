@@ -31,6 +31,8 @@ class CommunityPlazaTest {
     private val asked = ArrayList<Pair<CommunityAsk, SortBy>>()
     private val said = ArrayList<String>()
     private var answer: suspend (CommunityAsk) -> ModelScopeCatalog.SearchResult = { ask -> page(ask, "a", "b") }
+    /** 第三家怎么答；它自己的规矩在 [VoiceModelsPlazaTest] 里试，这里不设就总是说没有。 */
+    private var third: (CommunityAsk) -> ModelScopeCatalog.SearchResult = { ask -> page(ask) }
     private var look: (CommunitySource, String) -> ModelScopeCatalog.ModelCard? = { _, _ -> null }
 
     /** 设了它，按链接找仓库就要等到它放行。 */
@@ -58,8 +60,7 @@ class CommunityPlazaTest {
             use(
                 CommunityPlaza(
                     scope, PlazaShelf({ File(root, "data/stars.json") }, { File(root, "lists") }) { clock },
-                    // 第三家在这里总是说没有，它自己的规矩在 [VoiceModelsPlazaTest] 里试。
-                    search = { ask, sort -> if (ask.lane.source == CommunitySource.VOICE_MODELS) page(ask) else { asked += ask to sort; answer(ask) } }, look = { source, owner, name ->
+                    search = { ask, sort -> if (ask.lane.source == CommunitySource.VOICE_MODELS) third(ask) else { asked += ask to sort; answer(ask) } }, look = { source, owner, name ->
                         looking = true
                         slow?.await()
                         looking = false
@@ -251,9 +252,12 @@ class CommunityPlazaTest {
         assertEquals("折起来不是藏起来", 0, plaza.view.value.hidden)
         val fold = plaza.view.value.folds.values.single()
         plaza.unfold(fold)
-        assertEquals(17, plaza.names.size)
-        plaza.unfold(plaza.view.value.folds.values.single())
-        assertEquals("再点一下收回去", listOf("s1", "s2", "b"), plaza.names)
+        assertEquals("列表不动，框里是折着的那 14 个", listOf("s1", "s2", "b"), plaza.names)
+        val open = plaza.view.value.folds.values.single()
+        assertTrue(open.open)
+        assertEquals((3..16).map { "s$it" }, open.rest.map { it.name })
+        plaza.unfold(open)
+        assertFalse("再点一下收回去", plaza.view.value.folds.values.single().open)
         plaza.unfold(fold)
         plaza.submit("别的")
         plaza.settle()
@@ -261,6 +265,46 @@ class CommunityPlazaTest {
         plaza.submit("sail-rvc")
         plaza.settle()
         assertEquals("就是来找他的，不折", 17, plaza.names.size)
+    }
+
+    /** 默认只留在鲸变里就能下的；放在 Google Drive、Mega 上的要去浏览器，关掉那个开关才列。 */
+    @Test fun whatLeadsToAnotherDriveIsHiddenByDefault() = app { plaza ->
+        val links = listOf("https://huggingface.co/u/here/resolve/main/a.pth", "https://drive.google.com/file/d/1abc/view", "https://mega.nz/file/abc")
+        third = { ask -> page(ask, "here", "drive", "mega").let { got -> got.copy(models = got.models.zip(links) { card, link -> card.copy(link = VoiceLink.read(link)) }) } }
+        plaza.pick(PlazaPick(source = CommunitySource.VOICE_MODELS))
+        plaza.settle()
+        assertEquals(listOf("here1"), plaza.names)
+        assertEquals(2, plaza.view.value.hidden)
+        assertEquals("共 1 个搜索结果", CommunityCardText.header(plaza.view.value))
+        val note = CommunityCardText.hidden(plaza.view.value).orEmpty()
+        assertTrue("说清还有要去外部网盘的：$note", "外部网盘" in note && PlazaPick.HIDE in note && "外部网盘" in PlazaPick.HIDE_NOTE)
+        plaza.star(plaza.view.value.results.cards[1])
+        until("收藏存好了") { plaza.view.value.stars.size == 1 }
+        plaza.openStars(true)
+        assertEquals("自己收藏的不替人藏", listOf("drive1"), plaza.names)
+        plaza.openStars(false)
+        plaza.pick(plaza.view.value.pick.copy(onlyUsable = false))
+        assertEquals(listOf("here1", "drive1", "mega1"), plaza.names)
+        assertNull(CommunityCardText.hidden(plaza.view.value))
+    }
+
+    /** 接着加载的几页全是藏起来的：替他翻到有能用的为止，不能点了像没反应；翻几页还没有就停下。 */
+    @Test fun loadingMoreSkipsPagesThatAreAllHidden() = app { plaza ->
+        third = { ask ->
+            val home = if (ask.page == 1 || ask.page == 4) "https://huggingface.co/u" else "https://drive.google.com/file/d"
+            page(ask, last = false).copy(models = (1..20).map { by("u${ask.page}n$it", "p${ask.page}n$it", ask.lane.source).copy(link = VoiceLink.read("$home/p${ask.page}n$it")) }, received = 20)
+        }
+        plaza.pick(PlazaPick(source = CommunitySource.VOICE_MODELS))
+        plaza.settle()
+        assertEquals(20, plaza.names.size)
+        plaza.more()
+        plaza.settle()
+        assertEquals("跳过第二、三页，第四页的摆出来", 40, plaza.names.size)
+        val pages = plaza.view.value.results.cards.size
+        plaza.more()
+        plaza.settle()
+        assertEquals("后面全是藏起来的", 40, plaza.names.size)
+        assertEquals("最多替他翻四页", pages + 80, plaza.view.value.results.cards.size)
     }
 
     /** 整页都是同一位作者时，点一次「加载更多」不能像没反应。 */

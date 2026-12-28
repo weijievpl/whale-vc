@@ -32,7 +32,8 @@ internal data class PlazaPick(
 
     companion object {
         const val ALL = "全部"
-        const val HIDE = "隐藏明显不兼容的仓库"
+        const val HIDE = "隐藏不能直接导入的"
+        const val HIDE_NOTE = "写着加密的、链接失效的、里面没有音色文件的，还有要去外部网盘下载的"
     }
 }
 
@@ -77,14 +78,14 @@ internal data class PlazaView(
 ) {
     /** 能摆的卡片，折起来的也算。指名道姓找来的和自己收藏的，不替人藏。 */
     val listed: List<ModelScopeCatalog.ModelCard> =
-        if (starsOpen) stars else if (pick.onlyUsable && results.lanes.isNotEmpty()) results.cards.filter { it.usable } else results.cards
+        if (starsOpen) stars else if (pick.onlyUsable && results.lanes.isNotEmpty()) results.cards.filter { it.usable && !it.outside } else results.cards
 
     private val crowd = if (starsOpen || results.lanes.isEmpty()) null else CommunityRanking.crowd(listed, asked, unfolded, done = !results.more && results.waiting.isEmpty())
 
-    /** 真正摆出来的卡片。 */
+    /** 列表里一张张摆的卡片；折起来的在 [folds] 里。 */
     val cards: List<ModelScopeCatalog.ModelCard> get() = crowd?.cards ?: listed
 
-    /** 哪张卡上要写「这位作者还有几个」。 */
+    /** 哪张卡里还折着同一位作者的别的音色。 */
     val folds: Map<String, CommunityRanking.Fold> get() = crowd?.folds.orEmpty()
 
     /** 藏起来几个。 */
@@ -208,11 +209,11 @@ internal class CommunityPlaza(
         job = scope.launch {
             // 没拿到的那一路停在原处，按钮还在，可以再点。
             var got = ask(from.results, query.sort)
-            // 这一页几乎全是同一位作者、折起来以后没多出几张的，替他接着翻，不用一下下点。
+            // 这一页几乎全是同一位作者折起来的、或者全是藏起来的，列表里没多出几张：替他接着翻，不用一下下点。
             repeat(EXTRA_PAGES) {
                 val now = _view.value.copy(results = got)
                 val fresh = now.cards.size - from.cards.size
-                if (fresh < ENOUGH && now.listed.size - from.listed.size > fresh && got.more && got.issues.isEmpty()) got = ask(got, query.sort)
+                if (fresh < ENOUGH && got.cards.size - from.results.cards.size > fresh && got.more && got.issues.isEmpty()) got = ask(got, query.sort)
             }
             _view.update { it.copy(results = got, loadingMore = false, error = it.error.takeIf { got.cards.isEmpty() }) }
             keep(query, PlazaHeld(got, held[query]?.at ?: now()))

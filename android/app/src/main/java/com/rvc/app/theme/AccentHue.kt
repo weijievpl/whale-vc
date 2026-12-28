@@ -153,12 +153,13 @@ object AccentHue {
         return ((atan2(y, x) * 180.0 / PI + 360.0) % 360.0).toFloat()
     }
 
-    private fun linear(channel: Int): Double {
+    /** 屏幕上的一个通道（0..255，多出来的高位不看）→ 光的多少（0..1）。 */
+    internal fun linear(channel: Int): Double {
         val c = (channel and 0xFF) / 255.0
         return if (c <= .04045) c / 12.92 else ((c + .055) / 1.055).pow(2.4)
     }
 
-    private fun channel(linear: Double): Int {
+    internal fun channel(linear: Double): Int {
         val c = linear.coerceIn(0.0, 1.0)
         return ((if (c <= .0031308) 12.92 * c else 1.055 * c.pow(1 / 2.4) - .055) * 255.0).roundToInt()
     }

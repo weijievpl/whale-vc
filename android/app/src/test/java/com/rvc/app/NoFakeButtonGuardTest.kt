@@ -71,7 +71,7 @@ class NoFakeButtonGuardTest {
         val card = source("CommunityCard.kt")
         assertFalse(card.contains("selected"))
         assertFalse("搜到的还没下载，没有可放的声音", card.contains("VoiceKey") || card.contains("WhaleGlyph.PLAY"))
-        assertEquals("整张卡只有打开仓库这一个动作", 1, card.split("clickable(").size - 1)
+        assertEquals("整张卡、框里的每一行，都只有打开仓库这一个动作", 2, card.split("clickable(").size - 1)
     }
 
     @Test fun incompleteModelsNeverOfferPreview() {

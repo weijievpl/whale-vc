@@ -520,12 +520,14 @@ internal fun GlassRealModelScreen(
                         fullSpan("community-error") { ModelEmptyCard("搜到的都导入不了", CommunityCardText.hidden(community).orEmpty()) }
                     }
                     val dated = community.pick.sort == ModelScopeCatalog.SortBy.UPDATED && !community.starsOpen
+                    val open: (ModelScopeCatalog.ModelCard) -> Unit = { card ->
+                        if (!card.outside) vm.repos.open(card) else if (!RepoLinks.openPage(context, card)) vm.postNotice("没找到浏览器，打不开原页")
+                    }
                     items(cards.size, key = { cards[it].key }, contentType = { "community-card" }) { index ->
                         val model = cards[index]
                         val fold = community.folds[model.key]
                         CommunityCard(
-                            model, starred = community.isStarred(model), dated = dated, onStar = { plaza.star(model) },
-                            onClick = { if (!model.outside) vm.repos.open(model) else if (!RepoLinks.openPage(context, model)) vm.postNotice("没找到浏览器，打不开原页") },
+                            model, starred = community.isStarred(model), dated = dated, onStar = { plaza.star(model) }, onOpen = open,
                             rank = community.ranks[model.key], fold = fold, onFold = { if (fold != null) plaza.unfold(fold) },
                         )
                     }

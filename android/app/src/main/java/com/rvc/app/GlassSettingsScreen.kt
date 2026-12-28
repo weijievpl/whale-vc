@@ -153,7 +153,7 @@ fun GlassSettingsScreen(
     val appearanceVersion by com.rvc.app.theme.CustomThemeStore.changes.collectAsStateWithLifecycle()
     val customBackground = remember(themeStore, appearanceVersion) { themeStore.image() != null }
     val chosenAccent = remember(themeStore, appearanceVersion) { themeStore.accentColor() }
-    val photoAccent = remember(themeStore, appearanceVersion) { themeStore.photoColor() != null }
+    val photoAccent = remember(themeStore, appearanceVersion) { themeStore.photoColor() }
     var photoOpen by remember { mutableStateOf(false) }
     var islandEnabled by remember { mutableStateOf(com.rvc.app.island.IslandOverlayService.isEnabled(settingsContext)) }
     var islandTriggerMode by remember { mutableStateOf(com.rvc.app.island.IslandOverlayService.triggerMode(settingsContext)) }
@@ -265,8 +265,9 @@ fun GlassSettingsScreen(
                     WhaleGroupBlock {
                         AccentBar(
                             chosen = chosenAccent,
-                            fromPhoto = photoAccent,
+                            photo = photoAccent,
                             skin = skin,
+                            onPreview = themeStore::previewAccent,
                             onPick = themeStore::setAccent,
                             onReset = { themeStore.setAccent(Color.Transparent.toArgb()) },
                         )

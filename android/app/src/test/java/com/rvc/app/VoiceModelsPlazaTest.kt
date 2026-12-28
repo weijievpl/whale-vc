@@ -112,7 +112,7 @@ class VoiceModelsPlazaTest {
         fun tags(card: ModelScopeCatalog.ModelCard) = CommunityCardText.tags(card).map { it.text }
         assertTrue("外部网盘·打开原页" in tags(outside) && outside.usable)
         assertTrue("原来的链接失效了" in tags(dead) && "没有能导入的文件" !in tags(dead))
-        assertFalse("失效的跟着「隐藏明显不兼容的仓库」一起藏", dead.usable)
+        assertFalse("失效的跟着「隐藏不能直接导入的」一起藏", dead.usable)
         assertNull("写着拿什么底模训练的，不等于它是底模", CommunityRanking.aside(good))
         assertFalse("Blue Archive 是作品名，不是合集", "大合集" in tags(good) || "大合集" in CommunityRanking.badges(hosted("u/blue_archive_shiroko", "a.pth")))
         assertTrue("蔚蓝档案" in tags(good))
