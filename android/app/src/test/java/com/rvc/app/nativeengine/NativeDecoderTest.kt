@@ -10,10 +10,13 @@ import com.rvc.app.pthimport.FaissImport
 import com.rvc.app.pthimport.Half
 import com.rvc.app.pthimport.PthImport
 import com.rvc.app.pthimport.TemplateFit
+import com.rvc.app.nativeengine.DecoderFixtures.kitBytes
+import com.rvc.app.nativeengine.DecoderFixtures.resampler
+import com.rvc.app.nativeengine.DecoderFixtures.small
+import com.rvc.app.nativeengine.DecoderFixtures.weights
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.zip.ZipFile
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,56 +35,17 @@ import org.junit.rules.TemporaryFolder
  */
 class NativeDecoderTest {
     @get:Rule val folder = TemporaryFolder()
-    private val kit = listOf(File("src/main/assets/pthkit.zip"), File("android/app/src/main/assets/pthkit.zip")).first { it.isFile }
-    private val speakerWidth = 4
-
     @Before fun attachNative() = HostNativeBuild.loadDecoder()
-
-    private fun kitBytes(leaf: String) = ZipFile(kit).use { z -> z.getInputStream(z.getEntry(leaf)).use { it.readBytes() } }
-
-    /** 结构是真的，通道数缩小：第一层 32，后面 32、16、16…… */
-    private fun small(base: String): DecoderShape = DecoderShape.of(base)!!.let { real ->
-        DecoderShape(real.sampleRate, 8, 32, real.stages.mapIndexed { i, s -> s.copy(channels = if (i == 0) 32 else 16) })
-    }
-
-    /** 按配方里的名字造权重，形状由结构推出来；[shape] 之外的层（编码器、流）不造。 */
-    private fun weights(base: String, shape: DecoderShape): Map<String, OnnxReference.Tensor> {
-        val random = java.util.Random(189)
-        fun draw(vararg dims: Int, size: Double) = OnnxReference.Tensor(dims.toList(), FloatArray(dims.fold(1, Int::times)) { (random.nextGaussian() * size).toFloat() })
-        val rows = PthImport.parsePlan(kitBytes("${base}_L35.plan").toString(Charsets.UTF_8)).rows.filter { it.kind == 'R' }
-        return rows.filter { it.name.startsWith("n.dec.") || it.name == "n.emb_g.weight" }.associate { row ->
-            val parts = row.name.removePrefix("n.dec.").split('.')
-            val bias = parts.last() == "bias"
-            fun out(stage: Int) = if (stage < 0) shape.first else shape.stages[stage].channels
-            row.name to when {
-                row.name == "n.emb_g.weight" -> draw(3, speakerWidth, size = 1.0)
-                parts[0] == "m_source" -> if (bias) draw(1, size = 0.05) else OnnxReference.Tensor(listOf(1, 1), floatArrayOf(1.7f))
-                parts[0] == "cond" -> if (bias) draw(shape.first, size = 0.05) else draw(shape.first, speakerWidth, 1, size = 0.1)
-                parts[0] == "conv_pre" -> if (bias) draw(shape.first, size = 0.05) else draw(shape.first, shape.features, 7, size = 1 / Math.sqrt(7.0 * shape.features))
-                parts[0] == "conv_post" -> draw(1, out(shape.stages.size - 1), 7, size = 0.5 / Math.sqrt(7.0 * out(shape.stages.size - 1)))
-                parts[0] == "ups" -> parts[1].toInt().let { i -> val s = shape.stages[i]; if (bias) draw(s.channels, size = 0.05) else draw(out(i - 1), s.channels, s.taps, size = 1.2 / Math.sqrt(out(i - 1) * s.taps.toDouble() / s.up)) }
-                parts[0] == "noise_convs" -> parts[1].toInt().let { i -> val taps = row.dims.last(); if (bias) draw(out(i), size = 0.05) else draw(out(i), 1, taps, size = 3 / Math.sqrt(taps.toDouble())) }
-                else -> { val c = out(parts[1].toInt() / 3); if (bias) draw(c, size = 0.05) else draw(c, c, row.dims.last(), size = 0.45 / Math.sqrt(c * row.dims.last().toDouble())) }
-            }
-        }
-    }
 
     private fun floats(t: OnnxReference.Tensor) = FloatArray(t.v.size) { t.v[it].toFloat() }
 
-    private fun resampler(base: String): FloatArray {
-        val constant = OnnxPieces(ByteBuffer.wrap(kitBytes("${base}_L35_f32.onnx")))
-        if ("rs.weight" !in constant.constants) return FloatArray(0)
-        return constant.values("rs.weight").asFloatBuffer().let { b -> FloatArray(b.remaining()) { b.get() } }
-    }
-
     private fun packed(shape: DecoderShape, weights: Map<String, OnnxReference.Tensor>, resampler: FloatArray): File {
         val file = folder.newFile()
-        DecoderPack(shape, file).use { pack ->
-            // 来的顺序不该有影响，倒着送。
-            for ((name, t) in weights.entries.reversed()) pack.offer(name, floats(t), t.dims.toList())
-            pack.offer("n.flow.flows.0.pre.weight", FloatArray(4), listOf(2, 2))
-            pack.finish(resampler)
-        }
+        val pack = DecoderPack(shape, file)
+        // 来的顺序不该有影响，倒着送。
+        for ((name, t) in weights.entries.reversed()) pack.offer(name, floats(t), t.dims.toList())
+        pack.offer("n.flow.flows.0.pre.weight", FloatArray(4), listOf(2, 2))
+        pack.finish(resampler)
         return file
     }
 
@@ -251,7 +215,7 @@ class NativeDecoderTest {
         assertNull(DecoderPack.open(File(folder.root, "没有这个文件")))
         // 没写完的文件头是空的，认不出来。
         val half = folder.newFile()
-        DecoderPack(shape, half).use { it.offer("n.dec.ups.0.bias", FloatArray(32), listOf(32)) }
+        DecoderPack(shape, half).offer("n.dec.ups.0.bias", FloatArray(32), listOf(32))
         assertNull(DecoderPack.open(half))
     }
 

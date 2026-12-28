@@ -861,6 +861,8 @@ object RoleManager {
         var outcome = RoleRegistrationPolicy.Outcome.CREATED
         if (isValidInstalledRole(existing, vid)) {
             if (holdsSameWeights(existing, generators)) {
+                // T-189：以前装的没有快速声码器的权重，这次做出来的补给它；别的文件不动。
+                runCatching { com.rvc.app.pthimport.FastDecoder.adopt(staging, existing) }
                 if (staging.name.startsWith(".pth-stage-") && staging.canonicalFile.parentFile == root) {
                     runCatching { staging.deleteRecursively() }
                 }
