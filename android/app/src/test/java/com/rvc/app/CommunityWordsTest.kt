@@ -35,11 +35,43 @@ class CommunityWordsTest {
         assertEquals("最长的先认：是星穹铁道，不是别的", "rvc star rail", CommunityWords.phrases("星穹铁道", HUGGINGFACE)!!.first())
     }
 
+    /** 魔搭上没有谁把「全音域」写进名字里，写的是唱歌、演唱（2026-12-28 实测过）。 */
+    @Test fun wordsFromEverydaySpeechAreAskedTheWayAuthorsWrite() {
+        val full = CommunityWords.phrases("全音域", MODELSCOPE)!!
+        assertEquals("自己打的那句也还在", "RVC 全音域", full.first())
+        assertTrue("$full", full.containsAll(listOf("RVC 唱歌", "RVC 演唱", "rvc singing", "rvc vocal")))
+        assertEquals(listOf("rvc singing", "rvc vocal"), CommunityWords.phrases("全音域", HUGGINGFACE))
+        for (word in "萝莉 少女 萌妹 御姐 少年 正太 大叔 温柔 甜美 翻唱 戏腔 夹子音".split(' ')) {
+            val here = CommunityWords.phrases(word, MODELSCOPE)!!
+            assertEquals("RVC $word", here.first())
+            assertTrue("$word 还要换个常见的说法再问：$here", here.count { it.startsWith("RVC ") } > 1)
+            assertTrue(word, CommunityWords.phrases(word, HUGGINGFACE)!!.isNotEmpty())
+        }
+        assertEquals("夹在别的词里也认得", listOf("rvc genshin girl", "rvc genshin"), CommunityWords.phrases("原神 少女", HUGGINGFACE))
+    }
+
+    @Test fun nicknamesFindTheCharacter() {
+        val wanted = mapOf("鲨鲨" to "gura", "草神" to "nahida", "雷神" to "raiden", "帝君" to "zhongli", "芙芙" to "furina", "流萤" to "firefly", "甘雨" to "ganyu", "初音" to "miku")
+        assertEquals(wanted.mapValues { "rvc ${it.value}" }, wanted.mapValues { (said, _) -> CommunityWords.phrases(said, HUGGINGFACE)!!.first() })
+        assertEquals("外号、正式的名字、英文各问一遍", listOf("RVC 草神", "RVC 纳西妲", "rvc nahida"), CommunityWords.phrases("草神", MODELSCOPE))
+        assertEquals("先问是谁，再问出自哪里", listOf("rvc genshin hutao", "rvc hutao", "rvc genshin"), CommunityWords.phrases("原神 胡桃", HUGGINGFACE))
+        assertEquals(listOf("RVC 雷神 日语", "rvc raiden japanese", "rvc raiden"), CommunityWords.phrases("雷神日语", MODELSCOPE))
+        assertEquals("和作品同名的当作品", listOf("rvc sonic"), CommunityWords.phrases("索尼克", HUGGINGFACE))
+    }
+
+    @Test fun everyCharacterCanReallyBeSearched() {
+        for (name in CharacterNames.asked.keys) for (source in CommunitySource.entries) {
+            val phrases = CommunityWords.phrases(name, source)!!
+            assertTrue("$name $phrases", phrases.size in 1..5 && phrases.all { ModelScopeCatalog.readInput(it) is ModelScopeCatalog.Input.Words })
+            if (source == HUGGINGFACE) assertTrue("$name $phrases", phrases.all { line -> line.all { it.code < 128 } })
+        }
+    }
+
     @Test fun wordsItDoesNotKnowAreLeftAlone() {
-        for (words in listOf("派蒙", "女声优", "原神 派蒙", "hatsune miku", "RVC", "  ", "ハチワレ", "mangle")) for (source in CommunitySource.entries) {
+        for (words in listOf("隔壁老王", "女声优", "原神 老王", "hatsune miku", "RVC", "  ", "ハチワレ", "mangle", "空")) for (source in CommunitySource.entries) {
             assertNull(words, CommunityWords.phrases(words, source))
         }
-        assertEquals("原样去搜", listOf(CommunityLane(HUGGINGFACE, "原神 派蒙")), CommunityTopic.lanes("原神 派蒙", listOf(HUGGINGFACE)))
+        assertEquals("原样去搜", listOf(CommunityLane(HUGGINGFACE, "原神 老王")), CommunityTopic.lanes("原神 老王", listOf(HUGGINGFACE)))
         assertEquals(listOf("rvc minecraft"), CommunityTopic.lanes("我的世界", listOf(HUGGINGFACE)).map { it.phrase })
     }
 
@@ -48,7 +80,7 @@ class CommunityWordsTest {
         assertEquals("一个中文词只归一处", said.size, said.toSet().size)
         for (term in CommunityWords.TERMS) for (word in term.zh) for (source in CommunitySource.entries) {
             val phrases = CommunityWords.phrases(word, source)!!
-            assertTrue("$word $phrases", phrases.size in 1..4 && phrases.all { it.startsWith("rvc ", ignoreCase = true) && ModelScopeCatalog.readInput(it) is ModelScopeCatalog.Input.Words })
+            assertTrue("$word $phrases", phrases.size in 1..5 && phrases.all { it.startsWith("rvc ", ignoreCase = true) && ModelScopeCatalog.readInput(it) is ModelScopeCatalog.Input.Words })
             if (source == HUGGINGFACE) assertTrue("$word 换成的都是英文", phrases.all { line -> line.all { it.code < 128 } })
         }
     }
@@ -68,5 +100,7 @@ class CommunityWordsTest {
         assertEquals(emptyList<String>(), labels("Mangle_rvc2"))
         assertEquals(emptyList<String>(), labels("Childish-Gambino-RVC"))
         assertEquals("说了等于没说的不当标签", emptyList<String>(), labels("rvc-game-character-music"))
+        assertEquals("有 opera 的不一定是戏腔", emptyList<String>(), labels("Phantom-Of-The-Opera"))
+        assertEquals("一类只写一遍", listOf("女声", "唱歌"), CommunityWords.labels(card("x", "少女音 御姐音 女声 全音域翻唱")))
     }
 }

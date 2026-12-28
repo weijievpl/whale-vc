@@ -41,6 +41,8 @@ internal class VoicePackage private constructor(
         val indexes: List<Index>,
         /** 包里有索引、却没有一个能认定是它的，说明一下。 */
         val indexNote: String?,
+        /** 作者放在包里的封面图片。 */
+        val picture: PackedPicture?,
         private val source: () -> InputStream,
     ) : Item {
         fun open(): InputStream = source()
@@ -91,6 +93,7 @@ internal class VoicePackage private constructor(
         private val indexes = ArrayList<Found>()
         private val packs = ArrayList<Pack>()
         private val broken = ArrayList<Broken>()
+        private val pictures = ArrayList<PackedPicture>()
         private val others = HashSet<String>()
         private var extracted = 0L
 
@@ -113,9 +116,19 @@ internal class VoicePackage private constructor(
                     "pth" -> models += Found(full, entry.size) { stream(zip, entry) }
                     "index" -> indexes += Found(full, entry.size, headerOf(zip, entry)) { stream(zip, entry) }
                     "zip" -> readInner(zip, entry, full, depth)
-                    else -> others += type
+                    else -> {
+                        others += type
+                        lookAtPicture(zip, entry, full)
+                    }
                 }
             }
+        }
+
+        /** 像封面的先记下来，用得上时才读。 */
+        private fun lookAtPicture(zip: MiniZip, entry: MiniZip.Entry, path: String) {
+            if (pictures.size >= PackedPicture.MAX_COUNT || PackedPicture.rank(path) == null || !PackedPicture.contained(entry.name)) return
+            if (entry.encrypted || entry.size !in 1..PackedPicture.MAX_BYTES.toLong()) return
+            pictures += PackedPicture(path) { zip.openStream(entry, PackedPicture.MAX_BYTES.toLong()) }
         }
 
         private fun extension(path: String): String = path.substringAfterLast('/').substringAfterLast('.', "").lowercase()
@@ -154,12 +167,13 @@ internal class VoicePackage private constructor(
             val names = VoiceNames.unique(plain, paths)
             val pairs = VoiceNames.pair(paths, plain, indexes.map { it.path })
             val strays = indexes.indices.count { i -> pairs.none { i in it } }
+            val covers = PackedPicture.assign(paths, plain.map(VoiceNames::stem), packs.map { it.path }, pictures.map { it.path })
             val voices = usable.mapIndexed { i, model ->
                 // 名字最像的在前；里面有内容的又排在空的前面。
                 val mine = pairs[i].map { indexes[it] }.sortedByDescending { it.filled }
                 Voice(
                     names[i], model.path, mine.map { Index(it.path, it.size, it.header, it.open) },
-                    if (mine.isEmpty() && strays > 0) "压缩包里有 $strays 个索引，看不出哪个是它的" else null, model.open,
+                    if (mine.isEmpty() && strays > 0) "压缩包里有 $strays 个索引，看不出哪个是它的" else null, covers[i]?.let(pictures::get), model.open,
                 )
             }
             return VoicePackage(packs + voices + broken, opened)

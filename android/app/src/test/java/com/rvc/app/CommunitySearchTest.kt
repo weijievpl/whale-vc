@@ -205,7 +205,7 @@ class CommunitySearchTest {
             assertEquals(topic, CommunityTopic.of(topic.word))
         }
         assertEquals(CommunityTopic.ALL, CommunityTopic.of("rvc"))
-        assertEquals("别的词原样去搜，两家各一路", CommunitySource.entries.map { CommunityLane(it, "女声 派蒙") }, CommunityTopic.lanes("女声 派蒙", CommunitySource.entries))
+        assertEquals("别的词原样去搜，两家各一路", CommunitySource.entries.map { CommunityLane(it, "女声 老王") }, CommunityTopic.lanes("女声 老王", CommunitySource.entries))
         assertNull("粘贴了链接，一颗都不亮", CommunityTopic.of("https://www.modelscope.cn/models/a/b"))
         assertNull(CommunityTopic.of(null))
     }
@@ -299,7 +299,7 @@ class CommunitySearchTest {
 
     // ---- 两家一起搜 ----
 
-    private val both = CommunityTopic.lanes("派蒙", CommunitySource.entries)
+    private val both = CommunityTopic.lanes("老王", CommunitySource.entries)
     private fun there(name: String, downloads: Long?) = counted(name, downloads).copy(source = CommunitySource.HUGGINGFACE)
     private fun CommunityAsk.onHuggingFace() = lane.source == CommunitySource.HUGGINGFACE
 
