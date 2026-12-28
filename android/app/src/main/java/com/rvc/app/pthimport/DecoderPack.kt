@@ -1,0 +1,205 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app.pthimport
+
+import java.io.File
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.channels.FileChannel
+
+/**
+ * T-189：声码器的结构——每级放大几倍、卷积核多大、几个通道。两档上下文长度共用同一份权重，因为卷积不认长度。
+ */
+internal class DecoderShape(val sampleRate: Int, val features: Int, val first: Int, val stages: List<Stage>) {
+    data class Stage(val up: Int, val taps: Int, val channels: Int) {
+        internal fun residuals() = 6L * channels * channels * TAPS.sum() + LAYERS * channels.toLong()
+    }
+
+    val floats: Int get() = 2 + resampler
+    /** 重采样滤波器的长度；48k 不用重采样。 */
+    val resampler: Int get() = when (sampleRate) { 40_000 -> 144; 32_000 -> 72; else -> 0 }
+
+    /** 第 [stage] 级音源卷积的步长：后面几级倍数连乘。 */
+    fun stride(stage: Int): Int = stages.drop(stage + 1).fold(1) { product, next -> product * next.up }
+
+    /** 交给 C++ 的结构描述，见 whale_decoder_jni.cpp 的 readShape。 */
+    fun describe(frames: Int): IntArray =
+        intArrayOf(sampleRate, features, first, frames, stages.size) + stages.flatMap { listOf(it.up, it.taps, it.channels) }
+
+    companion object {
+        internal val TAPS = listOf(3, 7, 11)
+        internal const val LAYERS = 18
+        private const val FEATURES = 192
+        private const val FIRST = 512
+
+        /** [base] 形如 v2_40k；不认识的结构返回 null，调用方走原来的路。 */
+        fun of(base: String): DecoderShape? {
+            val template = TemplateFit.templates[base] ?: return null
+            return DecoderShape(template.sampleRate, FEATURES, FIRST, template.rates.zip(template.kernels).mapIndexed { i, (up, taps) -> Stage(up, taps, FIRST shr (i + 1)) })
+        }
+    }
+}
+
+/**
+ * T-189：把声码器的权重收成一个文件，半精度存放（约 29 MB），C++ 直接映射着读。纯 JVM。
+ *
+ * 导入时每张权重只经过内存一次：来一张、转成半精度、写到它该在的位置，和它们来的先后无关。
+ * 第一层的偏置里已经加上说话人那一项（音色固定用 0 号说话人，那一项是个常数），推理时就不必再算。
+ *
+ * 文件：256 字节的头（格式、采样率、通道、各级结构），单精度那几个数，再是半精度权重。小端。
+ */
+internal class DecoderPack(private val shape: DecoderShape, private val file: File) : AutoCloseable {
+    /** 这个音色装不进新声码器；不影响原来的模型。 */
+    class Unfit(message: String) : IllegalArgumentException(message)
+
+    private class Slot(val dims: List<Int>, val at: Long)
+
+    private val slots = HashMap<String, Slot>()
+    private val floats = FloatArray(shape.floats)
+    /** 第一层的偏置要等说话人那几张都到齐才能算。 */
+    private val held = HashMap<String, FloatArray>()
+    private val heldDims = HashMap<String, List<Int>>()
+    private val seen = HashSet<String>()
+    private val preBiasAt: Long
+    private val size: Long
+    private val out = RandomAccessFile(file, "rw")
+
+    init {
+        var at = halvesAt(shape)
+        fun put(name: String, vararg dims: Int): Long {
+            val here = at
+            slots[name] = Slot(dims.toList(), here)
+            at += 2L * dims.fold(1L, Long::times)
+            return here
+        }
+        put("dec.conv_pre.weight", shape.first, shape.features, END_TAPS)
+        preBiasAt = at
+        at += 2L * shape.first
+        var from = shape.first
+        shape.stages.forEachIndexed { i, stage ->
+            put("dec.ups.$i.weight", from, stage.channels, stage.taps)
+            put("dec.ups.$i.bias", stage.channels)
+            val stride = shape.stride(i)
+            put("dec.noise_convs.$i.weight", stage.channels, 1, if (stride > 1) 2 * stride else 1)
+            put("dec.noise_convs.$i.bias", stage.channels)
+            for (n in 0 until DecoderShape.LAYERS) {
+                val layer = "dec.resblocks.${3 * i + n / 6}.convs${1 + n % 2}.${n / 2 % 3}"
+                put("$layer.weight", stage.channels, stage.channels, DecoderShape.TAPS[n / 6])
+                put("$layer.bias", stage.channels)
+            }
+            from = stage.channels
+        }
+        put("dec.conv_post.weight", 1, from, END_TAPS)
+        size = at
+        heldDims[SPEAKER] = emptyList()
+        heldDims[COND_WEIGHT] = emptyList()
+        heldDims[COND_BIAS] = listOf(shape.first)
+        heldDims[PRE_BIAS] = listOf(shape.first)
+        heldDims[MIX_WEIGHT] = listOf(1, 1)
+        heldDims[MIX_BIAS] = listOf(1)
+        out.setLength(size)
+    }
+
+    /** 收下一张权重。不是声码器的直接略过，所以可以把整个模型的权重都送过来。 */
+    fun offer(name: String, data: FloatArray, dims: List<Int>) {
+        val key = name.removePrefix("n.")
+        val slot = slots[key]
+        val expected = slot?.dims ?: heldDims[key]
+        if (expected == null) {
+            if (key.startsWith("dec.")) throw Unfit("多出一层 $key")
+            return
+        }
+        if (expected.isNotEmpty() && expected != dims) throw Unfit("$key 的形状是 $dims，应当是 $expected")
+        if (!seen.add(key)) throw Unfit("$key 出现了两次")
+        if (slot != null) write(slot.at, key, data) else held[key] = if (key == SPEAKER) data.copyOf(dims.last()) else data.copyOf()
+    }
+
+    /** 都到齐了：补上第一层的偏置和文件头，落盘。[resampler] 是模板里的重采样滤波器，48k 传空数组。 */
+    fun finish(resampler: FloatArray) {
+        val missing = (slots.keys + heldDims.keys - seen).minOrNull()
+        if (missing != null) throw Unfit("缺少 $missing")
+        if (resampler.size != shape.resampler) throw Unfit("重采样滤波器有 ${resampler.size} 个数，应当是 ${shape.resampler}")
+        val speaker = held.getValue(SPEAKER)
+        val weight = held.getValue(COND_WEIGHT)
+        if (weight.size != shape.first * speaker.size) throw Unfit("$COND_WEIGHT 和 $SPEAKER 对不上")
+        val bias = held.getValue(PRE_BIAS)
+        val shift = held.getValue(COND_BIAS)
+        write(preBiasAt, PRE_BIAS, FloatArray(shape.first) { c ->
+            var sum = bias[c].toDouble() + shift[c]
+            for (i in speaker.indices) sum += weight[c * speaker.size + i].toDouble() * speaker[i]
+            sum.toFloat()
+        })
+        floats[0] = held.getValue(MIX_WEIGHT).single()
+        floats[1] = held.getValue(MIX_BIAS).single()
+        resampler.copyInto(floats, 2)
+        if (floats.any { !it.isFinite() }) throw Unfit("音源那一层或滤波器里有非数")
+
+        val head = ByteBuffer.allocate(halvesAt(shape).toInt()).order(ByteOrder.LITTLE_ENDIAN)
+        head.putInt(MAGIC).putInt(VERSION).putInt(shape.sampleRate).putInt(shape.features).putInt(shape.first).putInt(shape.stages.size)
+        for (stage in shape.stages) head.putInt(stage.up).putInt(stage.taps).putInt(stage.channels)
+        head.position(HEAD_BYTES)
+        for (v in floats) head.putFloat(v)
+        out.seek(0)
+        out.write(head.array())
+        out.fd.sync()
+        close()
+    }
+
+    private fun write(at: Long, name: String, data: FloatArray) {
+        val halves = ByteBuffer.allocate(2 * data.size).order(ByteOrder.LITTLE_ENDIAN)
+        for (v in data) halves.putShort(try { Half.fromFloat(v) } catch (_: Half.Unrepresentable) { throw Unfit("$name 里的 $v 超出半精度范围") })
+        out.seek(at)
+        out.write(halves.array())
+    }
+
+    override fun close() = out.close()
+
+    /** 装好的声码器文件：结构和两段数据的位置，数据映射着读，不占内存。 */
+    class Opened(val shape: DecoderShape, val data: ByteBuffer) {
+        val floatsAt: Int get() = HEAD_BYTES
+        val halvesAt: Int get() = halvesAt(shape).toInt()
+    }
+
+    companion object {
+        const val VERSION = 1
+        private const val MAGIC = 0x43454457  // WDEC
+        private const val HEAD_BYTES = 256
+        private const val END_TAPS = 7
+        private const val MAX_STAGES = 5
+        private const val SPEAKER = PthTraits.SPEAKER_TABLE
+        private const val COND_WEIGHT = "dec.cond.weight"
+        private const val COND_BIAS = "dec.cond.bias"
+        private const val PRE_BIAS = "dec.conv_pre.bias"
+        private const val MIX_WEIGHT = "dec.m_source.l_linear.weight"
+        private const val MIX_BIAS = "dec.m_source.l_linear.bias"
+
+        /** 半精度那一段从 64 的倍数开始。 */
+        private fun halvesAt(shape: DecoderShape): Long = (HEAD_BYTES + 4L * shape.floats + 63) / 64 * 64
+
+        private fun bytes(shape: DecoderShape): Long {
+            var halves = (END_TAPS * shape.features + 1L) * shape.first
+            var from = shape.first
+            shape.stages.forEachIndexed { i, stage ->
+                val stride = shape.stride(i)
+                halves += (from.toLong() * stage.taps + 1) * stage.channels + stage.channels * ((if (stride > 1) 2L * stride else 1L) + 1) + stage.residuals()
+                from = stage.channels
+            }
+            return halvesAt(shape) + 2 * (halves + END_TAPS.toLong() * from)
+        }
+
+        /** 头和长度都对得上才算数，否则返回 null。 */
+        fun open(file: File): Opened? = runCatching {
+            val data = FileChannel.open(file.toPath()).use { it.map(FileChannel.MapMode.READ_ONLY, 0, it.size()) }.order(ByteOrder.LITTLE_ENDIAN)
+            if (data.remaining() < HEAD_BYTES || data.getInt(0) != MAGIC || data.getInt(4) != VERSION) return null
+            val stages = data.getInt(20)
+            if (stages !in 1..MAX_STAGES) return null
+            val shape = DecoderShape(data.getInt(8), data.getInt(12), data.getInt(16), List(stages) { i ->
+                DecoderShape.Stage(data.getInt(24 + 12 * i), data.getInt(28 + 12 * i), data.getInt(32 + 12 * i))
+            })
+            if (bytes(shape) != data.remaining().toLong()) null else Opened(shape, data)
+        }.getOrNull()
+    }
+}
