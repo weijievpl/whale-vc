@@ -65,8 +65,8 @@ class SettingsRegroupTest {
         }
         val engine = group("引擎与资源")
         val order = listOf(
-            "SettingsSection(\"处理档位\") {", "M3EngineChoice(\"standard\"", // 标题紧挨着自己的选项
-            "title = \"必备资源\",", "NativeBaseModels.Kind.HUBERT", "NativeBaseModels.Kind.RMVPE", "\"一键下载全部必备资源\"",
+            "SettingsSection(\"处理档位\") {", "for (tier in EngineSettingsCopy.tiers) M3EngineChoice(", // 标题紧挨着自己的选项
+            "title = \"必备资源\",", "vm.downloadAllRequiredBaseModels()", "title = \"手动分别导入\",", "NativeBaseModels.Kind.HUBERT", "NativeBaseModels.Kind.RMVPE",
         ).map { engine.indexOf(it) }
         assertTrue("引擎组按「档位 → 必备资源」排：$order", order.all { it >= 0 } && order == order.sorted())
         for (lab in listOf("音高算法", "接缝处理", "引擎状态", "可选资源", "NPU 加速")) {
@@ -77,20 +77,18 @@ class SettingsRegroupTest {
         assertTrue("发丝线两端都与行内容对齐", divider.contains("Modifier.padding(horizontal = WhaleGroupPolicy.DIVIDER_INSET_DP.dp)"))
     }
 
-    /** 都齐了只占一行，缺了直接摊开：下载按钮只在真的有东西要下的时候出现。 */
+    /** 都齐了只占一行；缺了只有一个下载按钮，一个个下、从手机里选的都折起来。 */
     @Test
     fun requiredResourcesFoldAwayOnceEverythingIsThere() {
         val engine = group("引擎与资源")
-        assertTrue(engine.contains("val resourcesComplete = resourcesReady && !aiDenoiseMissing\n"))
-        assertTrue("缺的时候不用先找入口", engine.contains("val resourcesOpen = resourcesPicked || !resourcesComplete\n"))
-        val row = engine.substringAfter("title = \"必备资源\",").substringBefore("AnimatedVisibility(")
-        assertTrue("缺的时候不能收起来", row.contains("onClick = if (resourcesComplete) ({ resourcesPicked = !resourcesPicked }) else null,"))
-        assertTrue("展开与否读得出来", row.contains("expanded = resourcesOpen,"))
-        val body = engine.substringAfter("visible = resourcesOpen,")
-        for (kept in listOf("vm.downloadBaseModel(NativeBaseModels.Kind.HUBERT)", "vm.downloadBaseModel(NativeBaseModels.Kind.RMVPE)", "LiveProgress { downloadProgress }", "LiveLine({ downloadState }")) {
-            assertTrue("少了 $kept", body.contains(kept))
+        val button = engine.substringAfter("if (download != null) {").substringBefore("title = \"手动分别导入\",")
+        for (kept in listOf("vm.downloadAllRequiredBaseModels()", "LiveProgress { downloadProgress }", "LiveLine({ downloadState }")) assertTrue("少了 $kept", button.contains(kept))
+        val manual = engine.substringAfter("visible = manualOpen,")
+        for (kept in listOf("vm.downloadBaseModel(NativeBaseModels.Kind.HUBERT)", "vm.downloadBaseModel(NativeBaseModels.Kind.RMVPE)")) {
+            assertTrue("少了 $kept", manual.contains(kept))
+            assertFalse("没展开就不摆出来", button.contains(kept))
         }
-        assertTrue(body.substringAfter("if (!resourcesComplete) {").contains("vm.downloadAllRequiredBaseModels()"))
+        assertTrue("默认折起来", settings.contains("var manualOpen by remember { mutableStateOf(false) }"))
     }
 
     /** 芯片没有 NPU 时，不摆三个点了只会弹提示的按钮；换机恢复来的开关还开着，就留着让人关掉。 */

@@ -307,9 +307,9 @@ class AuditOfflineLibraryFixesTest {
 
     @Test fun missingBaseModelsPointToTheRealSettingsEntryAndNeverCrashTheStart() {
         val msg = com.rvc.app.nativeengine.NativeModelStore.missingBaseModelMessage("HuBERT 特征模型")
-        assertTrue(msg.contains("「设置 → 引擎与资源」") && msg.contains("一键下载全部必备资源"))
+        assertTrue(msg.contains("「设置 → 引擎与资源」") && msg.contains("一键下载必备资源"))
         val settings = src("GlassSettingsScreen.kt")
-        assertTrue("指引指向的入口真实存在", settings.contains("SectionLabel2(\"引擎与资源\")") && settings.contains("\"一键下载全部必备资源\""))
+        assertTrue("指引指向的入口真实存在", settings.contains("SectionLabel2(\"引擎与资源\")") && settings.contains("EngineSettingsCopy.download(lacking, aiDenoiseMissing)"))
         for (file in listOf("nativeengine/NativeRvcEngine.kt", "RvcViewModel.kt", "GlassSettingsScreen.kt")) {
             assertFalse("$file 不再指向不存在的「原生引擎基础模型」入口", src(file).contains("原生引擎基础模型」"))
         }

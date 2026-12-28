@@ -173,10 +173,11 @@ class LongContextTierTest {
     }
 
     @Test fun theChoiceStatesItsCostAndSurvivesARestart() {
-        val section = src("GlassSettingsScreen.kt").substringAfter("SettingsSection(\"处理档位\") {").substringBefore("SettingsSection(")
-        assertTrue(section.contains("if (offersQuality) M3EngineChoice(\"long_context\", \"高音质\", \"长音更顺\", nativeTier, vm::setNativeTier, Modifier.weight(1f))"))
-        assertTrue("已经选了它就一定看得到、换得回来", section.contains("} || nativeTier == \"long_context\""))
-        for (cost in listOf("再晚约 0.3 秒", "更费电", "多占约 120 MB", "待真机实测", "换回标准档")) assertTrue(cost, section.contains(cost))
+        val page = src("GlassSettingsScreen.kt")
+        val section = page.substringAfter("if (offersQuality) SettingsSwitchRow(", "").substringBefore("SettingsSection(")
+        assertTrue("只在开发者选项里", page.indexOf("if (offersQuality) SettingsSwitchRow(") > page.indexOf("SectionLabel2(\"开发者选项\")"))
+        for (cost in listOf("再晚约 0.3 秒", "更费电", "多占约 120 MB")) assertTrue(cost, section.contains(cost))
+        assertFalse("没测过的话不写在页面上", page.contains("待真机实测"))
         val vm = src("RvcViewModel.kt")
         assertTrue("启动时的整理不把它改回标准档", vm.contains("\"standard\", \"power_save\", \"advanced\", \"long_context\" -> existing.lowercase()"))
         val setter = vm.substringAfter("fun setNativeTier(").substringBefore("fun setSpliceMode(")

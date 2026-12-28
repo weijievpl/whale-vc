@@ -4,7 +4,7 @@ import com.rvc.app.SharedDownloader
 import com.rvc.app.pthimport.ModelCheck
 import java.io.File
 
-/** AI 降噪的模型。不随 APK 打包，跟着「一键下载全部必备资源」或机架卡片上的「下载」取回，不会自己偷偷联网。 */
+/** AI 降噪的模型。不随 APK 打包，跟着「一键下载必备资源」或机架卡片上的「下载」取回，不会自己偷偷联网。 */
 object GtcrnAssets {
     const val FILE_NAME = "gtcrn_simple.onnx"
     const val SIZE = 535638L

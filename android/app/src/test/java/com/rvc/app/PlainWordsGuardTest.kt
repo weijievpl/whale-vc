@@ -44,7 +44,7 @@ class PlainWordsGuardTest {
             "GlassReplayCard.kt", "RackGuide.kt", "RackLayout.kt", "RollingReplay.kt", "SelfTestReport.kt", "ShizukuSelfTestPolicy.kt",
             "VmicSelfTestPolicy.kt", "VoiceDial.kt", "audio/CalibrationPrompter.kt", "audio/RecorderSheetModel.kt", "audio/TuningAdvisor.kt",
             // 设置页的零件；页面本身见 settingsKeepJargonForDevelopers
-            "AccentBar.kt", "MaterialTierPolicy.kt", "RomAdaptationHelper.kt", "SettingsLayout.kt", "ThemeSceneCards.kt",
+            "AccentBar.kt", "EngineSettingsCopy.kt", "MaterialTierPolicy.kt", "RomAdaptationHelper.kt", "SettingsLayout.kt", "ThemeSceneCards.kt",
             // 音色、工坊、弹窗与「听自己的变声」
             "CatalogSources.kt", "GlassCatalogSources.kt", "GlassModelLibrary.kt", "GlassOfflineConvert.kt", "GlassRealModelScreen.kt",
             "StarterSheet.kt", "StarterVoices.kt", "CommunityCard.kt", "CommunitySearch.kt", "CommunityFit.kt", "CommunityWords.kt", "CommunityPlaza.kt", "CommunityControls.kt",

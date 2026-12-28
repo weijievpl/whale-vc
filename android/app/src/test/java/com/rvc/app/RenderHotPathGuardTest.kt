@@ -71,7 +71,8 @@ class RenderHotPathGuardTest {
     /** 外壳包着五个页面：切页、换外观、键盘升降都不能让它逐帧重组。 */
     @Test fun theShellNeverRecomposesPerFrame() {
         val shell = src("GlassAppShell.kt")
-        assertTrue(shell.contains("fadeTo(PageFadePolicy.alpha(presence.value))"))
+        assertTrue(shell.substringAfter(".graphicsLayer {\n", "").contains("fadeTo(PageFadePolicy.alpha(presence))"))
+        assertEquals("切页进度只在图层里读一次", 1, shell.occurrences("turn.presence("))
         assertFalse("换外观的进度不进外壳", Regex("looks\\.(?:progress|old)").containsMatchIn(shell))
         val cover = src("LookFade.kt").substringAfter("internal fun OldLookCover(").substringBefore("\n}\n")
         assertTrue("组合里只问有没有旧画面，没有就整层不存在", cover.contains("val old = fader.old ?: return\n"))

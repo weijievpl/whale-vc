@@ -14,6 +14,6 @@ internal object PageFadePolicy {
     /** 进出时左右滑动的距离。 */
     const val SHIFT_DP = 18f
 
-    /** [presence] 是这一页的到场程度：1 在场、0 离场，切换时两页一进一退、加起来是 1。来回切换也没有跳变。 */
+    /** [presence] 是这一页的到场程度（见 [PageStage]）：1 在场、0 离场，切换时两页一进一退、加起来是 1。来回切换也没有跳变。 */
     fun alpha(presence: Float): Float = ((presence - .5f) * 2f).coerceIn(0f, 1f)
 }
