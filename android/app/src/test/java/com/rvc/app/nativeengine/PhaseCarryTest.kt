@@ -136,7 +136,7 @@ class PhaseCarryTest {
         val order = listOf(
             "val emittedStart = config.tier.emittedStart",
             "ph0Now = phaseCarry.startPhase(pitchf, T - generator.frames, emittedStart)",
-            "runNetG(generator, id, phone, pitch, pitchf)",
+            "runNetG(generator, id, phone, pitch, pitchf, hop, stream)",
             "phaseCarry.advance(pitchf, emittedStart, config.tier.block)",
         ).map { task.indexOf(it) }
         assertTrue("取相位 → 合成 → 推进：$order", order.all { it >= 0 } && order == order.sorted())

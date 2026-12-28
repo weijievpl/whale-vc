@@ -84,6 +84,13 @@ class AudioTimelineTelemetry(
         routeSummary = provider
     }
 
+    /** T-189：声码器实际走哪条路、为什么（引擎登记，生成报告时才拼）。 */
+    @Volatile private var synthSummary: () -> String = { "" }
+
+    fun updateSynthSummary(provider: () -> String) {
+        synthSummary = provider
+    }
+
     /** T-142：发烫时省了什么、什么时候还的（引擎登记，生成报告时才拼）。 */
     @Volatile private var thermalSummary: () -> String = { "" }
 
@@ -722,6 +729,7 @@ class AudioTimelineTelemetry(
             sb.append("- 播放限幅: ").append(com.rvc.app.audio.PlaybackLimiterStats.summary()).append('\n')
             sb.append("- 声学处理: ").append(runCatching { acousticSummary() }.getOrDefault("").ifBlank { "未上报" }).append('\n')
             sb.append("- 生成器路由: ").append(runCatching { routeSummary() }.getOrDefault("").ifBlank { "未测" }).append('\n')
+            sb.append("- 声码器: ").append(runCatching { synthSummary() }.getOrDefault("").ifBlank { "未上报" }).append('\n')
             sb.append("- 声学开关: ").append(runCatching { acousticSwitches() }.getOrDefault("").ifBlank { "未上报" }).append('\n')
             sb.append("- 声学修正（每分钟）: ").append(runCatching { acousticRates() }.getOrDefault("").ifBlank { "未上报" }).append('\n')
             sb.append("- 绑核与 ORT 亲和性: workerCpuIds=").append(meta.workerCpuIds.ifBlank { "[]" })

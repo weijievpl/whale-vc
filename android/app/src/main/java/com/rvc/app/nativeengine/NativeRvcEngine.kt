@@ -580,7 +580,7 @@ class NativeRvcEngine(
          * T-108 N2：候选（NPU / 末级 FP32）与基础 QDQ 分开计数的路由束。合成线程只 acquire / release；撤销、关闭由控制线程做，
          * 等在用的 run 真实退出后只关一次并归还额度。
          */
-        @Volatile var candidate: CandidateLease<OrtSession> = CandidateLease(null) {}
+        @Volatile var candidate: CandidateLease<LiveCandidate> = CandidateLease(null) {}
             private set
         @Volatile var candidateCtx: NativeQnn.QnnContext? = null
             private set
@@ -588,13 +588,13 @@ class NativeRvcEngine(
             private set
 
         /** T-110 P1-2：候选所属的那一代路由（租约 + 槽 + 心跳 + 许可）；合成线程每块读一次，发布前为 null（走基础图）。 */
-        @Volatile var route: RouteGeneration<OrtSession>? = null
+        @Volatile var route: RouteGeneration<LiveCandidate>? = null
 
         /**
          * 接管候选的所有权（会话 + 额度）：之后只由路由束关闭一次，关完归还额度。
          * T-110 P1-3：本会话已经要求关闭时返回 null（不接收，由调用方关掉候选）——关闭动作只做一次，迟到的候选没人再收。
          */
-        fun adoptCandidate(owner: OwnedGenerator<OrtSession>, ctx: NativeQnn.QnnContext?, evidence: ProviderProfile.Result?): CandidateLease<OrtSession>? =
+        fun adoptCandidate(owner: OwnedGenerator<LiveCandidate>, ctx: NativeQnn.QnnContext?, evidence: ProviderProfile.Result?): CandidateLease<LiveCandidate>? =
             synchronized(closeLock) {
                 if (closeRequested.get() || closed.get()) return@synchronized null
                 candidateCtx = ctx
@@ -695,6 +695,8 @@ class NativeRvcEngine(
         const val START_QUOTA_WAIT_MS = 10_000L
         const val HOT_SWAP_QUOTA_WAIT_MS = 30_000L
         const val CANDIDATE_QUOTA_WAIT_MS = 5_000L
+        /** 第一次用的音色要核对权重、切图、建缓存、试跑，慢手机上要十几秒。 */
+        private const val FAST_WAIT_NS = 30_000_000_000L
         /** T-116：末级 FP32 准入时计时的探针次数（首跑不计）。 */
         const val TAIL19_TIMED_PROBES = 3
         /** T-187：真模型试跑计时的遍数（第一遍不计）。 */
@@ -763,7 +765,7 @@ class NativeRvcEngine(
      * T-110 P1-2 / P1-3：失速回落闭环与候选的安装、切角色、停机都归它管（每 ≤ 20 ms 巡检一次，每代独立快照）。
      * 标签只在三处改：安装候选时（有放置证据）、CPU 块真正写进输出环之后、换角色时。
      */
-    private val routes = RouteSupervisor<OrtSession>(
+    private val routes = RouteSupervisor<LiveCandidate>(
         config.tier.blockMs.toLong(), ROUTE_TICK_MS, onCpuInUse = { baseInUse() }, onStatus = onStatus,
     )
     /** T-110 P1-4：合成线程独占的出口判定（采用候选 / 补算 / 丢弃，每个序号只写一次环）。 */
@@ -773,12 +775,32 @@ class NativeRvcEngine(
     private fun baseInUse() {
         backendInUse = "CPU"
         precisionInUse = com.rvc.app.pthimport.Precision.QDQ
+        if (synthReport.inUse) synthReport.refused(SynthReport.fallback(activeGenerator?.route?.lastReason, fastTrouble))
     }
+
+    /** T-189：快速声码器用上了没有、为什么没用上、快了多少。 */
+    private val synthReport = SynthReport()
+    /** T-189：快速声码器算错时的说明（合成线程写）。 */
+    @Volatile private var fastTrouble: String? = null
+    /** T-189：录音排在样本时钟的哪里（投递线程独占）。 */
+    private val clock = SampleClock(config.tier.blockMs)
+    /** T-189：声码器用几条线程、帮手待在哪些大核上。 */
+    @Volatile private var decoderCrew = CpuTopology.DecoderCrew(emptyList(), 1)
+    /** T-189：换音色后等快速声码器备好，最多等到这个时刻（System.nanoTime）；0 = 没在等。这段时间慢不算手机跟不上。 */
+    @Volatile private var fastDueNs = 0L
+
+    private fun awaitFast() {
+        fastDueNs = System.nanoTime() + FAST_WAIT_NS
+    }
+
+    /** T-189：快速声码器从头算了一块，前面又没有声音可接，开头要淡入（合成线程独占）。 */
+    private var startingClean = false
 
     private val tail19Requested = config.precision == com.rvc.app.pthimport.Precision.LIVE_TAIL19
 
     /** 切角色前先退当前候选：等 run 真实退出、归还额度；等不到就拒绝热切（不并发关正在 run 的会话）。 */
     private fun retireCandidateForSwap(session: GeneratorSession) {
+        if (session.route?.kind == CandidateKind.FAST && synthReport.inUse) awaitFast()
         // T-110 P1-1：进行中的探测（它占着额度）与已装好的候选在同一把锁里一起作废，两者之间没有空窗。
         if (!routes.withdraw() || (running && session.candidate.present)) {
             throw NativeEngineException("${session.route?.kind?.label ?: "候选"} 推理超过 4 倍块长未返回，暂不能热切，请停止后重新开启")
@@ -787,12 +809,16 @@ class NativeRvcEngine(
 
     /** 热切生效后按余量在后台探测新角色的候选（额度不够就等旧角色退完，最多约 5 s）。 */
     private fun probeCandidateLater(session: GeneratorSession) {
-        if (config.backend != NativeEngineConfig.BackendPreference.QNN && !tail19Requested) return
+        if (config.purpose != GeneratorPurpose.LIVE && config.backend != NativeEngineConfig.BackendPreference.QNN && !tail19Requested) return
         val ticket = routes.newTicket()
         routes.submit {
             if (session.candidate.present) return@submit
             if (tail19Requested) {
                 openTail19(session, ticket, accept = { running && activeGenerator === session })
+                return@submit
+            }
+            if (config.backend != NativeEngineConfig.BackendPreference.QNN) {
+                openFast(session, ticket, accept = { running && activeGenerator === session })
                 return@submit
             }
             openCandidate(session, session.role.generatorFor(config.tier), ticket, accept = { running && activeGenerator === session }) { genFile ->
@@ -820,10 +846,10 @@ class NativeRvcEngine(
                 config.qnnContext?.cacheDir?.let { NativeQnn.profilePrefixIfNeeded(ctx, it) }
                 ctx
             },
-            open = { ctx -> inferenceThreads.creating(InferenceStage.SYNTH) { NativeQnn.openSession(env, ctx, forUse) { sessionOptions(effS) } } },
-            close = { q: OrtSession -> q.closeOwned() },
+            open = { ctx -> inferenceThreads.creating(InferenceStage.SYNTH) { NativeQnn.openSession(env, ctx, forUse) { sessionOptions(effS) } }.let(LiveCandidate::Graph) },
+            close = { q: LiveCandidate.Graph -> q.close() },
             admit = { ctx, q ->
-                NativeQnn.admit(env, ctx, q, session.embeddingDim, hasPh0 = forUse != genFile).also {
+                NativeQnn.admit(env, ctx, q.session, session.embeddingDim, hasPh0 = forUse != genFile).also {
                     qnnPlacement = it
                     qnnOpenInfo = "${ctx.openMode} ${ctx.openMs}ms · ${ctx.arch} · K=${ctx.key?.take(12) ?: "无（不复用）"}"
                 }
@@ -867,10 +893,10 @@ class NativeRvcEngine(
                 wanted = wanted,
                 prepare = { prepareTail19(session) },
                 open = { g ->
-                    inferenceThreads.creating(InferenceStage.SYNTH) { NativeOrtLoad.create(env, g.file, g.identity) { sessionOptions(effS) } }
+                    inferenceThreads.creating(InferenceStage.SYNTH) { NativeOrtLoad.create(env, g.file, g.identity) { sessionOptions(effS) } }.let(LiveCandidate::Graph)
                 },
-                close = { s: OrtSession -> s.closeOwned() },
-                admit = { g, s -> admitTail19(session, g, s) },
+                close = { s: LiveCandidate.Graph -> s.close() },
+                admit = { g, s -> admitTail19(session, g, s.session) },
                 hasEvidence = { it.reason == null },
                 install = { _, owner, _ ->
                     routes.install(ticket, accept, adopt = { session.adoptCandidate(owner, null, null) }, kind = CandidateKind.TAIL19) { generation ->
@@ -923,6 +949,158 @@ class NativeRvcEngine(
             probe, best, config.tier.blockMs, phaseLocked = PhaseLock.INPUT in candidate.inputNames, basePhaseLocked = session.phaseLocked,
         )
         return Tail19Admission(reason, best)
+    }
+
+    /** T-189：不开快速声码器的原因；都合适返回 null。和 NPU、末级 FP32 两个实验不叠加。 */
+    private fun fastBarred(session: GeneratorSession): String? = when {
+        config.purpose != GeneratorPurpose.LIVE -> "转换文件不用"
+        config.backend == NativeEngineConfig.BackendPreference.QNN -> "开着 NPU 加速"
+        tail19Requested -> "开着高精度实验"
+        !session.phaseLocked -> "这个音色的模型没有相位接口"
+        session.outputSampleRate != SR -> "这个音色的模型不是 48k 输出"
+        else -> appContext?.let { FastAdmission.crowded(freeMemoryBytes(it)) }
+    }
+
+    /**
+     * T-189：快速声码器候选，走的是和 NPU、末级 FP32 同一条 [CandidateFlow] / [RouteSupervisor]：原来的 8 位模型一直留着，
+     * 失速、出错、超时都由同一套控制线程收回。用不了就悄悄用原来的，原因只写进诊断报告。
+     */
+    private fun openFast(session: GeneratorSession, ticket: Long, accept: () -> Boolean) {
+        val wanted = { routes.isCurrent(ticket) && accept() }
+        fastBarred(session)?.let {
+            fastDueNs = 0L
+            return synthReport.refused(it)
+        }
+        synthReport.refused("正在准备")
+        fastTrouble = null
+        awaitFast()
+        val outcome = withSessionCreationNice {
+            CandidateFlow.run(
+                budget = generatorBudget,
+                quotaWaitMs = CANDIDATE_QUOTA_WAIT_MS,
+                wanted = wanted,
+                prepare = { FastVoice.prepare(session.role, session.role.generatorFor(config.tier)) },
+                open = { source -> buildFast(session, source) },
+                close = { v: FastVoice -> v.close() },
+                admit = { source, v -> admitFast(session, source, v) },
+                hasEvidence = { it.reason == null },
+                install = { source, owner, verdict ->
+                    routes.install(ticket, accept, adopt = { session.adoptCandidate(owner, null, null) }, kind = CandidateKind.FAST) { generation ->
+                        fastMemory = source.memory
+                        synthReport.started(verdict.timing, "${decoderCrew.workers} 条线程，${inferenceThreads.allowance(InferenceStage.DECODER)}")
+                        session.route = generation
+                    }
+                },
+            )
+        }
+        if (!wanted()) return
+        fastDueNs = 0L
+        val why = when (outcome) {
+            is CandidateFlow.Outcome.Installed -> {
+                Log.i(TAG, "快速声码器已启用：${outcome.evidence.timing}")
+                return
+            }
+            is CandidateFlow.Outcome.NoEvidence -> outcome.evidence.reason ?: "没有通过试跑"
+            is CandidateFlow.Outcome.Failed -> outcome.cause.message?.lineSequence()?.firstOrNull() ?: "没有开成"
+            CandidateFlow.Outcome.NoQuota -> "上一个音色的模型还没放完"
+            CandidateFlow.Outcome.Superseded -> return
+        }
+        Log.i(TAG, "快速声码器没有启用：$why")
+        synthReport.refused(why)
+    }
+
+    /** 这个音色的试跑结论存在哪；变声中算错时也记到这里，下次不再试。 */
+    @Volatile private var fastMemory: File? = null
+
+    private fun fastSetup(session: GeneratorSession): String =
+        "${android.os.Build.MODEL}/${com.rvc.app.BuildConfig.VERSION_CODE}/${config.tier}/${session.frames}/$effS+${decoderCrew.workers}"
+
+    private fun buildFast(session: GeneratorSession, source: FastVoice.Source): FastVoice {
+        // 前半张图和声码器一前一后算，用同样多的线程、待在同样的大核上。
+        val front = inferenceThreads.creating(InferenceStage.DECODER) { NativeOrtLoad.create(env, source.front.file, source.front.identity) { sessionOptions(decoderCrew.workers) } }
+        try {
+            FastVoice.checkFeatures(front, source.pack.shape.features, session.frames)
+            val decoder = inferenceThreads.creating(InferenceStage.DECODER) { NativeDecoder.open(source.pack, config.tier.len, decoderCrew.workers) }
+            return FastVoice(front, SpanDecoder(decoder, config.tier, session.frames))
+        } catch (t: Throwable) {
+            front.closeOwned()
+            throw t
+        }
+    }
+
+    /**
+     * 这个音色第一次用：和原来的模型各跑几遍，数值正常、响度对得上、确实更快才用。结论存着，以后只跑一遍热身兼检查。
+     * 开始变声前在合成线程上跑，绑的核和变声时一样；热切换之后合成线程正忙，就在后台跑。
+     */
+    private fun admitFast(session: GeneratorSession, source: FastVoice.Source, voice: FastVoice): FastAdmission.Verdict {
+        val setup = fastSetup(session)
+        val known = FastAdmission.recall(runCatching { source.memory.readText() }.getOrNull(), setup)
+        known?.failure?.let { return FastAdmission.Verdict("上次用它算错过（$it）") }
+        val busy = running
+        val verdict = onSynthThread {
+            val first = voice.probe(env, session.embeddingDim)
+            val before = known?.timing
+            if (first.problem != null || before != null) {
+                FastAdmission.Verdict(first.problem, before ?: FastAdmission.Timing(first.ms, 0L))
+            } else {
+                val fast = (1..if (busy) 1 else FastAdmission.ROUNDS).map { voice.probe(env, session.embeddingDim) }.minBy { it.ms }
+                val (baseMs, reference) = probeBase(session, if (busy) 1 else FIT_ROUNDS)
+                val timing = FastAdmission.Timing(fast.ms, baseMs)
+                FastAdmission.Verdict(FastAdmission.reject(fast.problem, timing, config.tier.blockMs, fast.loudness, reference), timing)
+            }
+        }
+        // 边变声边量的不准，不存，下次开始变声前重新量。
+        if (verdict.reason == null && known == null && !busy) runCatching { source.memory.writeText(FastAdmission.remember(setup, verdict.timing)) }
+        return verdict
+    }
+
+    /** 原来的模型算一段要多久、有多响。试跑期间租着它，停机要等试完才关。 */
+    private fun probeBase(session: GeneratorSession, rounds: Int): Pair<Long, Float> {
+        if (!session.acquire()) throw NativeEngineException("这个音色正在关闭")
+        try {
+            val (phone, pitch, pitchf) = com.rvc.app.pthimport.ModelCheck.voicedProbe(session.embeddingDim)
+            var best = Long.MAX_VALUE
+            var loudness = 0f
+            repeat(rounds) {
+                val from = System.nanoTime()
+                val wave = fitted(session, runOrt(session.ort, phone, pitch, pitchf))
+                best = minOf(best, (System.nanoTime() - from) / 1_000_000L)
+                loudness = FastVoice.loudness(wave)
+            }
+            return best to loudness
+        } finally {
+            session.release()
+        }
+    }
+
+    /**
+     * 在合成线程上跑完 [work] 再返回；已经在变声就在当前线程跑。中途要求停止也等手上这一遍跑完：
+     * 模型不能在用着的时候关掉。还没轮到就停机的，排着的任务会被清掉，直接算取消。
+     */
+    private fun <R> onSynthThread(work: () -> R): R {
+        if (running) return work()
+        val taken = AtomicBoolean(false)
+        val job = synExec.submit(java.util.concurrent.Callable {
+            check(taken.compareAndSet(false, true)) { "试跑已取消" }
+            inferenceThreads.keep(InferenceStage.SYNTH)
+            work()
+        })
+        var interrupted = false
+        try {
+            while (true) {
+                try {
+                    return job.get(ROUTE_TICK_MS, TimeUnit.MILLISECONDS)
+                } catch (e: java.util.concurrent.ExecutionException) {
+                    throw e.cause ?: e
+                } catch (_: InterruptedException) {
+                    interrupted = true
+                } catch (_: java.util.concurrent.TimeoutException) {
+                }
+                if (synExec.isShutdown && taken.compareAndSet(false, true)) throw NativeEngineException("启动已取消")
+            }
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt()
+        }
     }
 
     /** 【性能 P5】ORT 工作线程继承建会话线程的 nice：候选与基础图用同一档，建完恢复原值。 */
@@ -1179,7 +1357,8 @@ class NativeRvcEngine(
     /** 合成线程：每播出一块看一眼要不要先省着；静音没算的块 [workMs] = 0。 */
     private fun watchHeat(doneNs: Long, workMs: Long) {
         thermal?.onBlock(doneNs / 1_000_000L, workMs)?.let { Log.i(TAG, "发热调度：$it") }
-        relief?.onBlock(workMs, dropped)?.let(::giveWay)
+        val due = fastDueNs
+        relief?.onBlock(workMs, dropped, waiting = due != 0L && doneNs < due)?.let(::giveWay)
     }
 
     /** 合成线程：让出一步。降噪只改标志，音高在后台线程换好、在块与块之间接上；换档和暂停交给外面。 */
@@ -1387,6 +1566,7 @@ class NativeRvcEngine(
         InferenceStage.FEATURE -> featStageCores
         InferenceStage.PITCH -> if (parallelF0Active) f0StageCores else featStageCores
         InferenceStage.SYNTH -> synStageCores
+        InferenceStage.DECODER -> decoderCrew.cores
     }
 
     /**
@@ -1408,10 +1588,12 @@ class NativeRvcEngine(
         effF = if (config.featThreads != 0) config.featThreads.coerceIn(1, 8) else stagePlan.featThreads
         effS = if (config.synThreads != 0) config.synThreads.coerceIn(1, 8) else stagePlan.synThreads
         serial = config.serial
+        decoderCrew = CpuTopology.decoderCrew(onlineCores, synStageCores, effS, exact = config.synThreads != 0)
         val totalThreads = effF + effS + if (parallelF0Active) effF else 0
         inferenceThreads.allowWorkers(
             InferenceStage.entries.associateWith { stage ->
-                CpuTopology.workerCores(
+                if (stage == InferenceStage.DECODER) decoderCrew.cores
+                else CpuTopology.workerCores(
                     onlineCores, stageCores(stage), stageThreads = if (stage == InferenceStage.SYNTH) effS else effF,
                     totalThreads = totalThreads, sameCluster = schedule.workersInCluster,
                 )
@@ -1569,6 +1751,9 @@ class NativeRvcEngine(
             }
             // T-116：末级 FP32 候选在开始出声之前准入，探针不和实时推理抢核；失败照常用基础图启动。
             if (tail19Requested) openTail19(initialGenerator, routes.newTicket(), accept = { true })
+            else timeline.step("快速声码器") { openFast(initialGenerator, routes.newTicket(), accept = { true }) }
+            val decoding = synthReport
+            telemetry?.updateSynthSummary(decoding::describe)
             // 只交出调度器自己：报告会一直拿着它，不能把引擎也留在内存里。
             val heat = thermal
             telemetry?.updateThermalSummary { heat?.describe().orEmpty() }
@@ -1579,6 +1764,7 @@ class NativeRvcEngine(
                 buildString {
                     append("请求 ").append(config.backend.name).append(" · 生效 ").append(backendInUse)
                     append(" · SoC ").append(QnnPack.deviceSoc() ?: "未知").append(" · 精度 ").append(LivePrecisionPolicy.describe(config.precision, precisionInUse, tail19Note))
+                    if (synthReport.inUse) append(" · 声码器 FAST_CONV_FP16")
                     if (placement != null) append(" · 放置 ").append(placement.summary())
                     if (qnnOpenInfo.isNotBlank()) append(" · 建会话 ").append(qnnOpenInfo)
                     routes.summary()?.let { append(" · ").append(it) }
@@ -1619,7 +1805,7 @@ class NativeRvcEngine(
             if (routes.isStopping) throw NativeEngineException("启动已取消")
             running = true
             timeline.ready()
-            onStatus("原生引擎已启动（${config.tier}档 ${config.tier.blockMs}ms，后端 $backendInUse${if (precisionInUse == com.rvc.app.pthimport.Precision.LIVE_TAIL19) "·末级 FP32" else ""}，特征 ${effF}线/合成 ${effS}线${if (serial) "·串行" else "·并行"}）")
+            onStatus("原生引擎已启动（${config.tier}档 ${config.tier.blockMs}ms，后端 $backendInUse${if (precisionInUse == com.rvc.app.pthimport.Precision.LIVE_TAIL19) "·末级 FP32" else if (synthReport.inUse) "·快速声码器" else ""}，特征 ${effF}线/合成 ${effS}线${if (serial) "·串行" else "·并行"}）")
             Log.i(TAG, "native start role=${role.vid} tier=${config.tier} backend=$backendInUse emb=$netGEmb sr=${role.sr} out=$genOutputRate L=$genFrames index=${index != null}")
         } catch (t: Throwable) {
             routes.stop()
@@ -1653,6 +1839,8 @@ class NativeRvcEngine(
             // 作废之后不会再有切换落地；若在那之前恰好已经切走，就不是「保持」，往下按普通热切换换回来。
             if (voiceBoard.returnToActive(roleKey, params, range)) {
                 _hotSwapState.value = NativeHotSwapState.Applied(current.role.vid)
+                // T-189：刚才准备换走时已经退掉了它的快速声码器，现在又留下来了，重新备好。
+                current.route?.let { if (it.kind == CandidateKind.FAST && it.lastReason == null) probeCandidateLater(current) }
                 onStatus("已保持当前角色 ${current.role.vid}，音频流保持运行")
                 return true
             }
@@ -1949,7 +2137,7 @@ class NativeRvcEngine(
     private fun measureFit(listener: StrainListener, generator: GeneratorSession) {
         val prefs = appContext?.let { com.rvc.app.AppPrefs.main(it) }
         val key = "realtime_fit_${config.tier.name}"
-        val setup = "${android.os.Build.MODEL}/$f0KindInUse/$netGEmb/${generator.outputSampleRate}/${generator.frames}/$effF+$effS${if (serial) "s" else ""}"
+        val setup = "${android.os.Build.MODEL}/$f0KindInUse/$netGEmb/${generator.outputSampleRate}/${generator.frames}/$effF+$effS${if (serial) "s" else ""}${if (synthReport.inUse) "/fast" else ""}"
         val before = DeviceTierAutoTuner.recallFit(prefs?.getString(key, null), setup)
         val work = before ?: run {
             var feat = Long.MAX_VALUE
@@ -1960,7 +2148,9 @@ class NativeRvcEngine(
                     inferenceThreads.keep(InferenceStage.SYNTH)
                     timed {
                         val expected = generator.frames.toLong() * GeneratorOutputRate.samplesPerFrame(generator.outputSampleRate)
-                        com.rvc.app.pthimport.ModelCheck.probeVoiced(env, generator.ort, netGEmb, expected).problem?.let { throw NativeEngineException(it) }
+                        if (!probeFast(generator)) {
+                            com.rvc.app.pthimport.ModelCheck.probeVoiced(env, generator.ort, netGEmb, expected).problem?.let { throw NativeEngineException(it) }
+                        }
                     }
                 }).get(FIT_LIMIT_S, TimeUnit.SECONDS)
                 if (round > 0) {
@@ -1979,11 +2169,27 @@ class NativeRvcEngine(
         listener.measured(work, config.tier.blockMs)
     }
 
+    /** 快速声码器用上了就拿它试跑；没用上返回 false，由调用方试原来的模型。 */
+    private fun probeFast(generator: GeneratorSession): Boolean {
+        val lease = generator.route?.lease ?: return false
+        val voice = lease.acquire() ?: return false
+        try {
+            if (voice !is FastVoice) return false
+            voice.probe(env, netGEmb).problem?.let { throw NativeEngineException(it) }
+            return true
+        } finally {
+            lease.release()
+        }
+    }
+
     private inline fun timed(run: () -> Unit): Long {
         val from = System.nanoTime()
         run()
         return (System.nanoTime() - from) / 1_000_000L
     }
+
+    /** T-189：接下来的一段和前面的接不上了（录音缺了一截、换了麦克风）。和 [submitHop] 同一条线程调。 */
+    fun captureBroken() = clock.broken()
 
     /**
      * 每 hop 调一次（由 AppAudioPreview 的推理线程调，见 §3.2）。
@@ -1993,6 +2199,10 @@ class NativeRvcEngine(
     fun submitHop(pcm48: FloatArray, tAvail: Long) {
         if (!running) return
         require(pcm48.size == config.tier.blockSamples) { "submitHop 须整 hop 传入：${pcm48.size} != ${config.tier.blockSamples}" }
+        // T-189：收不收得下都先记上，丢掉的那一段才会在时钟上留出空位。
+        clock.tick(tAvail)
+        val hop = clock.hop
+        val stream = clock.stream
         val block = blockOrder.tryAcquire(pcm48.size, MAX_IN_FLIGHT)
         if (block == null) {
             dropped++
@@ -2212,12 +2422,7 @@ class NativeRvcEngine(
                         val emittedStart = config.tier.emittedStart
                         if (pl) ph0Now = phaseCarry.startPhase(pitchf, T - generator.frames, emittedStart)
                         // T-110 P1-4：能不能用候选结果在这里一次定下来，早于相位、尾音和输出；null = 已停机，这一块不输出。
-                        val yRaw = runNetG(generator, id, phone, pitch, pitchf) ?: return@execute
-                        // P0：先按图实际长度（L × 每帧点数）对齐，再只取档位需要的尾部 len 帧。
-                        val y = GeneratorOutputRate.fitTail(
-                            fitOutput(yRaw, generator.frames * GeneratorOutputRate.samplesPerFrame(generator.outputSampleRate)),
-                            generator.frames, config.tier.len, generator.outputSampleRate,
-                        )
+                        val y = runNetG(generator, id, phone, pitch, pitchf, hop, stream) ?: return@execute
                         if (pl) phaseCarry.advance(pitchf, emittedStart, config.tier.block)
                         val t2 = System.nanoTime()
                         lastSynMs = (t2 - t1) / 1_000_000
@@ -2276,7 +2481,10 @@ class NativeRvcEngine(
                             val cost = if (serialBlock) featMs + synMsF + emitMs else maxOf(featMs.toFloat(), synMsF + emitMs)
                             route.slots.write(
                                 id, route.epoch, cost, monoLag.toFloat(), (t1 - tQ) / 1_000_000f, blockOrder.pending,
-                                ringProbe?.outUnderruns() ?: 0L, voiced = gateCode == AudioTimelineTelemetry.GATE_ACTIVE, hardError = false,
+                                ringProbe?.outUnderruns() ?: 0L,
+                                voiced = gateCode == AudioTimelineTelemetry.GATE_ACTIVE &&
+                                    (route.kind != CandidateKind.FAST || FastAdmission.blames(synMsF, synthReport.timing.baseMs)),
+                                hardError = false,
                             )
                         }
                         if (Log.isLoggable(TAG, Log.DEBUG)) {
@@ -2387,29 +2595,56 @@ class NativeRvcEngine(
     }
 
     /**
-     * 合成：本代有候选（QNN EP 整图 / 末级 FP32）且许可还在时用候选，否则走基础 QDQ。判定全在 [RouteSynth.produce]：
+     * 合成：本代有候选（QNN EP 整图 / 末级 FP32 / 快速声码器）且许可还在时用候选，否则走基础 QDQ。返回档位要的那 len 帧。判定全在 [RouteSynth.produce]：
      * 迟到或出错的候选结果不采用，用时没超过一个块长就用基础图补算一次，超过则按缺块处理（抛错，调用方补静音）。
      * 返回 null 表示已停机。输出按名取 "audio"（ORT Java 1.22 规则：get(String) 返回 Optional，必须 .orElse(null)）；
      * 按名取不到时回退按序取第 0 个输出（与 MicMask runOrt 的 res.get(0) 同款）。
      */
-    private fun runNetG(generator: GeneratorSession, seq: Long, phone: FloatArray, pitch: LongArray, pitchf: FloatArray): FloatArray? =
+    private fun runNetG(
+        generator: GeneratorSession, seq: Long, phone: FloatArray, pitch: LongArray, pitchf: FloatArray, hop: Long, stream: Long,
+    ): FloatArray? =
         routeSynth.produce(
             generator.route, seq, nowMs = { System.nanoTime() / 1_000_000 },
             candidate = { q ->
-                val y = runOrt(q, phone, pitch, pitchf)
-                val expected = generator.frames * GeneratorOutputRate.samplesPerFrame(generator.outputSampleRate)
-                if (y.size != expected) throw NativeEngineException("${generator.route?.kind?.label} 输出长度 ${y.size} ≠ $expected（截长补短前）")
-                y
+                when (q) {
+                    is LiveCandidate.Graph -> {
+                        val y = runOrt(q.session, phone, pitch, pitchf)
+                        val expected = generator.frames * GeneratorOutputRate.samplesPerFrame(generator.outputSampleRate)
+                        if (y.size != expected) throw NativeEngineException("${generator.route?.kind?.label} 输出长度 ${y.size} ≠ $expected（截长补短前）")
+                        fitted(generator, y)
+                    }
+                    is FastVoice -> q.render(env, phone, pitch, pitchf, hop, stream, phaseCarry).also {
+                        startingClean = !q.continued
+                        synthReport.block(q.continued, q.frontNs, q.decodeNs)
+                    }
+                }
             },
             onHardError = { t ->
                 // T-108 N1：运行失败按类别记冷却（落盘放到后台线程，合成线程不做文件 IO）。
                 generator.candidateCtx?.let { ctx -> Thread({ NativeQnn.recordFailure(ctx, "run", t) }, "whale-qnn-failure").apply { isDaemon = true; start() } }
                 val kind = generator.route?.kind ?: CandidateKind.NPU
+                if (kind == CandidateKind.FAST) rememberFastFailure(generator, t)
                 Log.e(TAG, "${kind.label} 合成失败，改用基础图", t)
                 onStatus("${kind.label} 合成失败，正在改用${kind.fallback}")
             },
-            base = { runOrt(generator.ort, phone, pitch, pitchf) },
+            base = { fitted(generator, runOrt(generator.ort, phone, pitch, pitchf)) },
         )
+
+    /** P0：先按图实际长度（L × 每帧点数）对齐，再只取档位需要的尾部 len 帧。 */
+    private fun fitted(generator: GeneratorSession, y: FloatArray): FloatArray = GeneratorOutputRate.fitTail(
+        fitOutput(y, generator.frames * GeneratorOutputRate.samplesPerFrame(generator.outputSampleRate)),
+        generator.frames, config.tier.len, generator.outputSampleRate,
+    )
+
+    /** T-189：数值超出半精度是这个音色自己的毛病，记下来，下次直接用原来的；别的错误下次再试。写文件放到后台线程。 */
+    private fun rememberFastFailure(generator: GeneratorSession, cause: Throwable) {
+        val why = cause.message ?: cause.javaClass.simpleName
+        fastTrouble = why
+        if ((cause as? NativeDecoder.Failed)?.code != DecoderNative.NOT_FINITE) return
+        val memory = fastMemory ?: return
+        val note = FastAdmission.rememberFailure(fastSetup(generator), why)
+        Thread({ runCatching { memory.writeText(note) } }, "whale-fast-failure").apply { isDaemon = true; start() }
+    }
 
     private fun runOrt(s: OrtSession, phone: FloatArray, pitch: LongArray, pitchf: FloatArray): FloatArray {
         withStreamResult(s, phone, pitch, pitchf) { res ->
@@ -2537,7 +2772,10 @@ class NativeRvcEngine(
             if (wakingFromRoom) {
                 wakingFromRoom = false
                 if (tail == null) NativeSola.fadeInFromSilence(output, NativeSola.SILENCE_FADE_SAMPLES)
+            } else if (startingClean && tail == null) {
+                NativeSola.fadeInFromSilence(output, NativeSola.SILENCE_FADE_SAMPLES)
             }
+            startingClean = false
             // RMS 包络混合在合成线程、交给 onOutput 之前完成；rmsMix ≥ 0.999 时为零运算直通。
             // T-107 A2：两条路径都用合成线程自有缓冲，每块零分配；平滑增益只在实验开关 + A4 对齐时走，
             // 旁路、静音与换角色时从 0 dB 重新接入（T-116 P2-A2）。

@@ -141,7 +141,7 @@ class RouteBundleTest {
         // T-110 P1-2 / P1-3：定时线程与心跳 / 撤销 / 确认移进 RouteGeneration.kt，行为由 RouteGenerationTest 覆盖；这里守接线。
         val route = src("nativeengine/RouteGeneration.kt")
         assertTrue(route.contains("exec.scheduleAtFixedRate({ runCatching { tick() } }, tickMs, tickMs, TimeUnit.MILLISECONDS)"))
-        assertTrue(engine.contains("RouteSupervisor<OrtSession>(\n        config.tier.blockMs.toLong(), ROUTE_TICK_MS,"))
+        assertTrue(engine.contains("RouteSupervisor<LiveCandidate>(\n        config.tier.blockMs.toLong(), ROUTE_TICK_MS,"))
         assertFalse("与遥测解耦", route.contains("telemetry?.") || route.contains("AudioTimelineTelemetry"))
         assertFalse("控制器只有控制线程碰", route.substringAfter("internal class RouteSynth").substringBefore("internal class RouteSupervisor").contains("controller"))
         val run = engine.substringAfter("private fun runNetG(").substringBefore("private fun runOrt(")

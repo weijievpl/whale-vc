@@ -51,6 +51,18 @@ class OverloadReliefTest {
         assertEquals(listOf(Relief.POWER_SAVE, Relief.PAUSE), run.steps.map { it.second })
     }
 
+    /** T-189：刚换音色、快速声码器还没备好的那几秒跑的是更慢的旧模型，不能让这部手机白白让出降噪和档位。 */
+    @Test fun waitingForTheFastDecoderAfterASwapDoesNotCount() {
+        val run = Run(block).feed(OverloadRelief.WINDOW, 390L)
+        repeat(30) { run.lost++; assertNull(run.relief.onBlock(900L, run.lost, waiting = true)) }
+        assertTrue(run.feed(100, 250L).steps.isEmpty())
+
+        val still = Run(block)
+        repeat(30) { still.relief.onBlock(900L, 0L, waiting = true) }
+        still.feed(100, 900L)
+        assertEquals("备好以后还是跟不上，照样从头看够一轮再让", OverloadRelief.WINDOW to Relief.LIGHT_DENOISE, still.steps.first())
+    }
+
     @Test fun oneSlowSpellIsForgiven() {
         val run = Run(block)
         repeat(20) { run.feed(OverloadRelief.WINDOW, 390L).feed(OverloadRelief.WINDOW, 200L) }

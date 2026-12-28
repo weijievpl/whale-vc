@@ -1416,6 +1416,7 @@ object AppAudioPreview {
             var rnnStale = false
             AudioMixBus.aiDenoiseLoad.reset()
             var usingShellMic = false
+            var heardFrom: Any? = null
             var lastShellMicFailMs = 0L
             // 「通话」录音源自带降噪，安静时本来就会给出全零，不能当成麦克风被占。
             val localNoiseGated = capSrc == android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION
@@ -1649,6 +1650,12 @@ object AppAudioPreview {
                     // 审查 B02：shell 空拉取由 ShellMicHandoffPolicy 计数回退，不进本地零读的致命计数。
                     if (usingShellMic && n == 0) { readPolicy.onEmptyShellPull(); continue }
                     if (!readPolicy.onRead(n)) continue
+                    // T-189：换过录音来源（远端和本机互换、重新打开），中间没录到的那一截要让后面知道。
+                    val hearing: Any? = if (usingShellMic) shellReader else activeLocalRecRef.get()
+                    if (hearing !== heardFrom) {
+                        if (heardFrom != null) sess.input.tear()
+                        heardFrom = hearing
+                    }
                     var s = 0.0; var pk = 0.0
                     for (i in 0 until n) {
                         val v = captureBuf[i]; s += v.toDouble() * v
@@ -2019,6 +2026,7 @@ object AppAudioPreview {
         var fed = seat.current
         var hop = FloatArray(sess.hopSamples)
         var hopLen = 0
+        var breaksHeard = 0L
         var nextHopAt = 0L
         var lastOutputCount = engineProduced
         var lastOutputAtNs = SystemClock.elapsedRealtimeNanos()
@@ -2073,6 +2081,11 @@ object AppAudioPreview {
                         // Use System.nanoTime() so submitHop and NativeRvcEngine share CLOCK_MONOTONIC
                         // (fixes -56 min boot-vs-monotonic clock skew after device sleep).
                         nextHopAt = System.nanoTime()
+                        // T-189：这一段里或者它前面缺了一截，声码器不能接着上一段算。
+                        if (sess.input.breaks != breaksHeard) {
+                            breaksHeard = sess.input.breaks
+                            engine.captureBroken()
+                        }
                         // 审查 B07：直传 hop——引擎在 submitHop 内同步拷进历史窗口、异步闭包只用长度，返回后即可复写。
                         engine.submitHop(hop, nextHopAt)
                         hopLen = 0

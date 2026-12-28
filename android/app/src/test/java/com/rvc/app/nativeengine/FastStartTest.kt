@@ -310,7 +310,7 @@ class FastStartTest {
         assertEquals("建完就关", 1, Regex("NativeOrtLoad\\.create\\(env, file\\) \\{ cpuSessionOptions\\(1\\) \\}\\.closeOwned\\(\\)").findAll(warm).count())
         assertTrue("生成器会话照样走额度账", warm.contains("OwnedGenerator.reserve(GeneratorBudget.process, \"warm\", 0L, closer = { s: OrtSession -> s.closeOwned() })"))
         assertTrue(warm.substringAfter("OwnedGenerator.reserve(").contains("owner.close()"))
-        assertEquals("内存不够就留到开始时", 2, Regex("freeMemory\\(\\) < BUILD_FREE_BYTES").findAll(warm).count())
+        assertEquals("内存不够就留到开始时", 3, Regex("freeMemory\\(\\) < BUILD_FREE_BYTES").findAll(warm).count())
         assertTrue("线程优先级还回去", warm.contains("if (before != null) runCatching { Process.setThreadPriority(before) }"))
 
         val vm = source("RvcViewModel.kt")

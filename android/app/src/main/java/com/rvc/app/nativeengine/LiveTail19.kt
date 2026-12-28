@@ -16,6 +16,7 @@ import java.io.InputStream
 enum class CandidateKind(val label: String, val fallback: String) {
     NPU("NPU", " CPU"),
     TAIL19("末级 FP32", "标准 QDQ"),
+    FAST("快速声码器", "原来的 8 位模型"),
 }
 
 /** 当前音色能不能用「高精度实验」（末级 19 层 FP32）。 */

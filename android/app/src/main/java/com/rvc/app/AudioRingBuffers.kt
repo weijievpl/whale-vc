@@ -17,25 +17,34 @@ class InputSpscRing(
     private val overruns = AtomicLong(0)
     private val dropped = AtomicLong(0)
     private val peak = AtomicLong(0)
-    init { require(slotCount>1&&slotSamples>0&&dropBatchSlots>0);slots=Array(slotCount){FloatArray(slotSamples)};lengths=IntArray(slotCount) }
+    /** T-189：这一格和前一格之间缺了一截录音。 */
+    private val torn: BooleanArray
+    private var tearing = false
+    /** 读到现在一共断过几次。只有读的那条线程看。 */
+    var breaks = 0L
+        private set
+    init { require(slotCount>1&&slotSamples>0&&dropBatchSlots>0);slots=Array(slotCount){FloatArray(slotSamples)};lengths=IntArray(slotCount);torn=BooleanArray(slotCount) }
     fun offer(src:FloatArray,len:Int=src.size):Boolean = offer(src,0,len)
     fun offer(src:FloatArray,offset:Int,len:Int):Boolean {
         require(offset>=0&&len in 0..slotSamples&&offset+len<=src.size)
         val w=writeIndex.get();val r=readIndex.get();val used=(w-r).coerceAtLeast(0L)
-        if(used>=slotCount){overruns.incrementAndGet();return false}
-        val slot=(w%slotCount).toInt();if(len>0)System.arraycopy(src,offset,slots[slot],0,len);lengths[slot]=len
+        if(used>=slotCount){overruns.incrementAndGet();tearing=true;return false}
+        val slot=(w%slotCount).toInt();if(len>0)System.arraycopy(src,offset,slots[slot],0,len);lengths[slot]=len;torn[slot]=tearing;tearing=false
         writeIndex.lazySet(w+1);updatePeak(used+1);return true
     }
+    /** 写的那条线程调：换了麦克风之类，下一格和前面的接不上。 */
+    fun tear() { tearing=true }
     fun poll(dst:FloatArray):Int {
         val r=readIndex.get();if(r>=writeIndex.get())return 0
         val slot=(r%slotCount).toInt();val n=minOf(lengths[slot],dst.size)
+        if(torn[slot])breaks++
         if(n>0)System.arraycopy(slots[slot],0,dst,0,n)
         readIndex.lazySet(r+1);return n
     }
     /** Consumer-only: producer never mutates readIndex, preserving strict SPSC ownership. */
     fun skipOldest(count:Int=dropBatchSlots):Int {
         require(count>=0);val r=readIndex.get();val available=(writeIndex.get()-r).coerceAtLeast(0L).toInt()
-        val n=minOf(count,available);if(n>0){readIndex.lazySet(r+n);dropped.addAndGet(n.toLong())};return n
+        val n=minOf(count,available);if(n>0){readIndex.lazySet(r+n);dropped.addAndGet(n.toLong());breaks++};return n
     }
     fun bufferedSlots():Int=(writeIndex.get()-readIndex.get()).coerceAtLeast(0L).toInt().coerceAtMost(slotCount)
     fun bufferedMs(sampleRate:Int=48_000):Int=(bufferedSlots().toLong()*slotSamples*1000/sampleRate).toInt()

@@ -186,7 +186,7 @@ class GeneratorOutputRateTest {
         assertFalse("不得再用训练率判断直通", engine.contains("generator.role.sr == SR"))
         assertFalse("不得再用 sr/100 算帧长", engine.contains("outUpp"))
         assertTrue(engine.contains("val y48 = if (generator.outputSampleRate == SR) y else floatResampler.process(y, generator.outputSampleRate)"))
-        assertTrue(engine.contains("val y = GeneratorOutputRate.fitTail("))
+        assertTrue(engine.contains("private fun fitted(generator: GeneratorSession, y: FloatArray): FloatArray = GeneratorOutputRate.fitTail("))
         assertTrue("热切兼容按输出率比较", engine.contains("currentSampleRate = old.outputSampleRate,\n            targetSampleRate = candidate.outputSampleRate,"))
         val resolve = engine.substringAfter("private fun resolveGeneratorOutput(").substringBefore("private fun retireGeneratorSession(")
         assertTrue("先核对档位帧数", resolve.indexOf("tierMismatchReason(frames, config.tier.len, tierName)") in 0 until resolve.indexOf("GeneratorOutputRate.resolve("))

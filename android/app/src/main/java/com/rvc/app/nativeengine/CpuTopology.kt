@@ -250,6 +250,24 @@ internal object CpuTopology {
         return if (big.size < cores.size && big.size >= totalThreads) big else emptyList()
     }
 
+    /** T-189：声码器用几条线程（含合成线程自己），帮手待在哪些核上；空 = 不限制。 */
+    data class DecoderCrew(val cores: List<Int>, val workers: Int)
+
+    /**
+     * 声码器只用大核。天玑 1080 上只用两颗大核，两次都在 90 ms 上下；把四颗小核也叫上，一次 77 ms、一次 162 ms，
+     * 因为大核要停下来等小核手里的最后一份（T-188）。
+     *
+     * 有两颗大核就至少用两条线程：那颗芯片上一颗大核算完整个声码器估计要三百多毫秒，标准档一段才 300 毫秒。
+     * 帮手会和特征线程抢同一颗核，但活是一小份一小份领的，它慢了主线程就多领。[exact] = 用户自己指定了条数。
+     * 先用合成阶段那一簇，不够才用别的大核。
+     */
+    fun decoderCrew(cores: List<CpuCore>, synthCores: List<Int>, wanted: Int, exact: Boolean = false): DecoderCrew {
+        val big = bigCoreIds(cores)
+        val workers = (if (exact) wanted else maxOf(wanted, 2)).coerceIn(1, if (big.isEmpty()) 2 else big.size)
+        val home = synthCores.filter { it in big }
+        return DecoderCrew(if (home.size >= workers) home else big, workers)
+    }
+
     /** Read online CPU IDs, cpufreq max values, sysfs L2/cpufreq cluster keys, core models and kernel capacities. */
     fun readOnlineCores(
         cpuRoot: File = File("/sys/devices/system/cpu"), cpuInfo: File = File("/proc/cpuinfo"),

@@ -5,15 +5,21 @@
 // T-189 声码器主机自测（只在单测里编译，不进 APK）：直接跑出货的内核，由 AddressSanitizer / UBSan / LeakSanitizer 盯着；
 // 带参数 crew 时只跑多线程那部分，由 ThreadSanitizer 盯着。
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <thread>
 #include <vector>
 
 #include "whale_decoder.hpp"
+
+#if defined(__SANITIZE_ADDRESS__)
+extern "C" int __sanitizer_install_malloc_and_free_hooks(void (*taken)(const volatile void*, std::size_t), void (*freed)(const volatile void*));
+#endif
 
 namespace {
 
@@ -464,6 +470,71 @@ void breathFollowsTheClock() {
     whale_decoder::close(d);
 }
 
+#if defined(__SANITIZE_ADDRESS__)
+
+/** 谁在什么时候动过内存。解码的线程动一次都不行；帮手的分开记，因为检查器登记新线程时自己也会申请。 */
+struct MemoryWatch {
+    std::atomic<long> mine{0};
+    std::atomic<long> helpers{0};
+    std::atomic<std::size_t> largest{0};
+    std::thread::id me = std::this_thread::get_id();
+};
+
+MemoryWatch watch;
+
+void touched(std::size_t size) {
+    if (std::this_thread::get_id() == watch.me) {
+        watch.mine.fetch_add(1);
+        return;
+    }
+    watch.helpers.fetch_add(1);
+    std::size_t seen = watch.largest.load();
+    while (size > seen && !watch.largest.compare_exchange_weak(seen, size)) {
+    }
+}
+
+/**
+ * 打开之后解多少块都不再向系统要内存，也不还。帮手的线程各只启动一次，启动时检查器的登记最多弄脏一轮；
+ * 要是解码自己在申请，每一轮都会脏。
+ */
+void decodingTakesNoMemory() {
+    require(__sanitizer_install_malloc_and_free_hooks([](const volatile void*, std::size_t size) { touched(size); }, [](const volatile void*) { touched(0); }) != 0,
+            "数得到内存申请");
+    const Voice voice(k40k);
+    const Song song(8, 40);
+    const Request blocks[] = {song.request(0, 18, 8, 1.0F), song.request(8, 18, 8, 1.0F), song.request(16, 18, 8, 1.0F), song.request(20, 18, 0, 1.0F)};
+    const int expected[] = {kFresh, kContinued, kContinued, kFresh};
+    constexpr int kRounds = 10;
+    for (const Kind kind : {kFloat, kHalf}) {
+        for (const int workers : {1, 4}) {
+            const long closed = watch.mine.load();
+            Decoder* d = voice.open(kind, workers);
+            const long opened = watch.mine.load();
+            require(opened > closed, "内存在打开时备好");
+            watch.largest.store(0);
+            int dirty = 0;
+            for (int round = 0; round < kRounds; ++round) {
+                const long before = watch.helpers.load();
+                for (int i = 0; i < 4; ++i) {
+                    const float* audio = nullptr;
+                    require(whale_decoder::decode(*d, blocks[i], 7, &audio) == expected[i], "接没接上和预期一致");
+                }
+                whale_decoder::forget(*d);
+                if (watch.helpers.load() != before) ++dirty;
+            }
+            const long mine = watch.mine.load() - opened;
+            std::printf("decoding with %d threads: %ld memory calls here, %d of %d rounds with calls from helpers, largest %zu bytes\n",
+                        workers, mine, dirty, kRounds, watch.largest.load());
+            std::fflush(stdout);
+            require(mine == 0, "解码时一次内存都不申请");
+            require(dirty < workers, "帮手只在启动时被检查器登记过");
+            whale_decoder::close(d);
+        }
+    }
+}
+
+#endif
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -479,6 +550,11 @@ int main(int argc, char** argv) {
     overflowIsCaught();
     unknownShapesAreRefused();
     breathFollowsTheClock();
+#if defined(__SANITIZE_ADDRESS__)
+    decodingTakesNoMemory();
+#else
+    require(false, "内存检查要用 AddressSanitizer 编译");
+#endif
     std::printf("decoder selftest ok\n");
     return 0;
 }
