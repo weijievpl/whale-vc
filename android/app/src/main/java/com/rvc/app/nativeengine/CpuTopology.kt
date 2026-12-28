@@ -2,12 +2,50 @@ package com.rvc.app.nativeengine
 
 import java.io.File
 
-/** One online logical CPU, its max advertised frequency (kHz), and its sysfs L2/cluster key when readable. */
+/**
+ * One online logical CPU, its max advertised frequency (kHz), and its sysfs L2/cluster key when readable.
+ *
+ * [model] 是 /proc/cpuinfo 里的 implementer 左移 12 位并上 part，编号同内核的 cputype.h。
+ * [capacity] 是内核给的算力值，最强的核 1024；设备树没写时内核给每颗核都填 1024，等于没说。
+ */
 internal data class CpuCore(
     val id: Int,
     val maxFrequencyKHz: Long?,
     val l2ClusterKey: String? = null,
+    val model: Int? = null,
+    val capacity: Int? = null,
 )
+
+/** 大小核是凭什么分出来的，写进诊断报告。 */
+internal enum class CoreBasis(val label: String) { MODEL("核心型号"), CAPACITY("算力值"), FREQUENCY("最高频率") }
+
+/** 核心型号表：内核 arch/arm64/include/asm/cputype.h 里手机会用到的那些。 */
+internal object CoreModels {
+    private const val ARM = 0x41 shl 12
+    private const val QCOM = 0x51 shl 12
+
+    private val little = mapOf(
+        ARM or 0xD03 to "A53", ARM or 0xD04 to "A35", ARM or 0xD05 to "A55", ARM or 0xD46 to "A510",
+        ARM or 0xD80 to "A520", ARM or 0xD8A to "C1-Nano", ARM or 0xD8F to "A320",
+        QCOM or 0x801 to "Kryo2xx银", QCOM or 0x803 to "Kryo3xx银", QCOM or 0x805 to "Kryo4xx银",
+    )
+    private val performance = mapOf(
+        ARM or 0xD07 to "A57", ARM or 0xD08 to "A72", ARM or 0xD09 to "A73", ARM or 0xD0A to "A75", ARM or 0xD0B to "A76",
+        ARM or 0xD0D to "A77", ARM or 0xD41 to "A78", ARM or 0xD4B to "A78C", ARM or 0xD47 to "A710", ARM or 0xD4D to "A715",
+        ARM or 0xD81 to "A720", ARM or 0xD87 to "A725", ARM or 0xD44 to "X1", ARM or 0xD4C to "X1C", ARM or 0xD48 to "X2",
+        ARM or 0xD4E to "X3", ARM or 0xD82 to "X4", ARM or 0xD85 to "X925", ARM or 0xD8B to "C1-Pro",
+        ARM or 0xD90 to "C1-Premium", ARM or 0xD8C to "C1-Ultra",
+        QCOM or 0x800 to "Kryo2xx金", QCOM or 0x802 to "Kryo3xx金", QCOM or 0x804 to "Kryo4xx金",
+    )
+
+    fun of(implementer: Int, part: Int): Int = (implementer shl 12) or part
+    fun isLittle(model: Int?): Boolean = model != null && little.containsKey(model)
+    fun isPerformance(model: Int?): Boolean = model != null && performance.containsKey(model)
+
+    /** 表里没有的写原始编号，方便以后补进来；没读到返回空。 */
+    fun name(model: Int?): String? =
+        model?.let { little[it] ?: performance[it] ?: "%x:%03x".format(it shr 12, it and 0xFFF) }
+}
 
 /** Sysfs discovery and a deterministic big-core policy, kept independent of Android APIs. */
 internal object CpuTopology {
@@ -15,27 +53,66 @@ internal object CpuTopology {
     const val BIG_CORE_MIN_PERCENT_OF_MAX = 85L
 
     /**
-     * 频率再高，低于最快核 72% 的也算小核：骁龙 8 Gen 3 的 A520 标到 2.265 GHz，天玑 9400 的能效簇标到 2.4 GHz，
+     * 频率再高，低于最快核 72% 的也不算大核：骁龙 8 Gen 3 的 A520 标到 2.265 GHz，天玑 9400 的能效簇标到 2.4 GHz，
      * 只看绝对频率会被当成大核。性能核离最快核没有这么远：骁龙 870 的 A77 是 76%，骁龙 8 至尊版是 82%。
      */
     const val LITTLE_CORE_BELOW_PERCENT_OF_MAX = 72L
 
+    /** 算力不到最强核一半的算小核；只在型号认不出时用。 */
+    const val LITTLE_CORE_BELOW_PERCENT_OF_CAPACITY = 50
+
+    /** 小核 [little] 和离最快核太远的能效核都不在 [big] 里。 */
+    data class CoreSplit(val big: List<CpuCore>, val little: List<CpuCore>, val basis: CoreBasis)
+
     /**
-     * A core is considered performance-class unless it is far slower than the fastest observed core, or
-     * both below the absolute floor and below 85% of it. Missing frequencies remain eligible.
+     * 分大小核。先认型号：A55 标多高的频率都是小核。型号认不出再看内核给的算力值，都没有才看频率。
+     *
+     * T-187：以前只看频率，“达到最快核 85%”就算大核。骁龙 4 Gen 4 的 A55 是 1,958,400，A78 是 2,304,000 kHz，
+     * 正好 85.000%，八颗核全成了大核，生成器被绑到小核上。Helio G99、天玑 700 这类（A55 标到大核的九成）同样中招。
      */
-    fun bigCores(cores: List<CpuCore>): List<CpuCore> {
+    fun split(cores: List<CpuCore>): CoreSplit {
+        val strongest = cores.mapNotNull { it.capacity }.maxOrNull()
+        val basis = when {
+            cores.isEmpty() -> CoreBasis.FREQUENCY
+            cores.any { CoreModels.isLittle(it.model) } && cores.any { !CoreModels.isLittle(it.model) } -> CoreBasis.MODEL
+            cores.all { CoreModels.isPerformance(it.model) } -> CoreBasis.MODEL
+            strongest != null && cores.all { it.capacity != null } && cores.any { it.capacity != strongest } -> CoreBasis.CAPACITY
+            else -> CoreBasis.FREQUENCY
+        }
         val highest = cores.mapNotNull { it.maxFrequencyKHz }.maxOrNull()
-        return cores.asSequence()
-            .filter { core ->
-                val frequency = core.maxFrequencyKHz
-                frequency == null || highest == null || (
-                    frequency * 100 >= highest * LITTLE_CORE_BELOW_PERCENT_OF_MAX &&
-                        (frequency >= BIG_CORE_MIN_KHZ || frequency * 100 >= highest * BIG_CORE_MIN_PERCENT_OF_MAX)
-                    )
+        val lowest = cores.mapNotNull { it.maxFrequencyKHz }.minOrNull()
+        fun fastEnough(core: CpuCore): Boolean {
+            val frequency = core.maxFrequencyKHz ?: return true
+            if (highest == null || lowest == null) return true
+            if (frequency * 100 < highest * LITTLE_CORE_BELOW_PERCENT_OF_MAX) return false
+            if (basis != CoreBasis.FREQUENCY) return true
+            // 只剩频率可看：不到 2.25 GHz 又是全机最慢的一档，就是小核，离最快核再近也不算。
+            return frequency >= BIG_CORE_MIN_KHZ || frequency == highest ||
+                (frequency > lowest && frequency * 100 >= highest * BIG_CORE_MIN_PERCENT_OF_MAX)
+        }
+        val big = cores.filter { core ->
+            val able = when (basis) {
+                CoreBasis.MODEL -> !CoreModels.isLittle(core.model)
+                CoreBasis.CAPACITY -> (core.capacity ?: 0) * 100 >= (strongest ?: 0) * LITTLE_CORE_BELOW_PERCENT_OF_CAPACITY
+                CoreBasis.FREQUENCY -> true
             }
-            .sortedBy { it.id }
-            .toList()
+            able && fastEnough(core)
+        }.sortedBy { it.id }
+        return CoreSplit(big, cores.filter { it !in big }.sortedBy { it.id }, basis)
+    }
+
+    /** Performance-class cores ordered by CPU ID; see [split]. */
+    fun bigCores(cores: List<CpuCore>): List<CpuCore> = split(cores).big
+
+    /** 诊断报告里的一行：每颗核的频率、型号、算力值，凭什么分的，分成了什么样。 */
+    fun describe(cores: List<CpuCore>): String {
+        if (cores.isEmpty()) return "未知"
+        val split = split(cores)
+        val each = cores.sortedBy { it.id }.joinToString(",") { core ->
+            "cpu${core.id}:${core.maxFrequencyKHz?.div(1000L) ?: "?"}M" +
+                (CoreModels.name(core.model)?.let { "/$it" } ?: "") + (core.capacity?.let { "/算力$it" } ?: "")
+        }
+        return "$each | 识别依据=${split.basis.label} 大核=${split.big.map { it.id }} 小核=${split.little.map { it.id }}"
     }
 
     fun bigCoreIds(cores: List<CpuCore>): List<Int> = bigCores(cores).map { it.id }
@@ -62,12 +139,12 @@ internal object CpuTopology {
      * Elite when mixing 4.32 GHz cpu6 and 3.53 GHz cpu0).
      *
      * Prefers real sysfs L2 cache topology (`cache/index2/shared_cpu_list`, fallback
-     * `cpufreq/related_cpus`), falling back to maxFrequencyKHz grouping only when sysfs topology
-     * is unavailable. Clusters are ordered by highest maxFrequencyKHz descending.
+     * `cpufreq/related_cpus`), falling back to core model + capacity + maxFrequencyKHz only when
+     * sysfs topology is unavailable. Clusters are ordered by highest maxFrequencyKHz descending.
      */
     /** Homogeneous clusters ordered by highest maxFrequencyKHz descending (shared by stage planners). */
     private fun clustersOf(cores: List<CpuCore>): List<List<Int>> = bigCores(cores)
-        .groupBy { core -> core.l2ClusterKey ?: "freq:${core.maxFrequencyKHz ?: -1L}" }
+        .groupBy { core -> core.l2ClusterKey ?: "type:${core.model}:${core.capacity}:${core.maxFrequencyKHz ?: -1L}" }
         .values
         .sortedWith(
             compareByDescending<List<CpuCore>> { group ->
@@ -173,8 +250,11 @@ internal object CpuTopology {
         return if (big.size < cores.size && big.size >= totalThreads) big else emptyList()
     }
 
-    /** Read online CPU IDs, cpufreq max values, and sysfs L2/cpufreq cluster keys. */
-    fun readOnlineCores(cpuRoot: File = File("/sys/devices/system/cpu")): List<CpuCore> {
+    /** Read online CPU IDs, cpufreq max values, sysfs L2/cpufreq cluster keys, core models and kernel capacities. */
+    fun readOnlineCores(
+        cpuRoot: File = File("/sys/devices/system/cpu"), cpuInfo: File = File("/proc/cpuinfo"),
+    ): List<CpuCore> {
+        val models = parseModels(runCatching { cpuInfo.readText() }.getOrDefault(""))
         val cpuDirs = cpuRoot.listFiles()
             ?.mapNotNull { dir ->
                 val match = CPU_DIRECTORY.matchEntire(dir.name) ?: return@mapNotNull null
@@ -188,9 +268,32 @@ internal object CpuTopology {
             val onlineFile = File(dir, "online")
             val online = readLong(onlineFile)
             if (online == 0L) return@mapNotNull null
-            CpuCore(id, readFrequency(dir), readClusterKey(dir))
+            CpuCore(id, readFrequency(dir), readClusterKey(dir), models[id], readLong(File(dir, "cpu_capacity"))?.toInt())
         }
     }
+
+    /** /proc/cpuinfo 每颗在线的核一段：processor、CPU implementer、CPU part。缺一样就当没读到。 */
+    internal fun parseModels(cpuInfo: String): Map<Int, Int> {
+        val models = HashMap<Int, Int>()
+        var id: Int? = null
+        var implementer: Int? = null
+        for (line in cpuInfo.lineSequence()) {
+            val value = line.substringAfter(':', "").trim()
+            when (line.substringBefore(':').trim()) {
+                "processor" -> { id = value.toIntOrNull(); implementer = null }
+                "CPU implementer" -> implementer = hex(value)
+                "CPU part" -> {
+                    val part = hex(value)
+                    val cpu = id
+                    val vendor = implementer
+                    if (cpu != null && vendor != null && part != null) models[cpu] = CoreModels.of(vendor, part)
+                }
+            }
+        }
+        return models
+    }
+
+    private fun hex(value: String): Int? = value.removePrefix("0x").toIntOrNull(16)
 
     private fun readFrequency(cpuDir: File): Long? {
         val cpufreq = File(cpuDir, "cpufreq")
