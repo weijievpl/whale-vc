@@ -199,11 +199,13 @@ object ModelScopeCatalog {
     fun repoPage(namespace: String, repository: String): String = "https://modelscope.cn/models/${encodePath(namespace)}/${encodePath(repository)}"
 
     /** Public repo file listing endpoint. Namespace/repository/revision are single path segments. */
-    fun repoFilesUrl(namespace: String, repository: String, revision: String = "master"): String {
+    /** [root] 是只看哪个文件夹，空串是整个仓库；[deep] 为 false 时只列这一层，不往里走。返回的路径都从仓库最外面写起。 */
+    fun repoFilesUrl(namespace: String, repository: String, revision: String = "master", root: String = "", deep: Boolean = true): String {
         require(isSafeSegment(namespace) && isSafeSegment(repository) && isSafeRevision(revision)) {
             "仓库路径包含非法片段"
         }
-        return "https://modelscope.cn/api/v1/models/${encodePath(namespace)}/${encodePath(repository)}/repo/files?Revision=${encode(revision)}&Recursive=true"
+        return "https://modelscope.cn/api/v1/models/${encodePath(namespace)}/${encodePath(repository)}/repo/files?Revision=${encode(revision)}&Recursive=$deep" +
+            (if (root.isEmpty()) "" else "&Root=${encode(root)}")
     }
 
     fun parseSearchResponse(json: String): SearchResult {

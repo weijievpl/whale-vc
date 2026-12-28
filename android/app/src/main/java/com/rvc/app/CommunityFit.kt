@@ -94,6 +94,7 @@ internal object CommunityFit {
         val kinds = result.files.filterNot { runtime(it.metadata.path) }.map { it.metadata.kind }.toSet()
         return when {
             result.issues.isNotEmpty() -> if (PlainWords.theirFault(result.issues.first())) BROKEN else PlainWords.reason(result.issues.first())
+            result.truncated && !result.doors.isNullOrEmpty() -> "这个仓库太大，一次列不全。点上面的文件夹进去，里面的就能看全"
             result.files.isEmpty() && result.rejected.isEmpty() && result.others.isEmpty() -> BROKEN
             runtimes > 0 && ModelScopeCatalog.FileKind.PTH !in kinds && ModelScopeCatalog.FileKind.ZIP !in kinds -> "这里面的压缩包是电脑上用的运行环境，不是音色"
             kinds.isEmpty() && result.rejected.isNotEmpty() -> rejectedNote(result.rejected.size)

@@ -67,6 +67,10 @@ object ModelHubNetwork {
         val listLimit: Int = SERVER_LIST_LIMIT,
         /** 有能导入的文件因为大小、路径或地址不对，没有放进 [files]。 */
         val hidden: Boolean = false,
+        /** 列不全时，可以一个个点进去看全的文件夹，写完整路径。null 是该有、但这次没问到。 */
+        val doors: List<String>? = emptyList(),
+        /** 列到一半断在哪个文件夹里；null 是照 [files] 的最后一个算。 */
+        val cut: Set<String>? = null,
     ) {
         /** [files] 就是这个仓库里全部能导入的文件。 */
         val whole: Boolean get() = !truncated && !hidden && issues.isEmpty()
@@ -74,8 +78,23 @@ object ModelHubNetwork {
         /** 哪些文件夹里可能还有没列出来的：有文件被挡下的，和列到一半断掉的那一个。 */
         val holes: Set<String> get() = buildSet {
             rejected.forEach { add(it.substringBeforeLast('/', "")) }
-            if (truncated) files.lastOrNull()?.let { add(it.metadata.path.substringBeforeLast('/', "")) }
+            if (truncated) addAll(cut ?: setOfNotNull(cutAt))
         }
+
+        private val cutAt: String? get() = files.lastOrNull()?.metadata?.path?.substringBeforeLast('/', "")
+
+        /**
+         * 一次列不全的文件夹 [root]，再接上它自己这一层的清单 [level]：这一层的文件一个不少，里面的文件夹都写在 [doors] 里，
+         * 等人点了再去看。这一层都列全了的，就不算断在这里。
+         */
+        fun opened(root: String, level: ModelScopeFilesResult): ModelScopeFilesResult = if (level.issues.isNotEmpty()) this else copy(
+            files = (level.files + files).distinctBy { it.metadata.path },
+            rejected = (rejected + level.rejected).distinct(),
+            others = others + level.others,
+            hidden = hidden || level.hidden,
+            doors = level.doors,
+            cut = setOfNotNull(cutAt?.takeIf { it != root || level.truncated }),
+        )
     }
 
     /** 对方说没有这个地址。 */
@@ -173,16 +192,32 @@ object ModelHubNetwork {
     suspend fun listModelScopeFiles(
         card: ModelScopeCatalog.ModelCard,
         revision: String,
+        root: String = "",
     ): ModelScopeFilesResult = withContext(Dispatchers.IO) {
         require(ModelScopeCatalog.isAllowedUrl(card.modelUrl)) { "ModelScope模型地址不安全" }
-        val url = ModelScopeCatalog.repoFilesUrl(card.namespace, card.name, revision)
-        val response = fetchModelScopeJson(url)
-        parseModelScopeFilesBounded(response.body, card.namespace, card.name, revision)
+        listFolder(root) { deep ->
+            val response = fetchModelScopeJson(ModelScopeCatalog.repoFilesUrl(card.namespace, card.name, revision, root, deep))
+            parseModelScopeFilesBounded(response.body, card.namespace, card.name, revision, deep)
+        }
     }
 
-    /** 一张卡片背后的文件列表。 */
-    suspend fun listCommunityFiles(model: ModelScopeCatalog.ModelCard): ModelScopeFilesResult = when (model.source) {
-        CommunitySource.MODELSCOPE -> listModelScopeFiles(model, revision = "master")
+    /** 先连里面的一起问；多到列不全，再问一遍这一层，好让人挑一个文件夹进去看。第二遍没问到，也还有前面那一部分。 */
+    internal suspend fun listFolder(root: String, ask: suspend (deep: Boolean) -> ModelScopeFilesResult): ModelScopeFilesResult {
+        val all = ask(true)
+        if (!all.truncated) return all
+        val level = try {
+            ask(false)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            return all
+        }
+        return all.opened(root, level)
+    }
+
+    /** 一张卡片背后的文件列表。[root] 是只看哪个文件夹，空串是整个仓库；HuggingFace 能翻页，用不着一个个文件夹看。 */
+    suspend fun listCommunityFiles(model: ModelScopeCatalog.ModelCard, root: String = ""): ModelScopeFilesResult = when (model.source) {
+        CommunitySource.MODELSCOPE -> listModelScopeFiles(model, revision = "master", root = root)
         CommunitySource.HUGGINGFACE -> withContext(Dispatchers.IO) { listHuggingFaceFiles(model.namespace, model.name) }
     }
 
@@ -255,6 +290,7 @@ object ModelHubNetwork {
             downloadCommunityFile(
                 file = pth.metadata,
                 dest = pthFile,
+                parts = partsDir(appContext.cacheDir),
                 expectedSha256 = requireNotNull(pth.sha256) { "这个文件无法确认是不是原版，为了安全没有下载" },
                 checkActive = ::cancellationCheck,
                 // 不是 RVC 的模型，看开头就知道，不用等几十 MB 下完。
@@ -267,6 +303,7 @@ object ModelHubNetwork {
                 downloadCommunityFile(
                     file = index.metadata,
                     dest = indexFile,
+                    parts = partsDir(appContext.cacheDir),
                     expectedSha256 = requireNotNull(index.sha256) { "这个文件无法确认是不是原版，为了安全没有下载" },
                     checkActive = ::cancellationCheck,
                     onProgress = { done, total -> progress("正在下载索引…", done, total) },
@@ -334,20 +371,23 @@ object ModelHubNetwork {
         }
     }
 
+    /** 没下完的模型放在哪：断了、取消了都留着，下次接着下，见 [PartDownload]。 */
+    fun partsDir(cacheDir: File): File = File(cacheDir, "modelparts")
+
     /**
      * 把一个 .zip 下载到 [dir]（先清空），大小和内容都对才返回；怎么拆、怎么配对交给本地压缩包那条路。
-     * 在 IO 线程上调用。[checkActive] 抛出就停，[dir] 由调用方删除。
+     * 在 IO 线程上调用。[checkActive] 抛出就停，[dir] 由调用方删除；没下完的那部分在 [parts] 里。
      */
-    fun downloadModelScopeArchive(file: ModelScopeFile, dir: File, checkActive: () -> Unit, onProgress: (Long, Long?) -> Unit): File {
+    fun downloadModelScopeArchive(file: ModelScopeFile, dir: File, parts: File, checkActive: () -> Unit, onProgress: (Long, Long?) -> Unit): File {
         require(file.metadata.kind == ModelScopeCatalog.FileKind.ZIP) { "请选择 .zip 文件" }
         validateDownloadFile(file)?.let { error(it) }
         dir.deleteRecursively()
         check(dir.isDirectory || dir.mkdirs()) { "没能创建临时文件夹" }
-        require(dir.usableSpace == 0L || dir.usableSpace > file.metadata.sizeBytes) { PthImportErrors.ERR_NO_DISK }
         val zip = File(dir, "voice.zip")
         downloadCommunityFile(
             file = file.metadata,
             dest = zip,
+            parts = parts,
             expectedSha256 = requireNotNull(file.sha256),
             checkActive = checkActive,
             onProgress = onProgress,
@@ -494,110 +534,54 @@ object ModelHubNetwork {
         return output.toByteArray()
     }
 
-    /** 下载一个文件，大小和内容都对才算数。HuggingFace 官网一个字节都没给时换镜像；收了一半断掉的不换，免得白下两遍。 */
+    /** 下载一个文件，大小和内容都对才算数。HuggingFace 官网不通或者半路断了就换镜像，从断的地方接着下。 */
     private fun downloadCommunityFile(
         file: ModelScopeCatalog.ModelFile,
         dest: File,
+        /** 没下完的放在哪，见 [PartDownload]。 */
+        parts: File,
         expectedSha256: String,
         checkActive: () -> Unit,
         inspect: (ByteArray) -> Unit = {},
         onProgress: (Long, Long?) -> Unit,
     ) {
-        if (file.source != CommunitySource.HUGGINGFACE) {
-            return downloadOneFile(file.source, file.downloadUrl, dest, file.sizeBytes, expectedSha256, checkActive, inspect, onProgress)
-        }
-        var started = false
-        HuggingFaceCatalog.hosts.ask({ !started }) { host ->
-            downloadOneFile(
-                file.source, HuggingFaceCatalog.onHost(file.downloadUrl, host), dest, file.sizeBytes, expectedSha256, checkActive,
-                inspect = { head -> started = true; inspect(head) },
-                onProgress = { done, total -> started = true; onProgress(done, total) },
-            )
-        }
+        require(file.sizeBytes in 1..ModelScopeCatalog.MAX_FILE_BYTES) { "模型文件大小超出 2 GiB 上限" }
+        require(Regex(SHA256).matches(expectedSha256)) { "模型文件 SHA-256 无效" }
+        val download = PartDownload(parts, file.sizeBytes, expectedSha256, checkActive, inspect, onProgress)
+        fun from(url: String) = download.fetch(dest) { start -> openFile(file.source, url, start, checkActive) }
+        if (file.source != CommunitySource.HUGGINGFACE) return from(file.downloadUrl)
+        HuggingFaceCatalog.hosts.ask({ !download.settled }) { host -> from(HuggingFaceCatalog.onHost(file.downloadUrl, host)) }
     }
 
-    /** Bounded one-file transfer: every redirect stays on the allowed HTTPS hosts of [source] and bytes/hash are checked. */
-    private fun downloadOneFile(
-        source: CommunitySource,
-        rawUrl: String,
-        dest: File,
-        expectedSize: Long,
-        expectedSha256: String,
-        checkActive: () -> Unit,
-        /** 收到开头 [PthHead.BYTES] 个字节时看一眼，抛出就不再往下收。 */
-        inspect: (ByteArray) -> Unit = {},
-        onProgress: (Long, Long?) -> Unit,
-    ) {
-        require(expectedSize in 1..ModelScopeCatalog.MAX_FILE_BYTES) { "模型文件大小超出 2 GiB 上限" }
-        require(Regex(SHA256).matches(expectedSha256)) { "模型文件 SHA-256 无效" }
+    /** 去要文件从第 [start] 个字节起的内容。跳转最多几次，每一跳的地址都要在名单里。 */
+    private fun openFile(source: CommunitySource, rawUrl: String, start: Long, checkActive: () -> Unit): PartReply {
         var current = requireAddress(fileAddress(source, rawUrl))
-        var connection: HttpURLConnection? = null
-        val part = File(dest.parentFile, dest.name + ".download.part")
-        part.delete()
-        try {
-            repeat(MAX_REDIRECTS + 1) { hop ->
-                checkActive()
-                val response = (URL(current).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = connectTimeoutMs(source)
-                    readTimeout = READ_TIMEOUT_MS
-                    instanceFollowRedirects = false
-                    requestMethod = "GET"
-                    setRequestProperty("Accept-Encoding", "identity")
-                    setRequestProperty("User-Agent", "WhaleVC-ModelHub/1.0")
-                }
-                connection = response
-                val code = response.responseCode
-                if (code in 300..399) {
-                    val location = response.getHeaderField("Location") ?: error("模型下载重定向缺少Location")
-                    require(hop < MAX_REDIRECTS) { "模型下载重定向次数超限" }
-                    current = requireAddress(fileAddress(source, URL(current).toURI().resolve(location).toString()))
-                    response.disconnect()
-                    connection = null
-                } else {
-                    require(code in 200..299) { "模型下载失败（HTTP $code）" }
-                    val declared = response.contentLengthLong
-                    require(declared < 0L || declared <= expectedSize) { "模型响应大于目录声明体积" }
-                    val digest = java.security.MessageDigest.getInstance("SHA-256")
-                    var total = 0L
-                    val head = ByteArray(PthHead.BYTES)
-                    var seen = 0
-                    response.inputStream.use { input ->
-                        java.io.FileOutputStream(part).use { output ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                checkActive()
-                                val count = input.read(buffer)
-                                if (count < 0) break
-                                total += count
-                                require(total <= expectedSize) { "模型下载超过目录声明体积" }
-                                if (seen < head.size) {
-                                    val take = minOf(count, head.size - seen)
-                                    buffer.copyInto(head, seen, 0, take)
-                                    seen += take
-                                    if (seen == head.size) inspect(head)
-                                }
-                                digest.update(buffer, 0, count)
-                                output.write(buffer, 0, count)
-                                onProgress(total, expectedSize)
-                            }
-                            output.fd.sync()
-                        }
-                    }
-                    require(total == expectedSize) { "模型下载体积不符：$total / $expectedSize" }
-                    val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
-                    require(actualHash.equals(expectedSha256, ignoreCase = true)) { "模型下载 SHA-256 校验失败" }
-                    checkActive()
-                    dest.parentFile?.mkdirs()
-                    if (dest.exists() && !dest.delete()) error("无法替换模型目标文件")
-                    require(part.renameTo(dest)) { "无法提交下载文件" }
-                    return
-                }
+        repeat(MAX_REDIRECTS + 1) { hop ->
+            checkActive()
+            val connection = (URL(current).openConnection() as HttpURLConnection).apply {
+                connectTimeout = connectTimeoutMs(source)
+                readTimeout = READ_TIMEOUT_MS
+                instanceFollowRedirects = false
+                requestMethod = "GET"
+                setRequestProperty("Accept-Encoding", "identity")
+                setRequestProperty("User-Agent", "WhaleVC-ModelHub/1.0")
+                if (start > 0L) setRequestProperty("Range", "bytes=$start-")
             }
-            error("模型下载重定向次数超限")
-        } finally {
-            connection?.disconnect()
-            part.delete()
+            var handed = false
+            try {
+                val code = connection.responseCode
+                if (code !in 300..399) {
+                    handed = true
+                    return PartReply(code, connection.getHeaderField("Content-Range"), connection.contentLengthLong, { connection.inputStream }, connection::disconnect)
+                }
+                val location = connection.getHeaderField("Location") ?: error("模型下载重定向缺少Location")
+                require(hop < MAX_REDIRECTS) { "模型下载重定向次数超限" }
+                current = requireAddress(fileAddress(source, URL(current).toURI().resolve(location).toString()))
+            } finally {
+                if (!handed) connection.disconnect()
+            }
         }
+        error("模型下载重定向次数超限")
     }
 
     internal fun parseModelScopeFilesBounded(
@@ -605,6 +589,8 @@ object ModelHubNetwork {
         namespace: String,
         repository: String,
         revision: String,
+        /** 这份清单有没有连里面的文件夹一起列。只列一层的，文件夹记在 [ModelScopeFilesResult.doors] 里。 */
+        deep: Boolean = true,
     ): ModelScopeFilesResult {
         if (json.toByteArray(Charsets.UTF_8).size > MAX_JSON_BYTES) {
             return ModelScopeFilesResult(emptyList(), emptyList(), listOf("ModelScope文件列表JSON超过2 MiB上限"))
@@ -644,8 +630,16 @@ object ModelHubNetwork {
             }
             offset = end
         }
-        return ModelScopeFilesResult(accepted, rejected, issues, otherTypes(array), truncated = array.length() >= SERVER_LIST_LIMIT, hidden = hidden)
+        val truncated = array.length() >= SERVER_LIST_LIMIT
+        val doors = if (!deep) foldersIn(array) else if (truncated) null else emptyList()
+        return ModelScopeFilesResult(accepted, rejected, issues, otherTypes(array), truncated = truncated, hidden = hidden, doors = doors)
     }
+
+    /** 清单里的文件夹。点开头的是代码仓库自己用的，不列。 */
+    private fun foldersIn(array: JSONArray): List<String> = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+        .filter { it.firstString("type").equals("tree", ignoreCase = true) }
+        .mapNotNull { pathOf(it)?.let(ModelScopeCatalog::normalizeSafePath) }
+        .filterNot { it.substringAfterLast('/').startsWith('.') }.distinct()
 
     private fun findFileArray(root: JSONObject, depth: Int = 0): JSONArray? {
         if (depth > 5) return null

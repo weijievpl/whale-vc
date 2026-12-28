@@ -522,7 +522,11 @@ internal fun GlassRealModelScreen(
                     val dated = community.pick.sort == ModelScopeCatalog.SortBy.UPDATED && !community.starsOpen
                     items(cards.size, key = { cards[it].key }, contentType = { "community-card" }) { index ->
                         val model = cards[index]
-                        CommunityCard(model, starred = community.isStarred(model), dated = dated, onStar = { plaza.star(model) }, onClick = { vm.repos.open(model) }, rank = community.ranks[model.key])
+                        val fold = community.folds[model.key]
+                        CommunityCard(
+                            model, starred = community.isStarred(model), dated = dated, onStar = { plaza.star(model) }, onClick = { vm.repos.open(model) },
+                            rank = community.ranks[model.key], fold = fold, onFold = { if (fold != null) plaza.unfold(fold) },
+                        )
                     }
                     if (!community.starsOpen) {
                         val results = community.results

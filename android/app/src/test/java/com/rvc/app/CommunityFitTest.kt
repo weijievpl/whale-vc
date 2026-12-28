@@ -146,7 +146,7 @@ class CommunityFitTest {
         try {
             var asked = false
             for (bad in listOf(unknown, list("a.pth").files.single())) {
-                assertTrue(runCatching { ModelHubNetwork.downloadModelScopeArchive(bad, dir, { asked = true }, { _, _ -> }) }.isFailure)
+                assertTrue(runCatching { ModelHubNetwork.downloadModelScopeArchive(bad, dir, dir, { asked = true }, { _, _ -> }) }.isFailure)
             }
             assertFalse("还没联网就拒绝了", asked)
         } finally {

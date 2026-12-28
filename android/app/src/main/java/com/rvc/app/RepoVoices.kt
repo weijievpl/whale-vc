@@ -321,8 +321,11 @@ internal class RepoVoices private constructor(
         const val MANY = 8
         private const val MAX_FOLDERS = 24
 
-        /** [whole] 为 false 是文件列表不全，[holes] 是哪些文件夹没列全，见 [ModelScopeSelectionPolicy.siblingIndexes]。 */
-        fun of(files: List<ModelHubNetwork.ModelScopeFile>, whole: Boolean, card: ModelScopeCatalog.ModelCard, holes: Set<String> = emptySet()): RepoVoices {
+        /**
+         * [whole] 为 false 是文件列表不全，[holes] 是哪些文件夹没列全，见 [ModelScopeSelectionPolicy.siblingIndexes]。
+         * [root] 不是空串时，这只是其中一个文件夹的。
+         */
+        fun of(files: List<ModelHubNetwork.ModelScopeFile>, whole: Boolean, card: ModelScopeCatalog.ModelCard, holes: Set<String> = emptySet(), root: String = ""): RepoVoices {
             val (indexes, offered) = files.partition { it.metadata.kind == ModelScopeCatalog.FileKind.INDEX }
             val (runtimes, voices) = offered.partition { CommunityFit.runtime(it.metadata.path) }
             // 对不上原版的索引下载不了，配上了反而连音色都装不成。
@@ -344,7 +347,7 @@ internal class RepoVoices private constructor(
                     index = pairs[file.metadata.path],
                     title = titles.of(
                         file.metadata.path, pairs[file.metadata.path]?.metadata?.path,
-                        alone = ModelScopeSelectionPolicy.directory(file.metadata.path) in personal, only = voices.size == 1,
+                        alone = ModelScopeSelectionPolicy.directory(file.metadata.path) in personal, only = voices.size == 1 && whole && root.isEmpty(),
                     ),
                     folder = places[i]?.takeIf { it in named },
                     doubt = CommunityFit.doubt(file.metadata, card),
