@@ -29,17 +29,18 @@
 4. **Tap 一键变声 (Start)** and listen to yourself on headphones first.
 5. **Let others hear it**: set up Shizuku, allow WhaleVC in it, tap 一键变声 again, then talk in your chat app or game.
 
-> The app's interface is in Chinese. The version you can download now is v0.9.6, where 一键变声 is on the 总线 tab. In the next version that tab is called 变声, and it opens by letting you hold a button, speak for 5 seconds and hear yourself.
+> The app's interface is in Chinese. On first launch it lets you hold a button, speak for 5 seconds and, once the required files are downloaded, compare your own voice with the converted one. Up to that point it only asks for the microphone.
 
 ## Can they hear the changed voice?
 
-The next version always shows one of three states on the 变声 tab, in the floating island and in the notification:
+While voice changing is on, the 变声 tab, the floating island and the notification always say which of these applies:
 
-- 🟢 **Ready**: permission and channel are in place, waiting for an app to open the microphone.
-- 🟡 **Only you can hear it**: nothing reaches other apps, so they still hear your real voice.
+- 🟢 **Reaching the app**: it is recording right now and the converted voice was just delivered to it. This is the only green state.
+- 🟡 **Not there yet**: the channel is not connected, no app is recording, or an app is picking up your real voice. Wait for green before you speak. Listening on this phone only is also yellow.
+- ⚪ **Checking**: you just started, or the channel is still opening.
 - 🔴 **Others can't hear it**: says what broke and gives you a button to fix it, such as reconnecting Shizuku, checking the Bluetooth mic or reloading the model.
 
-v0.9.6 is less clear about this, so send yourself a voice message first and check.
+Before you use it for the first time, send yourself a voice message and check.
 
 Please do not use it to impersonate people or for fraud.
 
