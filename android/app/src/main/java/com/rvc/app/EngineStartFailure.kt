@@ -19,9 +19,10 @@ object EngineStartFailure {
     const val NOTICE_PREFIX = "变声启动失败："
     const val PREVIEW_FAILURE_PREFIX = "试听失败："
 
+    /** 每一档叫什么。代码和旧存档里的 ADVANCED，界面上叫「低延迟档」。 */
     fun tierName(tier: NativeEngineConfig.Tier): String = when (tier) {
         NativeEngineConfig.Tier.POWER_SAVE -> "省电档"
-        NativeEngineConfig.Tier.ADVANCED -> "高级档"
+        NativeEngineConfig.Tier.ADVANCED -> "低延迟档"
         NativeEngineConfig.Tier.LONG_CONTEXT -> "高音质档"
         NativeEngineConfig.Tier.STANDARD -> "标准档"
     }

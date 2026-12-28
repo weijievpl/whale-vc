@@ -20,7 +20,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * 降噪档位与尾音收口的唯一管家（T-130）：存下选择、看 AI 模型在不在、下载，再交给总线生效。
- * 机架卡片和「一键下载全部必备资源」用同一份，不会同时下两遍；换页、切段都不打断下载。
+ * 机架卡片和「一键下载必备资源」用同一份，不会同时下两遍；换页、切段都不打断下载。
  */
 class DenoiseControl internal constructor(
     private val scope: CoroutineScope,

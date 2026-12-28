@@ -34,10 +34,10 @@ internal class ComposeStage : AutoCloseable {
 
     fun show(content: @Composable () -> Unit) = composition.setContent(content)
 
-    /** 走一帧：把刚写进去的状态告诉重组器，再让它处理完。 */
-    fun frame() {
+    /** 走一帧：把刚写进去的状态告诉重组器，再让它处理完。[took] 是离上一帧多久，写大了就是卡了一下。 */
+    fun frame(took: Long = FRAME_NANOS) {
         Snapshot.sendApplyNotifications()
-        nanos += FRAME_NANOS
+        nanos += took
         clock.sendFrame(nanos)
     }
 

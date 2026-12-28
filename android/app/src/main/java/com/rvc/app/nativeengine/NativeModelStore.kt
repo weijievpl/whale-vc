@@ -48,10 +48,10 @@ class NativeModelStore(
 
         /**
          * Issue #195 / 真机反馈：缺基础模型时的指引必须指向真实存在的入口——
-         * 设置页「引擎与资源」分组里的「一键下载全部必备资源」与逐项「本地导入」。
+         * 设置页「引擎与资源」分组里的「一键下载必备资源」与「手动分别导入」。
          */
         fun missingBaseModelMessage(what: String): String =
-            "缺少$what，请前往「设置 → 引擎与资源」点「一键下载全部必备资源」，或在同一处本地导入"
+            "缺少$what，请前往「设置 → 引擎与资源」点「${com.rvc.app.EngineSettingsCopy.DOWNLOAD_ALL}」，或在同一处手动导入"
     }
 
     /** HuBERT / ContentVec 特征模型（标准名优先，其次兼容历史别名）。 */

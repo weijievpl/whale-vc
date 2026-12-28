@@ -196,7 +196,7 @@ fun GlassSettingsScreen(
             }
         }
     }
-    var resourcesPicked by remember { mutableStateOf(false) }
+    var manualOpen by remember { mutableStateOf(false) }
     // 开发者选项默认折叠、不落盘；展开时别的页面（通道详情、延迟明细、体检结果）也跟着显示原始读数，收起就一起收。
     val developerUnlocked by DeveloperMode.unlocked.collectAsStateWithLifecycle()
     // 【A3】无 journal 的孤立共享件备份：为空时整块不渲染，正常用户 0 视觉噪音。
@@ -216,6 +216,8 @@ fun GlassSettingsScreen(
     }
 
     val pageScroll = rememberPageScroll(GlassTab.SETTINGS)
+    // 页头到「悬浮与快捷」占满第一屏，先搭；下面五组随后一组一组补上，头一次点进来不会顿住。
+    val built = rememberStaged(first = 0, all = 5, atOnce = pageScroll.value > 0)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -400,44 +402,55 @@ fun GlassSettingsScreen(
         } }
 
         // ===== 3. 引擎与资源 =====
-        GlassEntrance(3) {
+        StagedPart(built, 1) { GlassEntrance(3) {
             Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
                 SectionLabel2("引擎与资源")
                 Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
                     WhaleGroupBlock {
                         SettingsSection("处理档位") {
-                            // T-133：高音质档算得更多，只在跟得上的旗舰芯片上给；已经选了它的（比如换机恢复的设置）也要看得到、换得回来。
-                            val offersQuality = remember {
-                                com.rvc.app.nativeengine.DeviceTierAutoTuner.offersLongContext(com.rvc.app.nativeengine.QnnPack.deviceSoc())
-                            } || nativeTier == "long_context"
                             Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                M3EngineChoice("standard", "标准", "推荐", nativeTier, vm::setNativeTier, Modifier.weight(1f))
-                                M3EngineChoice("power_save", "省电", "不容易发烫", nativeTier, vm::setNativeTier, Modifier.weight(1f))
-                                M3EngineChoice("advanced", "高级", "反应更快", nativeTier, vm::setNativeTier, Modifier.weight(1f))
-                                if (offersQuality) M3EngineChoice("long_context", "高音质", "长音更顺", nativeTier, vm::setNativeTier, Modifier.weight(1f))
+                                for (tier in EngineSettingsCopy.tiers) M3EngineChoice(tier.pref, tier.title, null, nativeTier, vm::setNativeTier, Modifier.weight(1f))
                             }
-                            if (offersQuality) {
-                                Text(
-                                    "高音质：长音和连音更顺，但再晚约 0.3 秒、更费电，每个音色多占约 120 MB。效果待真机实测，卡顿就换回标准档。",
-                                    fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk(),
-                                )
-                            }
+                            Text(EngineSettingsCopy.tierLine(nativeTier), fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
                         }
                     }
-                    // 都齐了只留一行；还缺的时候直接摊开，不用先找入口。
-                    val resourcesReady = baseModelStatus.hubertReady && baseModelStatus.rmvpeReady
-                    val resourcesComplete = resourcesReady && !aiDenoiseMissing
-                    val resourcesOpen = resourcesPicked || !resourcesComplete
+                    // 缺的时候只有一个下载按钮；一个个下、从手机里选，都收在「手动分别导入」里。齐了只留一行，点开能重新导入。
+                    val lacking = MissingModels.missing(baseModelStatus)
+                    val download = EngineSettingsCopy.download(lacking, aiDenoiseMissing)
+                    val foldManual = { manualOpen = !manualOpen }
                     WhaleRow(
                         title = "必备资源",
-                        value = if (resourcesComplete) "已就绪" else if (resourcesReady) "还差 AI 降噪" else "还没下载齐",
-                        onClick = if (resourcesComplete) ({ resourcesPicked = !resourcesPicked }) else null,
-                        onClickLabel = SettingsGeometry.expandAction(resourcesOpen, "必备资源"),
-                        expanded = resourcesOpen,
-                        last = !resourcesOpen,
+                        value = EngineSettingsCopy.resourceState(lacking, aiDenoiseMissing),
+                        onClick = foldManual.takeIf { download == null },
+                        onClickLabel = SettingsGeometry.expandAction(manualOpen, "必备资源"),
+                        expanded = manualOpen.takeIf { download == null },
+                        last = download == null && !manualOpen,
                     )
+                    if (download != null) {
+                        WhaleGroupBlock {
+                            if (downloading) {
+                                LiveProgress { downloadProgress }
+                                LiveLine({ downloadState }, idle = "正在处理…")
+                            }
+                            WhaleButton(
+                                if (downloading) "下载中…" else download,
+                                onClick = { vm.downloadAllRequiredBaseModels() },
+                                Modifier.fillMaxWidth(),
+                                tier = WhaleButtonTier.LARGE,
+                                style = WhaleButtonStyle.PRIMARY,
+                                enabled = !downloading,
+                            )
+                        }
+                        WhaleRow(
+                            title = "手动分别导入",
+                            onClick = foldManual,
+                            onClickLabel = SettingsGeometry.expandAction(manualOpen, "手动分别导入"),
+                            last = !manualOpen,
+                            expanded = manualOpen,
+                        )
+                    }
                     AnimatedVisibility(
-                        visible = resourcesOpen,
+                        visible = manualOpen,
                         enter = if (motionOff) fadeIn(snap()) else expandVertically() + fadeIn(),
                         exit = if (motionOff) fadeOut(snap()) else shrinkVertically() + fadeOut(),
                     ) {
@@ -458,24 +471,16 @@ fun GlassSettingsScreen(
                                     onImport = { importingBaseModelKind = NativeBaseModels.Kind.RMVPE; baseModelPicker.launch(arrayOf("*/*")) },
                                 )
                             }
-                            if (downloading) {
+                            // 齐了以后重新导入，进度只能写在这里。
+                            if (downloading && download == null) {
                                 LiveProgress { downloadProgress }
                                 LiveLine({ downloadState }, idle = "正在处理…")
-                            } else if (aiDenoiseMissing) {
-                                Text("AI 降噪（523 KB）会一起下载", fontSize = WhaleType.Micro, color = GlassPalette.Ink2)
-                            }
-                            if (!resourcesComplete) {
-                                GlassSmallActionButton(
-                                    if (downloading) "下载中…" else "一键下载全部必备资源",
-                                    onClick = { if (!downloading) vm.downloadAllRequiredBaseModels() },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
                             }
                         }
                     }
                 }
             }
-        }
+        } }
 
         if (showQnnLicense) {
             val context = androidx.compose.ui.platform.LocalContext.current
@@ -503,7 +508,7 @@ fun GlassSettingsScreen(
         }
 
         // ===== 4. 权限与设备 =====
-        GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
+        StagedPart(built, 2) { GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
             SectionLabel2("权限与设备")
             Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp)) {
                 var asyncSoc by remember { mutableStateOf(soc.orEmpty()) }
@@ -585,10 +590,10 @@ fun GlassSettingsScreen(
                 }
                 RomKeepAliveCard(settingsContext)
             }
-        } }
+        } } }
 
         // ===== 5. 诊断（运行数据：有界、可关闭、不上传） =====
-        GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
+        StagedPart(built, 3) { GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
             SectionLabel2("诊断")
             val telemetryEnabled by vm.telemetryEnabled.collectAsStateWithLifecycle()
             var audioTelemetryLine by remember { mutableStateOf(com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()) }
@@ -637,10 +642,10 @@ fun GlassSettingsScreen(
                     }
                 }
             }
-        } }
+        } } }
 
         // ===== 6. 关于与更新 =====
-        GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
+        StagedPart(built, 4) { GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
             SectionLabel2("关于")
             Column(
                 modifier = Modifier
@@ -722,10 +727,10 @@ fun GlassSettingsScreen(
                     )
                 }
             }
-        } }
+        } } }
 
         // ===== 7. 开发者选项（默认折叠，展开才渲染） =====
-        GlassEntrance(4) {
+        StagedPart(built, 5) { GlassEntrance(4) {
             Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
                 SectionLabel2("开发者选项")
                 Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
@@ -758,6 +763,13 @@ fun GlassSettingsScreen(
                             Modifier.fillMaxWidth().padding(SettingsGeometry.CARD_PADDING_DP.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
+                            val offersQuality = remember(nativeTier) { EngineSettingsCopy.offersQuality(com.rvc.app.nativeengine.QnnPack.deviceSoc(), nativeTier) }
+                            if (offersQuality) SettingsSwitchRow(
+                                title = "高音质档（长上下文）",
+                                subtitle = "长音和连音更顺；再晚约 0.3 秒，更费电，每个音色多占约 120 MB",
+                                checked = EngineSettingsCopy.usesQuality(nativeTier),
+                                onCheckedChange = { vm.setNativeTier(EngineSettingsCopy.qualityPref(it)) },
+                            )
                             SettingsSection("音高算法") {
                                 Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     M3EngineChoice("rmvpe", "RMVPE", "默认", nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
@@ -889,7 +901,7 @@ fun GlassSettingsScreen(
                     }
                 }
             }
-        }
+        } }
     }
 }
 
@@ -939,7 +951,8 @@ private fun NativeBaseModelRow(
 private fun M3EngineChoice(
     value: String,
     title: String,
-    detail: String,
+    /** 名字说不清的才补一行小字。 */
+    detail: String?,
     selected: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -961,11 +974,11 @@ private fun M3EngineChoice(
             }
             .padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
     ) {
-        Text(title, fontSize = WhaleType.Caption, color = if (active) GlassPalette.Ink else GlassPalette.Ink2,
+        Text(title, maxLines = 1, fontSize = WhaleType.Caption, color = if (active) GlassPalette.Ink else GlassPalette.Ink2,
             fontWeight = FontWeight(if (active) WhaleGroupPolicy.WEIGHT_STRONG else WhaleGroupPolicy.WEIGHT_REGULAR))
-        Text(detail, fontSize = WhaleType.Micro, color = GlassPalette.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        detail?.let { Text(it, fontSize = WhaleType.Micro, color = GlassPalette.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
 

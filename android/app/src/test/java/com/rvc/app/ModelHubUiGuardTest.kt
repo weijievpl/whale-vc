@@ -113,7 +113,7 @@ class ModelHubUiGuardTest {
         assertTrue(library.contains("RoleAvatarView("))
         assertTrue(library.contains("WhaleSlider(\"音调\", keyValue,"))
         assertTrue(screen.contains("onChangeCover = {"))
-        assertTrue(settings.contains("一键下载全部必备资源"))
+        assertTrue(settings.contains("vm.downloadAllRequiredBaseModels()"))
         assertTrue(settings.contains("液态玻璃"))
         assertFalse(settings.contains("零读屏无障碍后备"))
         assertFalse(manifest.contains("VolumeKeyService"))

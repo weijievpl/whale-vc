@@ -7,8 +7,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
@@ -256,6 +254,7 @@ fun GlassAppShell(
     val pages = GlassTab.reachable
     val current = pages.indexOf(trail.current)
     val visitedTabs = remember { mutableStateListOf(0) }
+    val turn = remember { PageTurn(0) }
     var pageDirection by remember { mutableIntStateOf(1) }
     val goTo: (GlassTrail) -> Unit = remember(visitedTabs) {
         { next ->
@@ -263,7 +262,9 @@ fun GlassAppShell(
                 pageDirection = GlassTrail.direction(trail, next)
                 trail = next
                 val index = pages.indexOf(next.current)
-                if (index !in visitedTabs) visitedTabs.add(index)
+                val fresh = index !in visitedTabs
+                turn.to(index, fresh)
+                if (fresh) visitedTabs.add(index)
             }
         }
     }
@@ -283,12 +284,17 @@ fun GlassAppShell(
             openTab(step.tab)
         }
     }
-    // 音色页内容最多，头一次点过去现搭会顿一下：首页稳下来、主线程空着时，先在后台把它搭好（看不见，也不联网）。
+    // 音色页和设置页内容最多，头一次点过去现搭会顿一下：首页稳下来、主线程空着时，先后在后台把它们搭好（看不见，也不联网）。
     LaunchedEffect(visitedTabs) {
-        delay(PREPARE_AFTER_MS)
-        awaitMainThreadIdle()
-        val voices = pages.indexOf(GlassTab.MODEL)
-        if (voices !in visitedTabs) visitedTabs.add(voices)
+        prepareInTurn(
+            listOf(GlassTab.MODEL, GlassTab.SETTINGS).map { pages.indexOf(it) },
+            ready = { it in visitedTabs },
+            prepare = { visitedTabs.add(it) },
+            quiet = {
+                turn.settled()
+                awaitMainThreadIdle()
+            },
+        )
     }
     // Shell 是唯一消费 edge-to-edge 安全区的地方，子页面不能重复追加状态栏/底栏 inset。
     val density = LocalDensity.current
@@ -345,6 +351,7 @@ fun GlassAppShell(
         }
         onDispose { }
     }
+    LaunchedEffect(turn.stage, reduceMotion) { turn.run(snap = reduceMotion) }
     CompositionLocalProvider(LocalGlassReduceMotion provides reduceMotion) {
     BoxWithConstraints(
         modifier = Modifier
@@ -409,12 +416,6 @@ fun GlassAppShell(
             pages.forEachIndexed { index, tab ->
                 if (index in visitedTabs) {
                     val active = current == index
-                    val presence = animateFloatAsState(
-                        targetValue = if (active) 1f else 0f,
-                        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else
-                            tween(PageFadePolicy.DURATION_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                        label = "glass-tab-alpha-$index",
-                    )
                     val pageOwner = remember(index) { GlassTabLifecycleOwner() }
                     val focusManager = LocalFocusManager.current
                     LaunchedEffect(active) {
@@ -428,10 +429,10 @@ fun GlassAppShell(
                         modifier = Modifier.fillMaxSize()
                             .zIndex(if (active) 1f else 0f)
                             .graphicsLayer {
-                                fadeTo(PageFadePolicy.alpha(presence.value))
-                                val distance = PageFadePolicy.SHIFT_DP.dp.toPx()
-                                translationX = if (active) pageDirection * distance * (1f - presence.value)
-                                    else -pageDirection * distance * (1f - presence.value)
+                                val presence = turn.presence(index)
+                                fadeTo(PageFadePolicy.alpha(presence))
+                                val distance = PageFadePolicy.SHIFT_DP.dp.toPx() * (1f - presence)
+                                translationX = if (active) pageDirection * distance else -pageDirection * distance
                             }
                             .pointerInput(active) {
                                 awaitPointerEventScope {

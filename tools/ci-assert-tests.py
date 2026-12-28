@@ -247,7 +247,8 @@ import xml.etree.ElementTree as ET
 # T-156 PR1：底栏收窄、水滴按住时鼓出胶囊：鼓起后不越界、不把图标和字拉到边上、弹过头时磨法不乱、三席仍好点（+4）
 # T-156 第二单：角色中文名、仓库音色合成、文件列表缓存、仓库抽屉状态机与前三名角标的真实逻辑；撤掉随 LatestRequestGate 一起删除的四条和一条源码字符串断言
 # T-158 第 1 个 PR：拼音文件借文件夹上的中文名、只标写明的 v1/v2、列表不全时放心配的和不敢配的索引、手动挑索引的先后、索引三种选择（没碰过 / 不用 / 自己挑的）换新列表后各自怎么办，2928 项
-DEFAULT_MIN_TESTS = 2928
+# T-158 第 2 个 PR：切页时两页的字不叠在一起（头一次打开、卡帧、连着点、减弱动效）、空闲时挨个备好页面、设置页分步搭、档位和必备资源写什么，2946 项
+DEFAULT_MIN_TESTS = 2946
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
