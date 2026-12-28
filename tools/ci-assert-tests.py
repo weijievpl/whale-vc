@@ -260,7 +260,8 @@ import xml.etree.ElementTree as ET
 # T-187 PR 1：大小核按核心型号分，六颗真实芯片的 sysfs 加 cpuinfo 走真实读取路径，推理线程不落小核，旗舰规划不变
 # T-187 PR 2：算不完时逐级退让、变声中途换引擎的交接、双大核默认 FCPE、真模型试跑的判定、暂停时的提示
 # T-187 PR 3：校准会话关掉内存池前后，范围和成品逐字节一样；开关关不掉也照样导入
-DEFAULT_MIN_TESTS = 3186
+# T-187 PR 4：声码器测速桩，真实模板切出来的一级与 C++ 内核对答案、两种算法过 ASan 与模拟半精度、报告与过线判定
+DEFAULT_MIN_TESTS = 3197
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
