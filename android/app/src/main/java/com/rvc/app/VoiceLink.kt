@@ -78,14 +78,16 @@ sealed interface VoiceLink {
         }
 
         private fun hosted(address: String): Hosted? {
-            val once = decode(address)
-            // 包了两层的（%2520）再拆一层。
-            val plain = if (percent.containsMatchIn(once)) decode(once) else once
-            val parts = plain.replace(asked, "").split('/').filter { it.isNotEmpty() }
-            if (parts.size < 2 || !segment.matches(parts[0]) || !segment.matches(parts[1]) || parts[0].lowercase(Locale.ROOT) in notOwners) return null
+            // 先照原样分段，后面的文件路径才还原：版本名里的斜杠写成 %2F，先还原的话，`main%2Farchive` 这个标签就成了 main 里的 archive 文件夹。
+            val parts = address.split('/').filter { it.isNotEmpty() }
+            // 作者、仓库、哪种页面，这三段本来就用不着包；包了的说不准是什么，不猜。
+            if (parts.size < 2 || !parts.take(3).all { segment.matches(it) } || parts[0].lowercase(Locale.ROOT) in notOwners) return null
             val kind = parts.getOrNull(2)?.lowercase(Locale.ROOT)
             if (kind in dated && parts.size > 3 && parts[3] != CURRENT) return null
-            val path = parts.drop(4).joinToString("/")
+            val once = decode(parts.drop(4).joinToString("/"))
+            // 包了两层的（%2520）再拆一层。
+            val plain = if (percent.containsMatchIn(once)) decode(once) else once
+            val path = plain.replace(asked, "").split('/').filter { it.isNotEmpty() }.joinToString("/")
             if (kind !in pages || path.isEmpty()) return Hosted(parts[0], parts[1])
             return if (ModelScopeCatalog.normalizeSafePath(path) == path) Hosted(parts[0], parts[1], path, folder = kind == "tree") else null
         }

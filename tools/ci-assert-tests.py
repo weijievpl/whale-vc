@@ -256,7 +256,8 @@ import xml.etree.ElementTree as ET
 # T-171 PR 3：第三家社区 VoiceModels（读网页表格、链接归一、问话节奏、跨站去重、点开就是那一个文件）
 # T-173：折叠在框内展开不散不重、外部网盘默认藏起、无头像的细渐变环、强调色流过去与按帧节流、圆钮等新数值、水滴的拉长与回弹
 # T-175：小写开头的驼峰名、指明别的版本的链接不当成 main、就一对时也看第几代和缺口、失效的登记让位给还在的原件
-DEFAULT_MIN_TESTS = 3140
+# T-177：版本名里带斜杠的链接（main%2Farchive）不当成 main 里的文件夹，四种页面、两层编码、先后到达和重启都分得开
+DEFAULT_MIN_TESTS = 3145
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
