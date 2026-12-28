@@ -135,7 +135,9 @@ class ThemeInkContrastTest {
                 assertReads("${theme.label} $name（内凹槽）", theme.ink(tone), theme.well)
             }
         }
-        assertEquals("五种字色都走同一个推导", 5, Regex("(Primary|Ok|Warn|Danger|Info)Ink = inkOf\\(").findAll(palette).count())
+        // 主色的字色拖着换颜色时要单独重算，写在共用的那个函数里；inkOf 就是 readableInk 带上这一身的底。
+        assertEquals("五种字色都走同一个推导", 5, Regex("(Primary|Ok|Warn|Danger|Info)Ink = (?:inkOf|readableInk)\\(").findAll(palette).count())
+        assertTrue(palette.contains("fun inkOf(tone: Color): Color = readableInk(tone, surfaces, plain, panes)"))
     }
 
     /** 用户可以自选任何主色：浅黄、薄荷、纯白、近黑都不能让「展开」「保存」这类小字消失。 */
