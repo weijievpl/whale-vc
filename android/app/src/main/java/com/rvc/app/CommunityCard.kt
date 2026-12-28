@@ -53,6 +53,9 @@ internal fun CommunityCard(
     onClick: () -> Unit,
     /** 按下载或收藏排的时候第几名，见 [PlazaView.ranks]。 */
     rank: Int? = null,
+    /** 这位作者还有几个折着，见 [PlazaView.folds]。 */
+    fold: CommunityRanking.Fold? = null,
+    onFold: () -> Unit = {},
 ) {
     val shape = RoundedCornerShape(GlassPalette.coverCardRadius().dp)
     val interaction = remember { MutableInteractionSource() }
@@ -92,6 +95,7 @@ internal fun CommunityCard(
         FlowRow(Modifier.padding(end = 16.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             tags.forEach { HueTag(it.text, it.hue) }
         }
+        fold?.let { ModelActionPill(CommunityCardText.fold(it), onClick = onFold) }
     }
 }
 

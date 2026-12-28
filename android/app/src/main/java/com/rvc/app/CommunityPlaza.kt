@@ -72,21 +72,31 @@ internal data class PlazaView(
     val starsOpen: Boolean = false,
     /** 贴链接直接找到的那一个，等页面打开它。 */
     val direct: ModelScopeCatalog.ModelCard? = null,
+    /** 点开了哪几位作者折起来的那些，见 [CommunityRanking.crowd]。 */
+    val unfolded: Set<String> = emptySet(),
 ) {
-    /** 该摆出来的卡片。指名道姓找来的和自己收藏的，不替人藏。 */
-    val cards: List<ModelScopeCatalog.ModelCard> =
+    /** 能摆的卡片，折起来的也算。指名道姓找来的和自己收藏的，不替人藏。 */
+    val listed: List<ModelScopeCatalog.ModelCard> =
         if (starsOpen) stars else if (pick.onlyUsable && results.lanes.isNotEmpty()) results.cards.filter { it.usable } else results.cards
 
+    private val crowd = if (starsOpen || results.lanes.isEmpty()) null else CommunityRanking.crowd(listed, asked, unfolded, done = !results.more && results.waiting.isEmpty())
+
+    /** 真正摆出来的卡片。 */
+    val cards: List<ModelScopeCatalog.ModelCard> get() = crowd?.cards ?: listed
+
+    /** 哪张卡上要写「这位作者还有几个」。 */
+    val folds: Map<String, CommunityRanking.Fold> get() = crowd?.folds.orEmpty()
+
     /** 藏起来几个。 */
-    val hidden: Int get() = if (starsOpen) 0 else results.cards.size - cards.size
+    val hidden: Int get() = if (starsOpen) 0 else results.cards.size - listed.size
 
     /**
      * 按下载或收藏排的时候，前三名各是第几名。按卡片上的数算，不按摆的位置：晚到的那一家接在后面，也可能排得更前。
-     * 只有几张卡、数是 0 或者没给、贴链接找来的，都不排名。
+     * 只有几张卡、数是 0 或者没给、贴链接找来的，都不排名；底模、软件这些沉底的不占名次。
      */
     val ranks: Map<String, Int> =
-        if (starsOpen || results.lanes.isEmpty() || cards.size <= RANKED) emptyMap()
-        else cards.filter { number(it) > 0L }.sortedByDescending(::number).take(RANKED).withIndex().associate { (i, card) -> card.key to i + 1 }
+        if (starsOpen || results.lanes.isEmpty() || listed.size <= RANKED) emptyMap()
+        else listed.filter { number(it) > 0L && CommunityRanking.aside(it) == null }.sortedByDescending(::number).take(RANKED).withIndex().associate { (i, card) -> card.key to i + 1 }
 
     private fun number(card: ModelScopeCatalog.ModelCard): Long = when (pick.sort) {
         ModelScopeCatalog.SortBy.DOWNLOADS -> card.downloads
@@ -197,11 +207,20 @@ internal class CommunityPlaza(
         _view.update { it.copy(loadingMore = true) }
         job = scope.launch {
             // 没拿到的那一路停在原处，按钮还在，可以再点。
-            val got = ask(from.results, query.sort)
+            var got = ask(from.results, query.sort)
+            // 这一页几乎全是同一位作者、折起来以后没多出几张的，替他接着翻，不用一下下点。
+            repeat(EXTRA_PAGES) {
+                val now = _view.value.copy(results = got)
+                val fresh = now.cards.size - from.cards.size
+                if (fresh < ENOUGH && now.listed.size - from.listed.size > fresh && got.more && got.issues.isEmpty()) got = ask(got, query.sort)
+            }
             _view.update { it.copy(results = got, loadingMore = false, error = it.error.takeIf { got.cards.isEmpty() }) }
             keep(query, PlazaHeld(got, held[query]?.at ?: now()))
         }
     }
+
+    /** 点开、收起一位作者折起来的那些。 */
+    fun unfold(fold: CommunityRanking.Fold) = _view.update { it.copy(unfolded = if (fold.author in it.unfolded) it.unfolded - fold.author else it.unfolded + fold.author) }
 
     fun openStars(open: Boolean) {
         if (open) leave()
@@ -240,7 +259,7 @@ internal class CommunityPlaza(
         job?.cancel()
         shown = null
         opening = false
-        _view.update { it.copy(results = CommunityResults(), searching = false, loadingMore = false, error = null, old = false, direct = null) }
+        _view.update { it.copy(results = CommunityResults(), searching = false, loadingMore = false, error = null, old = false, direct = null, unfolded = emptySet()) }
     }
 
     /** 按词搜。[force] 是眼前就是这一份、还要再搜一次。 */
@@ -338,5 +357,9 @@ internal class CommunityPlaza(
     companion object {
         /** 内存里留几份。 */
         const val KEEP = 12
+
+        /** 点一次「加载更多」，至少想多看到几张；不够时最多替他再翻几页。 */
+        private const val ENOUGH = 8
+        private const val EXTRA_PAGES = 3
     }
 }

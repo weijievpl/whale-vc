@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -75,7 +76,19 @@ internal fun RepoSheet(vm: RvcViewModel, onImport: () -> Unit) {
     ) {
         val voices = view.voices
         if (voices.all.size >= RepoVoices.MANY) ModelSearchField(view.typed, repos::type, "搜索角色、作品或文件名")
-        if (voices.folders.isNotEmpty()) {
+        if (view.at.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(view.at.replace("/", " › "), Modifier.weight(1f), color = GlassPalette.Ink2, fontSize = WhaleType.Caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.width(8.dp))
+                ModelActionPill("回上一层", onClick = repos::up)
+            }
+        }
+        // 一次列不全的，胶囊是一扇扇门，点了才去问里面有什么；列全了的，胶囊只管筛选。
+        if (view.doors.isNotEmpty()) {
+            key(view.at) {
+                ChoiceChips(view.doors.map { "${VoiceTitles.folder(it.substringAfterLast('/'))} ›" }, selected = -1, onClickLabel = { "进到文件夹" }) { repos.enter(view.doors[it]) }
+            }
+        } else if (voices.folders.isNotEmpty()) {
             ChoiceChips(
                 listOf("全部 ${voices.all.size}") + voices.folders.map { "${it.label} ${it.count}" },
                 voices.folders.indexOf(view.folder) + 1,

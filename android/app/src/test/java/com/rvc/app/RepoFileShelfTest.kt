@@ -54,6 +54,22 @@ class RepoFileShelfTest {
         assertNotNull("只丢掉这一个", shelf.read(there))
     }
 
+    /** 大仓库一个文件夹存一份：各是各的，丢的时候一起丢。 */
+    @Test fun eachFolderOfABigRepoHasItsOwnList() {
+        val outside = RepoHeld(list(here).copy(doors = listOf("派蒙", "派蒙/冬装"), cut = setOf("派蒙")), clock)
+        val inside = RepoHeld(list(here, file(here, "派蒙/a b.pth")).copy(truncated = false), clock)
+        val onlyDoors = RepoHeld(list(here).copy(files = emptyList(), doors = listOf("派蒙/冬装/上")), clock)
+        shelf.keep(here, outside)
+        shelf.keep(here, inside, "派蒙")
+        shelf.keep(here, onlyDoors, "派蒙/冬装")
+        shelf.keep(there, RepoHeld(list(there), clock))
+        assertEquals(listOf(outside, inside, onlyDoors), listOf("", "派蒙", "派蒙/冬装").map { shelf.read(here, it) })
+        assertNull(shelf.read(here, "可莉"))
+        shelf.drop(here)
+        assertEquals(listOf(null, null, null), listOf("", "派蒙", "派蒙/冬装").map { shelf.read(here, it) })
+        assertNotNull(shelf.read(there))
+    }
+
     @Test fun whatTheSitesReallyAnswerSurvivesTheTrip() {
         val json = """{"Data":{"Files":[{"Path":"a/模型 1.pth","Size":57000000,"Type":"blob","Sha256":"${"c".repeat(64)}"},{"Path":"b/x.zip","Size":9,"Type":"blob"}]}}"""
         val fromHere = ModelHubNetwork.parseModelScopeFilesBounded(json, "u", "voices", "master")
@@ -103,6 +119,8 @@ class RepoFileShelfTest {
             spoil("一条都没有") { put("files", JSONArray()) },
             spoil("少了一样") { remove("limit") },
             spoil("别的仓库的") { put("repo", "HUGGINGFACE:u/voices") },
+            spoil("别的文件夹的") { put("root", "派蒙") },
+            spoil("往上跳的文件夹") { put("doors", JSONArray(listOf("派蒙", "../别人"))) },
         )
         for ((what, edit) in bad) {
             shelf.keep(here, RepoHeld(list(here), clock))
@@ -145,13 +163,13 @@ class RepoFileShelfTest {
     }
 
     @Test fun onlyTheLatestReposStay() {
-        for (i in 1..RepoFileShelf.MAX_REPOS + 5) {
+        for (i in 1..RepoFileShelf.MAX_LISTS + 5) {
             val card = card(CommunitySource.MODELSCOPE, "r$i")
             shelf.keep(card, RepoHeld(list(card), clock))
             saved.first { it.name == ShelfFile.nameOf(card.key) }.setLastModified(1_000_000_000_000L + i * 10_000L)
         }
-        assertEquals(RepoFileShelf.MAX_REPOS, saved.size)
-        assertNotNull(shelf.read(card(CommunitySource.MODELSCOPE, "r${RepoFileShelf.MAX_REPOS + 5}")))
+        assertEquals(RepoFileShelf.MAX_LISTS, saved.size)
+        assertNotNull(shelf.read(card(CommunitySource.MODELSCOPE, "r${RepoFileShelf.MAX_LISTS + 5}")))
         assertNull(shelf.read(card(CommunitySource.MODELSCOPE, "r1")))
         assertFalse("写的时候用的那份不留下", saved.any { it.name.endsWith(".part") })
     }

@@ -21,7 +21,7 @@ internal class MirrorHosts(val all: List<String>) {
         current = host
     }
 
-    /** [again] 返回 false 的不再换地址：对方明确说没有，或者文件已经收了一半。全都不行时，说第一个地址的原因。 */
+    /** [again] 返回 false 的不再换地址：对方明确说没有，或者文件本身就不对。全都不行时，说第一个地址的原因。 */
     inline fun <T> ask(again: (Exception) -> Boolean, request: (host: String) -> T): T {
         var trouble: Exception? = null
         for (host in listOf(current) + (all - current)) {

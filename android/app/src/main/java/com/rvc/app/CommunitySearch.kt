@@ -132,8 +132,9 @@ data class CommunityResults(
     /** 新的一批接在后面，已经摆出来的不挪位置。几路搜到同一个仓库，只留先来的。 */
     fun plus(batch: Map<CommunityLane, ModelScopeCatalog.SearchResult>, sort: ModelScopeCatalog.SortBy): CommunityResults {
         val (failed, answered) = batch.entries.partition { it.value.failed }
+        val found = answered.map { it.value.models }.map { if (sort == ModelScopeCatalog.SortBy.OVERALL) it.sortedByDescending(CommunityRanking::score) else it }
         return CommunityResults(
-            cards = (cards + merge(answered.map { it.value.models }, sort)).distinctBy { it.key },
+            cards = (cards + CommunityRanking.sink(merge(found, sort))).distinctBy { it.key },
             lanes = lanes + answered.associate { (lane, result) -> lane to (lanes[lane] ?: CommunityPage()).plus(result) },
             issues = issues - batch.keys + failed.associate { (lane, result) -> lane to result.issues.first() },
         )
@@ -173,7 +174,7 @@ data class CommunityResults(
 
         /**
          * 每一路自己都排好了：每次从几路的头上挑最靠前的一个，合成一列，不打乱任何一路自己的先后。
-         * 综合排序没有能比的数，就一路一个轮着来。
+         * 综合排序在几路之间没有能比的数，就一路一个轮着来；每一路自己先按 [CommunityRanking.score] 排好。
          */
         internal fun merge(lists: List<List<ModelScopeCatalog.ModelCard>>, sort: ModelScopeCatalog.SortBy): List<ModelScopeCatalog.ModelCard> {
             val at = IntArray(lists.size)
@@ -272,12 +273,15 @@ internal object CommunityCardText {
 
     /** 社区广场页头那行。 */
     fun header(view: PlazaView): String =
-        if (view.starsOpen) "收藏了 ${view.stars.size} 个仓库" else found(view.results, view.searching, view.cards.size)
+        if (view.starsOpen) "收藏了 ${view.stars.size} 个仓库" else found(view.results, view.searching, view.listed.size)
 
     /** 哪一家没答上来、为什么；都答了为 null。 */
     fun trouble(results: CommunityResults): String? = results.issues.entries.groupBy { it.key.source }.toSortedMap()
         .map { (source, said) -> "${names(setOf(source))}没搜成：${PlainWords.reason(said.first().value)}" }
         .joinToString("\n").ifEmpty { null }
+
+    /** 折起来的那一位作者，卡片底下那颗胶囊上写的。 */
+    fun fold(fold: CommunityRanking.Fold): String = if (fold.open) "收起这位作者的另外 ${fold.count} 个" else "这位作者还有 ${fold.count} 个"
 
     /** 藏起来的有几个、为什么；没有这样的为 null。 */
     fun hidden(view: PlazaView): String? =
@@ -314,8 +318,10 @@ internal object CommunityCardText {
         if (card.needsAccount) add(CommunityTag("要登录才能下", CommunityHue.AMBER))
         if (card.locked) add(CommunityTag("加密，导入不了", CommunityHue.AMBER))
         else if (!card.usable) add(CommunityTag("没有能导入的文件", CommunityHue.AMBER))
+        CommunityRanking.aside(card)?.label?.let { add(CommunityTag(it, CommunityHue.AMBER)) }
         val made = generation(card)
         made?.let { add(CommunityTag(it, CommunityHue.OLIVE)) }
+        CommunityRanking.badges(card).forEach { add(CommunityTag(it, CommunityHue.VIOLET)) }
         // 认得出是哪个角色的，写上全名的出处，就不用再写一遍「原神」这样的短名了。
         val works = VoiceTitles(card).ofRepo().tags
         addAll(works)

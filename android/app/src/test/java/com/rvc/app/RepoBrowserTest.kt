@@ -47,7 +47,7 @@ class RepoBrowserTest {
     private fun app(use: suspend (RepoBrowser) -> Unit) = runBlocking {
         val scope = CoroutineScope(coroutineContext + Job())
         try {
-            use(RepoBrowser(scope, RepoFileShelf({ root }) { clock }, fetch = { asked += it.name; answer(it) }, now = { clock }, disk = Dispatchers.Unconfined, sorting = Dispatchers.Unconfined))
+            use(RepoBrowser(scope, RepoFileShelf({ root }) { clock }, fetch = { card, _ -> asked += card.name; answer(card) }, now = { clock }, disk = Dispatchers.Unconfined, sorting = Dispatchers.Unconfined))
         } finally {
             scope.cancel()
         }

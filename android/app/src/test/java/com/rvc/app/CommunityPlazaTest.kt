@@ -239,6 +239,57 @@ class CommunityPlazaTest {
         assertNull(CommunityCardText.hidden(plaza.view.value))
     }
 
+    private fun by(author: String, name: String, source: CommunitySource) = card(source, name).copy(repoId = "$author/$name", namespace = author)
+
+    @Test fun aFloodFromOneAuthorIsFoldedAndOpensInPlace() = app { plaza ->
+        answer = { ask -> page(ask, last = true).copy(models = (1..16).map { by("sail-rvc", "s$it", ask.lane.source) } + by("bob", "b", ask.lane.source)) }
+        plaza.pick(PlazaPick(source = CommunitySource.HUGGINGFACE))
+        plaza.settle()
+        assertEquals(listOf("s1", "s2", "b"), plaza.names)
+        assertEquals("折起来的也算搜到的", "共 17 个搜索结果", CommunityCardText.header(plaza.view.value))
+        assertEquals("折起来不是藏起来", 0, plaza.view.value.hidden)
+        val fold = plaza.view.value.folds.values.single()
+        plaza.unfold(fold)
+        assertEquals(17, plaza.names.size)
+        plaza.unfold(plaza.view.value.folds.values.single())
+        assertEquals("再点一下收回去", listOf("s1", "s2", "b"), plaza.names)
+        plaza.unfold(fold)
+        plaza.submit("别的")
+        plaza.settle()
+        assertEquals("换了词，从头来", 3, plaza.names.size)
+        plaza.submit("sail-rvc")
+        plaza.settle()
+        assertEquals("就是来找他的，不折", 17, plaza.names.size)
+    }
+
+    /** 整页都是同一位作者时，点一次「加载更多」不能像没反应。 */
+    @Test fun loadingMoreGoesOnUntilThereIsSomethingNewToSee() = app { plaza ->
+        answer = { ask ->
+            val author = if (ask.page < 4) "sail-rvc" else null
+            page(ask, last = ask.page == 9).copy(models = (1..20).map { by(author ?: "u$it", "p${ask.page}n$it", ask.lane.source) }, received = 20)
+        }
+        plaza.pick(PlazaPick(source = CommunitySource.HUGGINGFACE))
+        plaza.settle()
+        assertEquals(2, plaza.names.size)
+        plaza.more()
+        plaza.settle()
+        assertEquals("翻到有别人的那一页就停", listOf(1, 2, 3, 4), asked.map { it.first.page })
+        assertTrue(plaza.names.containsAll((1..20).map { "p4n$it" }))
+        plaza.more()
+        plaza.settle()
+        assertEquals("这一页就够看了，不多翻", 5, asked.size)
+    }
+
+    @Test fun anAuthorWithoutEndDoesNotKeepUsAskingForever() = app { plaza ->
+        answer = { ask -> page(ask, last = false).copy(models = (1..20).map { by("sail-rvc", "p${ask.page}n$it", ask.lane.source) }, received = 20) }
+        plaza.pick(PlazaPick(source = CommunitySource.HUGGINGFACE))
+        plaza.settle()
+        plaza.more()
+        plaza.settle()
+        assertEquals("最多替他翻几页", 5, asked.size)
+        assertTrue("还能接着点", plaza.view.value.results.more)
+    }
+
     /** 角标说的是真下载量的前三名，不是卡片摆在第几个。 */
     @Test fun onlyTheRealTopThreeGetARank() {
         fun made(name: String, downloads: Long?, likes: Long? = null) = card(CommunitySource.MODELSCOPE, name).copy(downloads = downloads, likes = likes)
@@ -261,6 +312,8 @@ class CommunityPlazaTest {
         assertEquals("按收藏排就看收藏", mapOf("a" to 1, "d" to 2, "c" to 3), ranks(cards, lane.copy(sort = SortBy.STARS)))
         assertEquals("按时间排没有名次", nobody, ranks(cards, lane.copy(sort = SortBy.UPDATED)))
         assertEquals("自己的收藏不排名", nobody, ranks(cards, starsOpen = true))
+        val base = made("rvc-model", 14_005).copy(displayName = "rvc一键运行模型")
+        assertEquals("下载再多，底模也不占名次", mapOf("b" to 1, "d" to 2, "e" to 3), ranks(listOf(base) + cards))
         assertEquals("一共就几个，不排名", nobody, ranks(cards.take(3)))
         assertEquals("没人下过的不能写第一", nobody, ranks(cards.map { it.copy(downloads = 0) }))
     }

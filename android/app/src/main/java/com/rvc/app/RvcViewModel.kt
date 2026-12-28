@@ -830,7 +830,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** 正在看的那个社区仓库：有哪些音色、选了哪个。 */
     internal val repos by lazy {
         val app = getApplication<Application>()
-        RepoBrowser(viewModelScope, RepoFileShelf({ File(app.cacheDir, "community_files") }), fetch = { ModelHubNetwork.listCommunityFiles(it) })
+        RepoBrowser(viewModelScope, RepoFileShelf({ File(app.cacheDir, "community_files") }), fetch = { card, root -> ModelHubNetwork.listCommunityFiles(card, root) })
     }
 
     /** 更新包的下载和安装，全应用就这一份：启动后的抽屉和设置里的「检查更新」都从这里走。 */
@@ -1452,7 +1452,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 endOfZip(task, "${file.metadata.source.name.lowercase()}/${file.metadata.name}".take(120), open = true) {
                     val zip = try {
                         ModelHubNetwork.downloadModelScopeArchive(
-                            file, dir,
+                            file, dir, ModelHubNetwork.partsDir(task.app.cacheDir),
                             checkActive = { if (task.isCancelled()) throw PthImportCancelled() },
                             onProgress = { done, total -> showProgress("正在下载压缩包…", ArchiveProgress.downloading(done, total)) },
                         )

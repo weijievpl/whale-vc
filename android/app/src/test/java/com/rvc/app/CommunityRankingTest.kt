@@ -1,0 +1,163 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app
+
+import com.rvc.app.CommunityRanking.Aside
+import com.rvc.app.ModelScopeCatalog.FileKind
+import com.rvc.app.ModelScopeCatalog.SortBy
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 搜索结果怎么摆：名字和标签都取自两家网站上真有的仓库。往后放的不藏，折起来的点得开，摆出来的不会自己消失。 */
+class CommunityRankingTest {
+    private fun card(repo: String, title: String? = null, vararg tags: String, source: CommunitySource = CommunitySource.MODELSCOPE) = ModelScopeCatalog.ModelCard(
+        repo, repo.substringAfter('/'), repo.substringBefore('/'), null, null, null, null, tags.toList(), null, source.repoUrl(repo), displayName = title, source = source,
+    )
+
+    private fun CommunitySource.repoUrl(repo: String) = if (this == CommunitySource.HUGGINGFACE) "https://huggingface.co/$repo" else "https://modelscope.cn/models/$repo"
+
+    // ---- 像不像音色 ----
+
+    @Test fun backupsOfBaseModelsAndSoftwareGoLast() {
+        for (card in listOf(
+            card("NaClNeZn/RVC-Basic-Model", "RVC 基础模型"), card("weizuo/rvc-model", "rvc一键运行模型"), card("TTJX03/rvc-windows-packages"), card("zscode/rvc-packages"),
+            card("a/rvc_pretrained_v2", null, "rvc"), card("a/RVC-WebUI"), card("a/b", "RVC 整合包 50 系显卡版"), card("a/rmvpe"), card("a/hubert_base"),
+        )) assertEquals(card.repoId, Aside.SOFTWARE, CommunityRanking.aside(card))
+    }
+
+    @Test fun modelsOfOtherKindsGoLast() {
+        for (card in listOf(
+            card("notfakerv/RV-Cyber-Mini-1", null, "text-generation"), card("ai2apps/MLX-RVC-Serena-E70", null, "mlx", "voice-conversion"),
+            card("rvchi-schwenn/beit-base-finetuned", null, "transformers", "beit", "image-classification"), card("moyun520/svc-models", "so-vits-svc 模型归档"),
+            card("a/genshin_dress", "原神旗袍风格 LoRA"), card("a/keqing-gpt-sovits"), card("a/刻晴TTS"),
+        )) assertEquals(card.repoId, Aside.OTHER, CommunityRanking.aside(card))
+    }
+
+    @Test fun lockedEmptyAndPaidReposGoLastToo() {
+        assertEquals(Aside.SHUT, CommunityRanking.aside(card("a/b", "精选女声 RVC 加密音色库 #2")))
+        assertEquals(Aside.SHUT, CommunityRanking.aside(card("a/rvc-ops").copy(inside = emptySet())))
+        assertEquals("代码空壳", Aside.SHUT, CommunityRanking.aside(card("a/rvc").copy(bytes = 40_000)))
+        assertEquals(Aside.SHUT, CommunityRanking.aside(card("a/rvc", source = CommunitySource.HUGGINGFACE).copy(needsAccount = true)))
+        assertEquals(Aside.PAID, CommunityRanking.aside(card("a/b", "御姐音 RVC（付费）")))
+        for (said in listOf("免费", "无需付费", "不收费", "非付费")) assertNull(said, CommunityRanking.aside(card("a/b", "御姐音 RVC $said")))
+    }
+
+    /** 名字里碰巧有这些字的真音色，一个都不能往后放。 */
+    @Test fun realVoicesStayWhereTheyAre() {
+        for (card in listOf(
+            card("moyun520/aivoices-rvc-1"), card("aihobbyist/RVC_Model_Collection", "RVC模型合集"), card("Esmerubphire/FeiyuVoice-RVC", "肥鱼RVC声库v1", "rvc", "voice-conversion"),
+            card("moyun520/rvc-models-batch2", "RVC 模型归档 第二批 (非 Weights.gg 合集)"), card("Chitsanfei0v0/rvc-emu-model"), card("a/Alice_rmvpe_e200"), card("a/Hubert-Farnsworth-RVC"),
+            card("a/Alan-Watts"), card("a/genshin-voice-packages"), card("a/RVC-Basic-Male-Voice"), card("a/keqing-rvc-gpt-sovits"), card("a/Lora-Bukkit-RVC"),
+            card("a/anon", null, "audio-to-audio", "text-generation", source = CommunitySource.HUGGINGFACE),
+        )) assertNull(card.repoId, CommunityRanking.aside(card))
+    }
+
+    @Test fun sinkingKeepsEveryoneAndTheirOrder() {
+        val batch = listOf(card("a/RVC-WebUI"), card("a/one"), card("a/b", "RVC 加密"), card("a/two"), card("a/rmvpe"), card("a/three"))
+        assertEquals(listOf("one", "two", "three", "RVC-WebUI", "b", "rmvpe"), CommunityRanking.sink(batch).map { it.name })
+    }
+
+    private val lane = CommunityLane(CommunitySource.MODELSCOPE, "RVC")
+    private val other = CommunityLane(CommunitySource.HUGGINGFACE, "RVC")
+    private fun page(vararg cards: ModelScopeCatalog.ModelCard) = ModelScopeCatalog.SearchResult(cards.toList(), emptyList(), received = cards.size, last = false, next = cards.first().key)
+
+    @Test fun whateverTheSortNewCardsNeverPushInFrontOfOldOnes() {
+        val base = card("weizuo/rvc-model", "rvc一键运行模型").copy(downloads = 14_005)
+        for (sort in SortBy.entries) {
+            val one = CommunityResults.of(listOf(lane)).plus(mapOf(lane to page(base, card("a/one").copy(downloads = 9))), sort)
+            assertEquals("$sort", listOf("one", "rvc-model"), one.cards.map { it.name })
+            val two = one.plus(mapOf(lane to page(card("a/two"), card("a/three"))), sort)
+            assertEquals("$sort：第二页接在后面，第一页沉底的不跟着往下跑", listOf("one", "rvc-model"), two.cards.take(2).map { it.name })
+            assertEquals(4, two.cards.size)
+        }
+    }
+
+    @Test fun overallLooksAtMoreThanDownloads() {
+        fun made(name: String) = card("a/$name-rvc").copy(downloads = 100, likes = 3)
+        val good = made("好").copy(name = "好-RVC-48k", inside = setOf(FileKind.PTH, FileKind.INDEX), license = "mit")
+        val plain = made("平")
+        val loud = card("a/热门").copy(downloads = 130)
+        assertTrue(CommunityRanking.score(good) > CommunityRanking.score(plain) && CommunityRanking.score(plain) > CommunityRanking.score(loud))
+        assertTrue("差得远的，还是多人用的在前", CommunityRanking.score(card("a/x").copy(downloads = 50_000, likes = 200)) > CommunityRanking.score(good))
+        val there = listOf(card("h/1", source = CommunitySource.HUGGINGFACE), card("h/2-rvc", source = CommunitySource.HUGGINGFACE))
+        val batch = mapOf(lane to page(loud, plain, good), other to page(*there.toTypedArray()))
+        fun order(sort: SortBy) = CommunityResults.of(listOf(lane, other)).plus(batch, sort).cards.map { it.name }
+        assertEquals("各家自己比，再一家一个轮着来", listOf("好-RVC-48k", "2-rvc", "平-rvc", "1", "热门"), order(SortBy.OVERALL))
+        assertEquals("按下载排就只看下载", listOf("热门", "平-rvc", "好-RVC-48k"), order(SortBy.DOWNLOADS).filter { it.length > 1 && it != "2-rvc" })
+    }
+
+    // ---- 小标签 ----
+
+    @Test fun badgesComeOnlyFromWhatTheCardSays() {
+        fun badges(repo: String, title: String? = null, vararg tags: String, bytes: Long? = null) = CommunityRanking.badges(card(repo, title, *tags).copy(bytes = bytes))
+        assertEquals(listOf("大合集"), badges("aihobbyist/RVC_Model_Collection", "RVC模型合集"))
+        assertEquals("名字没说，但有 100 GB", listOf("大合集"), badges("moyun520/aivoices-rvc-1", bytes = 101_661_082_191))
+        assertEquals(listOf("48k"), badges("a/Keqing_48k"))
+        assertEquals(listOf("48k"), badges("a/b", "刻晴 48kHz RVC"))
+        assertEquals(listOf("大合集", "48k"), badges("a/genshin-archive", null, "48000"))
+        for (none in listOf("a/tomori-rvc-40k", "a/G_48000k", "a/keqing-e148k", "a/collected-works", "a/v1.48")) assertEquals(none, emptyList<String>(), badges(none))
+        assertEquals("一个音色带着训练存档，也有几个 GB", emptyList<String>(), badges("seed200/MYSIR_DFY_YU1", "铭言的大肥鱼鱼音模型V1", bytes = 4_344_248_144))
+        assertEquals("不像音色的不贴好话", emptyList<String>(), badges("NaClNeZn/RVC-Basic-Model", "RVC 基础模型合集 48k", bytes = 33_000_000_000))
+    }
+
+    @Test fun theCardSaysWhyItIsDownThere() {
+        fun tags(card: ModelScopeCatalog.ModelCard) = CommunityCardText.tags(card.copy(license = "mit")).map { it.text to it.hue }
+        assertEquals("像是底模或软件" to CommunityHue.AMBER, tags(card("weizuo/rvc-model", "rvc一键运行模型")).first())
+        assertEquals("不像 RVC 音色" to CommunityHue.AMBER, tags(card("moyun520/svc-models", "so-vits-svc 模型归档")).first())
+        assertTrue("大合集" to CommunityHue.VIOLET in tags(card("aihobbyist/RVC_Model_Collection", "RVC模型合集")))
+        val shut = tags(card("a/rvc-ops").copy(inside = emptySet())).filter { it.second == CommunityHue.AMBER }
+        assertEquals("一句就够，不说两遍", 1, shut.size)
+    }
+
+    // ---- 一位作者连着一大串 ----
+
+    private fun flood(author: String, count: Int) = (1..count).map { card("$author/m$it") }
+    private fun names(crowd: CommunityRanking.Crowd) = crowd.cards.map { it.repoId }
+
+    @Test fun oneAuthorShowsTwoAndFoldsTheRest() {
+        val cards = flood("sail-rvc", 17) + flood("bob", 2) + flood("Sail-RVC", 1)
+        val got = CommunityRanking.crowd(cards, "RVC", emptySet(), done = false)
+        assertEquals(listOf("sail-rvc/m1", "sail-rvc/m2", "bob/m1", "bob/m2"), names(got))
+        val fold = got.folds.values.single()
+        assertEquals("大小写不同也是同一位", 16, fold.count)
+        assertEquals("写在他摆出来的最后一张卡上", cards[1].key, got.folds.keys.single())
+        assertEquals("这位作者还有 16 个", CommunityCardText.fold(fold))
+        val open = CommunityRanking.crowd(cards, "RVC", setOf(fold.author), done = false)
+        assertEquals("点开了，原来的先后全在", cards.map { it.repoId }, names(open))
+        assertEquals("收起这位作者的另外 16 个", CommunityCardText.fold(open.folds.getValue(cards[1].key)))
+    }
+
+    @Test fun someoneLookingForThatAuthorSeesEverything() {
+        val cards = flood("sail-rvc", 20)
+        for (words in listOf("sail-rvc", "Sail", "sailrvc 女声")) assertEquals(words, 20, CommunityRanking.crowd(cards, words, emptySet(), done = false).cards.size)
+        for (words in listOf("rvc", "女声", "sa", null)) assertEquals("$words", 2, CommunityRanking.crowd(cards, words, emptySet(), done = false).cards.size)
+    }
+
+    @Test fun aShortListIsNotFoldedOnceItIsAll() {
+        val cards = flood("a", CommunityRanking.FEW)
+        assertEquals(CommunityRanking.FEW, CommunityRanking.crowd(cards, "x", emptySet(), done = true).cards.size)
+        assertEquals("后面还有的时候先折着", 2, CommunityRanking.crowd(cards, "x", emptySet(), done = false).cards.size)
+        assertEquals(2, CommunityRanking.crowd(cards + card("a/more"), "x", emptySet(), done = true).cards.size)
+    }
+
+    /** 往下接着加载时，已经看见的卡片一张都不能少，也不能换位置。 */
+    @Test fun whatIsOnScreenNeverDisappearsWhileLoadingMore() {
+        val all = (0 until 260).map { i -> card("${listOf("sail-rvc", "sail-rvc", "sail-rvc", "bob", "amy", "u$i")[i * 7 % 6]}/m$i") }
+        for (open in listOf(emptySet(), setOf(CommunityRanking.authorOf(all.first { it.namespace == "bob" })))) {
+            var before = emptyList<String>()
+            for (size in 1..all.size) {
+                val now = names(CommunityRanking.crowd(all.take(size), "RVC", open, done = size == all.size))
+                assertEquals("加载到第 $size 个", before, now.take(before.size))
+                before = now
+            }
+            val last = CommunityRanking.crowd(all, "RVC", open, done = true)
+            val hidden = last.folds.values.filterNot { it.open }.sumOf { it.count }
+            assertEquals("看得见的加上折着的，一个不少", all.size, last.cards.size + hidden)
+            assertTrue("每一颗胶囊都写在看得见的卡片上", last.folds.keys.all { key -> last.cards.any { it.key == key } })
+        }
+    }
+}
