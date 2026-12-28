@@ -11,7 +11,7 @@ import org.junit.Test
 
 /** 英文角色名对中文：认得准的才认，认不准的、对不上出处的宁可不说。 */
 class CharacterNamesTest {
-    private fun who(name: String, vararg around: String) = CharacterNames.find(name, around.toSet())?.let { "${it.chinese}/${it.work}" }
+    private fun who(name: String, vararg around: String) = CharacterNames.find(name, CharacterNames.Scope(around.toSet()))?.let { "${it.chinese}/${it.work}" }
 
     @Test fun theNamesPlayersAskForAreAllThere() {
         val wanted = mapOf(
@@ -61,9 +61,32 @@ class CharacterNamesTest {
 
     @Test fun famousBooksAndPeopleAreNotTakenForCharacters() {
         for (text in listOf("堂吉诃德 第一章", "十四行诗", "伊丽莎白", "俾斯麦", "冲田总司")) assertNull(text, who(text))
-        assertEquals("整个名字就是它，或者看得到出处", listOf("堂吉诃德/边狱巴士", "堂吉诃德/边狱巴士"), listOf(who("donquixote"), who("don quixote", "边狱巴士")))
+        assertEquals("连着写、分开写，都要看到出处", listOf(null, null, "堂吉诃德/边狱巴士", "堂吉诃德/边狱巴士"), listOf(who("donquixote"), who("don quixote"), who("donquixote", "边狱巴士"), who("don quixote", "边狱巴士")))
         assertNull("航海王里也有一家姓这个", who("Donquixote Doflamingo"))
         assertNull(who("donquixote", "航海王"))
+    }
+
+    /** T-164 P2-B：标了「容易撞名」的，换个写法、换一部作品都不能绕过去。 */
+    @Test fun aNameMarkedAsCommonIsCommonHoweverItIsWritten() {
+        assertTrue("查了 ${CharacterNames.doubtful.size} 个", CharacterNames.doubtful.size > 1_000)
+        assertEquals(emptyList<String>(), CharacterNames.doubtful.filter { who(it) != null })
+        for (name in listOf("Skadi", "skadi rvc", "Kaisa", "Kai'Sa", "KaiSa", "Don Quixote", "DonQuixote", "Quixote Don", "Tsunade", "Whitebeard", "布洛妮娅")) assertNull(name, who(name))
+        assertEquals(
+            listOf("斯卡蒂/明日方舟", "斯卡蒂/Fate", "卡莎/英雄联盟", "卡莎/英雄联盟", "纲手/火影忍者"),
+            listOf(who("Skadi", "明日方舟"), who("skadi", "Fate"), who("Kai'Sa", "英雄联盟"), who("kaisa", "英雄联盟"), who("tsunade", "火影忍者")),
+        )
+    }
+
+    @Test fun whatIsWrittenNearbyDecidesTheWork() {
+        fun seen(near: Set<String>, vararg around: String) = CharacterNames.scope(near, around.toSet()).let { it.works to it.firm }
+        assertEquals("近处写着的说了算", setOf("DC") to true, seen(setOf("DC"), "崩坏：星穹铁道", "明日方舟"))
+        assertEquals("近处没写，仓库只提了一部", setOf("原神") to true, seen(emptySet(), "原神"))
+        assertEquals("仓库提了两部，不知道是哪一部", setOf("原神", "明日方舟") to false, seen(emptySet(), "原神", "明日方舟"))
+        assertEquals("大类和里面的一部，说的是同一回事", setOf("虚拟主播", "Hololive 虚拟主播") to true, seen(emptySet(), "虚拟主播", "Hololive 虚拟主播"))
+        assertEquals("近处只写了大类，再看仓库说的是里面哪一部", setOf("崩坏", "崩坏：星穹铁道") to true, seen(setOf("崩坏"), "崩坏：星穹铁道", "原神"))
+        val loose = CharacterNames.scope(emptySet(), setOf("崩坏：星穹铁道", "明日方舟"))
+        assertNull("说不准是哪一部时，容易撞名的不认", CharacterNames.find("robin", loose))
+        assertEquals("不会撞名的照认", "黑塔", CharacterNames.find("herta", loose)?.chinese)
     }
 
     /** 收进来的每一个，看到出处时都要认得出来：同一部作品里两个人不能抢同一个写法。 */

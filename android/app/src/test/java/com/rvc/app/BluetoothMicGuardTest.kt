@@ -165,7 +165,7 @@ class BluetoothMicGuardTest {
         val replay = capture.indexOf("if (replayHold.active()) {")
         assertTrue("看的是真实输入，不是回听时填的零", fuse in 0 until watch && watch < replay)
         val hopLoop = preview.substringAfter("onStatus(\"三线程原生音频管线已启动\")").substringBefore("private fun signalTripleFatal(")
-        assertTrue(hopLoop.contains("if (lookTicket != 0) bluetoothMic.answer(lookTicket, lookAtSilentMic(context, activeLocalRecRef.get()))"))
+        assertTrue(hopLoop.contains("if (lookTicket != 0) bluetoothMic.answer(lookTicket, lookAtSilentMic(context, activeLocalRecRef.get()?.live))"))
         assertTrue(preview.contains("if (bluetoothMic.phoneMicOnly) openRecoveryRecord() else openRecordOn(preferredInput)"))
         assertTrue(preview.contains("if (bluetoothMic.phoneMicOnly) -1 else selectedCaptureId,"))
         val policy = File("src/main/java/com/rvc/app/BluetoothMicGuard.kt").readText()

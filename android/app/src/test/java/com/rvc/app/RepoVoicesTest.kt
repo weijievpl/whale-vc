@@ -80,14 +80,15 @@ class RepoVoicesTest {
 
     /** 作者把版本号直接贴在名字后面。照 HuggingFace 上真有的写。 */
     @Test fun aVersionStuckToTheNameComesOff() {
-        assertEquals("堂吉诃德 · donquixote | 边狱巴士 | 第3版 | 900ep", read("donquixotev3_e900_s17100.pth"))
-        assertEquals("GuraTalk | v2", read("GuraTalkV2.zip"))
-        assertEquals("看得到出处就认得出是谁", "噶呜·古拉（鲨鲨） · GuraTalk | Hololive 虚拟主播 | v2", read("GuraTalkV2.zip", "hololive-voices"))
+        assertEquals("堂吉诃德 · donquixote | 边狱巴士 | 第3版 | 900ep", read("donquixotev3_e900_s17100.pth", "limbus-company-voices"))
+        assertEquals("看不到出处的，不当成游戏里的那一位", "donquixote | 第3版 | 900ep", read("donquixotev3_e900_s17100.pth"))
+        assertEquals("Gura Talk | v2", read("GuraTalkV2.zip"))
+        assertEquals("看得到出处就认得出是谁", "噶呜·古拉（鲨鲨） · Gura Talk | Hololive 虚拟主播 | v2", read("GuraTalkV2.zip", "hololive-voices"))
         assertEquals("枫原万叶 · Kazuha | 原神 | 英语 | 日语", read("Kazuha_EN_and_JP.zip"))
         assertEquals("刻晴 · Keqing | 原神 | v2 | 300ep", read("Keqing-RVC2_e300.pth"))
         assertEquals("钟离 · Zhongli | 原神 | v2 | 750ep", read("Zhongli-RVC-V2_e750.pth"))
-        assertEquals("作者的第几版和 RVC 第几代是两回事", "MiroZbirka | v2 | 第3版 | 630ep", read("MiroZbirka_v3_630Epochs_RVC_v2.zip"))
-        assertEquals(listOf("EricCartman | 第1.1版", "Miku | v2 | 第1版"), listOf(read("EricCartmanV1.1_RVC.zip"), read("Miku_v1_RVC_v2.zip")).map { it.removePrefix("初音未来 · ").replace(" | 虚拟歌手", "") })
+        assertEquals("作者的第几版和 RVC 第几代是两回事", "Miro Zbirka | v2 | 第3版 | 630ep", read("MiroZbirka_v3_630Epochs_RVC_v2.zip"))
+        assertEquals(listOf("Eric Cartman | 第1.1版", "Miku | v2 | 第1版"), listOf(read("EricCartmanV1.1_RVC.zip"), read("Miku_v1_RVC_v2.zip")).map { it.removePrefix("初音未来 · ").replace(" | 虚拟歌手", "") })
         assertEquals("三个字母以内的不拆，拆了就不剩什么了", "tv2", read("tv2.pth"))
         val got = voices("a/GuraTalkV2.pth", "a/added_IVF1_Flat_nprobe_1_GuraTalkV2_v1.index").all.single()
         assertEquals("索引说得更清楚，听索引的", listOf("v1", "第2版"), got.title.tags.map { it.text })
@@ -95,8 +96,101 @@ class RepoVoicesTest {
 
     @Test fun aNameThatIsAllNoiseIsKeptAsItIs() {
         assertEquals("jp | 日语", read("jp.zip", "x"))
-        assertEquals("e0674492-2071-4f3c-abe2-bedf914c8244", read("e0674492-2071-4f3c-abe2-bedf914c8244.zip"))
         for (odd in listOf("___.pth", "().zip", "v2.pth", "e100.pth", "-.pth")) assertTrue(odd, VoiceTitles(card("库")).of(odd).text.isNotBlank())
+    }
+
+    // ---- T-164 P2-B：近处写着的出处说了算 ----
+
+    private fun mixed(path: String, vararg tags: String) = VoiceTitles(card("mix", null, *tags)).of(path).let { title -> (listOf(title.text) + title.tags.map { it.text }).joinToString(" | ") }
+
+    @Test fun theFolderBeatsWhatTheRepoIsTaggedWith() {
+        assertEquals("DC 文件夹里的罗宾，不是星铁的知更鸟", "Robin | DC", mixed("DC Comics/Robin.zip", "hsr", "arknights"))
+        assertEquals("文件夹写着星铁，那就是", "知更鸟 · Robin | 崩坏：星穹铁道", mixed("hsr/Robin.zip", "arknights", "genshin"))
+        assertEquals("路径上没写，仓库里又提了好几部，说不准", "Robin", mixed("Robin.zip", "hsr", "arknights"))
+        assertEquals("仓库只说了一部，那就是它", "知更鸟 · Robin | 崩坏：星穹铁道", mixed("Robin.zip", "hsr"))
+        assertEquals("名字够特别的，提了几部都认得出", "刻晴 · keqing | 原神", mixed("keqing.zip", "genshin", "arknights"))
+        assertEquals("文件夹只写了崩坏，是哪一部再看仓库", "卡芙卡 · kafka | 崩坏：星穹铁道 | 200ep", mixed("honkai/kafka_e200.pth", "hsr", "genshin"))
+        assertEquals("文件夹只写了虚拟主播，也一样", "噶呜·古拉（鲨鲨） · Gura | Hololive 虚拟主播", mixed("vtuber/Gura.zip", "hololive", "genshin"))
+        fun title(name: String, vararg tags: String) = VoiceTitles(card(name, null, *tags)).ofRepo().text
+        assertEquals(listOf("Robin_DC_Comics", "知更鸟 · Robin", "Robin-RVC"), listOf(title("Robin_DC_Comics", "hsr"), title("Robin-RVC", "hsr"), title("Robin-RVC", "hsr", "arknights")))
+    }
+
+    // ---- 一串编号、连着写的名字、下载站的印子 ----
+
+    @Test fun aBareCodeIsCalledUnnamedAndGoesDown() {
+        val code = "1976517e-2071-4f3c-abe2-bedf914c8244"
+        assertEquals("未命名压缩包 · 1976517e", read("$code.zip"))
+        assertEquals("重复下载时加的 (1) 也认得", "未命名压缩包 · 1976517e", read("$code (1).zip"))
+        assertEquals("出处照写", "未命名音色 · 1976517e | 原神", read("genshin/$code.pth"))
+        assertEquals("编号写在文件夹上、里面叫 model.pth 的，也是没有名字", "未命名音色 · 1976517e", read("$code/model.pth"))
+        assertEquals("外面的文件夹写着是谁，就跟着它叫", "刻晴 · Keqing | 原神", read("Keqing/$code.zip"))
+        assertEquals("编号是文件夹，名字在里面", "高海千歌 · Chika Takami | LoveLive!", read("$code/ChikaTakami.pth"))
+        assertEquals("不够长的不算编号", "deadbeef", read("deadbeef.zip"))
+        val got = voices("$code.zip", "logs/G_100.pth", "e0674492-2071-4f3c-abe2-bedf914c8244.zip", "Keqing.zip", "Ganyu.zip")
+        assertEquals("有名字的在前，没名字的往后，用不了的最后", listOf("Keqing.zip", "Ganyu.zip", "$code.zip", "e0674492-2071-4f3c-abe2-bedf914c8244.zip", "logs/G_100.pth"), got.all.map { it.key })
+        assertEquals("还是能按原来的文件名搜到", listOf("$code.zip"), got.shown(null, "1976517e").map { it.key })
+        assertEquals("整个仓库就这一个，跟着仓库叫", "刻晴 · Keqing", voices("$code.zip", repo = "RVC2_Keqing_GenshinImpact").all.single().title.text)
+        assertTrue("两个就分不清是哪个了", voices("$code.zip", "e0674492-2071-4f3c-abe2-bedf914c8244.zip", repo = "RVC2_Keqing_GenshinImpact").all.all { it.title.unnamed })
+    }
+
+    @Test fun namesWrittenTogetherComeApart() {
+        val wanted = mapOf(
+            "AkaneSonozaki.zip" to "Akane Sonozaki", "ErikaRatUmi.pth" to "Erika Rat Umi", "SingingPersianTurtle.zip" to "Singing Persian Turtle", "SuMizumiya.zip" to "Su Mizumiya",
+            "McKinnon.zip" to "McKinnon", "Kohaku-Danny-McKinnon.zip" to "Kohaku Danny McKinnon", "JHDeLaCruz/JHDeLaCruz.pth" to "JHDeLaCruz", "LeBronJames.zip" to "LeBron James",
+            "YoRHa_2B.zip" to "YoRHa 2B", "iPhone.zip" to "iPhone", "KiaraTalk.pth" to "Kiara Talk",
+        )
+        assertEquals(wanted, wanted.mapValues { (path, _) -> read(path) })
+        assertEquals("习惯写成一个词的不拆", "海绵宝宝 · SpongeBob | 海绵宝宝", read("SpongeBob.zip"))
+    }
+
+    @Test fun theDownloadSitesStampIsNotAName() {
+        assertEquals("Alice | 200ep", read("Alice_weights.gg_e200.pth"))
+        assertEquals("日向宁次 · Neji Hyuga | 火影忍者", read("Neji Hyuga - www.weights.gg.zip"))
+        assertEquals("Wally Kikoriki", read("Wally (Kikoriki) - Weights Model.zip"))
+        assertEquals("打包工具加在文件夹后面的编号也不算", "moist critical moistcritical", read("moist-critical-moistcritical-zip-6f1484f7/model.pth", "aivoices"))
+    }
+
+    /** T-166 从公开仓库里抄来的真文件名，挑了各种写法各几个。仓库名、路径都是原样。 */
+    @Test fun realFileNamesReadWell() {
+        val wanted = listOf(
+            Triple("RVC_Model_Collection", "48k（新版）/原神/中文/玛薇卡/玛薇卡.pth", "玛薇卡 | 原神 | 中文 | 48k"),
+            Triple("RVC_Model_Collection", "40k（旧版）/崩坏：星穹铁道（已更新2.4）/波提欧/botiou.pth", "波提欧 · botiou | 崩坏：星穹铁道 | 40k"),
+            Triple("RVC_Model_Collection", "40k（旧版）/绝区零（已更新1.0）/猫又/maoyou.pth", "猫又 · maoyou | 绝区零 | 40k"),
+            Triple("keqing-RVC2_e300", "model.pth", "刻晴 · keqing | 原神 | v2 | 300ep"),
+            Triple("Yunyun_spanish_latino", "model.pth", "Yunyun spanish latino"),
+            Triple("rvc-models-batch3-4", "hanni_nwjns_e650_s11050/hanni_nwjns_e650_s11050.pth", "hanni nwjns | 650ep"),
+            Triple("rvc-models-batch3-2", "Jaiden_Animations__RVC_v2_-_280_Epochs_/jaidenanimations_e286.pth", "jaidenanimations | v2 | 286ep"),
+            Triple("rvc-models-batch3-2", "FubukiRVCv2_e580_s5220/FubukiRVCv2_e580_s5220.pth", "Fubuki | v2 | 580ep"),
+            Triple("aivoices-rvc-1", "lund-titan-lund-titan-zip-88903e6b/Lund_420e_12180s.pth", "Lund | 420ep"),
+            Triple("aivoices-rvc-1", "moist-critical-moistcritical-zip-6f1484f7/MoistCritical_e360_s6840.pth", "Moist Critical | 360ep"),
+            Triple("rvc-skm1-female-1", "0060/微澜.pth", "微澜"),
+            Triple("VTuber-RVC", "Takanashi Kiara/KiaraTalk.pth", "小鸟游琪亚拉 · Kiara Talk | Hololive 虚拟主播"),
+            Triple("VTuber-RVC", "Amane Kanata/kanata.pth", "天音彼方 · kanata | Hololive 虚拟主播"),
+            Triple("VTuber-RVC", "RaoraV2.zip", "拉奥拉 · Raora | Hololive 虚拟主播 | v2"),
+            Triple("Anime-RVC", "Nemu Tsukishiro (Sentimental Death Loop).zip", "Nemu Tsukishiro Sentimental Death Loop"),
+            Triple("Anime-RVC", "Bailu_EN_and_JP.zip", "白露 · Bailu | 崩坏：星穹铁道 | 英语 | 日语"),
+            Triple("RVC2_Yoimiya_GenshinImpact", "YoimiyaJP.pth", "宵宫 · Yoimiya | 原神 | 日语"),
+            Triple("RVC2_Amber_GenshinImpact", "AmberJP.pth", "安柏 · Amber | 原神 | 日语"),
+            Triple("RVC2_Hermio_Azurlane", "Hermio.zip", "Hermio"),
+            Triple("Ranma-RVC-Models", "Kasumi-Tendo-Singing-Japanese.zip", "Kasumi Tendo Singing | 日语"),
+            Triple("One-Piece-RVC-Models", "Monkey-D-Luffy-4Kids-Dub.zip", "路飞 · Monkey D Luffy 4Kids Dub | 航海王"),
+            Triple("Mega-Man-Powered-Up-RVC-Models", "Dr-Wily.zip", "Dr Wily"),
+            Triple("a2a", "Tomoyo-Daidouji-Singing-JapaneseV2.zip", "Tomoyo Daidouji Singing | 日语 | v2"),
+            Triple("adG", "Cipher_RVC_v2_200epochs.zip", "Cipher | v2 | 200ep"),
+            Triple("9Gx", "MinatoAqua.zip", "凑阿库娅 · Minato Aqua | Hololive 虚拟主播"),
+            Triple("1mgcgV9KswS", "lumine-eng.zip", "荧 · lumine | 原神 | 英语"),
+            Triple("1md8fNbem3U", "Albedo.zip", "Albedo"),
+            Triple("9bB", "Female Whisper TTS Voice model.zip", "Female Whisper TTS Voice"),
+        )
+        assertEquals(wanted, wanted.map { (repo, path, _) -> Triple(repo, path, read(path, repo)) })
+    }
+
+    // ---- 运行环境 ----
+
+    @Test fun toolsPackedWithTheVoicesAreLeftOut() {
+        val got = voices("ai_runtime_cuda.zip", "models/onnx_output/ai_runtime_ollama.zip", "assets (rvc_lightwight).zip", "Alice.zip", "Alice.pth", "pretrained_v2.zip")
+        assertEquals(listOf("Alice.zip", "Alice.pth"), got.all.map { it.key })
+        assertEquals("少了几个说得出来", 4, got.runtimes)
     }
 
     /** 文件名是拼音，作者把中文名写在文件夹上。路径照 aihobbyist/RVC_Model_Collection 里真有的写。 */

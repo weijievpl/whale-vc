@@ -23,7 +23,7 @@ internal object VoiceNames {
     /** RVC 给索引起名的固定开头：added_IVF1024_Flat_nprobe_1_。 */
     private val indexHead = Regex("^(?:(?:added|trained|total)[\\s_-]+(?:ivf\\d+[\\s_-]+)?|ivf\\d+[\\s_-]+)(?:flat[\\s_-]*)?(?:nprobe[\\s_-]*\\d+[\\s_-]*)?", RegexOption.IGNORE_CASE)
 
-    /** 训练工具没改过的默认名字，几百个角色的索引都叫这个，说明不了是谁的。比的是 [key] 的结果。 */
+    /** 训练工具没改过的默认名字，几百个角色都叫这个，说明不了是谁的。比的是去掉训练尾巴、连成一串以后的字。 */
     private val unnamed = setOf("defaultexpname", "expname", "mitest", "srcfeat")
 
     /** 训练存档：G_2333333.pth、D_2333333.pth、f0G40k.pth 之类。 */
@@ -101,10 +101,21 @@ internal object VoiceNames {
 
         /** 和 [model] 同名的那一个索引（下标）：文件名一样，或去掉训练工具加的头尾以后一样。没有、或者分不出是哪一个时返回 null。 */
         fun of(model: String): Int? {
-            val same = byFile[base(model).lowercase()] ?: byVoice[key(base(model))] ?: return null
+            val same = (byFile[base(model).lowercase()] ?: byVoice[key(base(model))]).orEmpty().filter { sameGeneration(model, indexes[it]) }
+            if (same.isEmpty()) return null
             val best = same.maxOf { grade(indexes[it]) }
             return same.singleOrNull { grade(indexes[it]) == best }
         }
+    }
+
+    /**
+     * 名字里写着的第几代对不对得上：两边都写了、却没有一个相同的，就不是一对。`Alice_v1.pth` 不拿 `Alice_v2.index`；
+     * 训练工具总在索引最后加一个第几代，`Alice_v1_v2.index` 两个都写着，配得上。
+     */
+    fun sameGeneration(model: String, index: String): Boolean {
+        fun written(path: String) = words(base(path)).filterTo(HashSet()) { it == "v1" || it == "v2" }
+        val (mine, its) = written(model) to written(index)
+        return mine.isEmpty() || its.isEmpty() || mine.any { it in its }
     }
 
     /**
@@ -160,7 +171,7 @@ internal object VoiceNames {
         return maxOf(2 * overlap(voice, keyOf(index)), byFolder)
     }
 
-    private fun keyOf(index: String): String = key(base(index).replace(indexHead, "")).takeUnless { it in unnamed }.orEmpty()
+    private fun keyOf(index: String): String = key(base(index).replace(indexHead, ""))
 
     private fun overlap(a: String, b: String): Int = when {
         a.isEmpty() || b.isEmpty() -> 0
@@ -185,7 +196,10 @@ internal object VoiceNames {
     private fun key(name: String): String =
         if (isVague(name)) "" else words(base(name)).dropLastWhile { training.matches(it) }.joinToString("")
 
-    private fun isVague(name: String): Boolean = words(name).all { it in vague || training.matches(it) || it.all(Char::isDigit) }
+    private fun isVague(name: String): Boolean {
+        val words = words(name)
+        return words.all { it in vague || training.matches(it) || it.all(Char::isDigit) } || words.dropLastWhile { training.matches(it) }.joinToString("") in unnamed
+    }
 
     private fun words(name: String): List<String> = name.lowercase().split(gaps).filter { it.isNotEmpty() }
 

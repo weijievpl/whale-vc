@@ -103,6 +103,19 @@ class ModelScopeSelectionPolicyTest {
         assertEquals("有文件被挡下的", setOf("40k（旧版）/苏茜", ""), result(listOf("40k（旧版）/苏茜/suxi.pth (size缺失、无效或超过2GiB)", "x.pth（缺少可验证SHA-256，保留显示但禁用下载）")).holes)
     }
 
+    /** 第几代写得明明白白、又对不上的，不是一对。列全了的文件夹里也一样。 */
+    @Test fun anotherGenerationsIndexIsNotTaken() {
+        val second = "added_IVF9_Flat_nprobe_1_Alice_v2.index"
+        assertNull(chosen("Alice_v1.pth", "Alice_v1.pth", "Alice_v2.pth", second))
+        assertEquals(second, chosen("Alice_v2.pth", "Alice_v1.pth", "Alice_v2.pth", second))
+        val first = "added_IVF9_Flat_nprobe_1_Alice_v1.index"
+        assertEquals("两份都在，各拿各的", listOf(first, second), listOf("Alice_v1.pth", "Alice_v2.pth").map { chosen(it, "Alice_v1.pth", "Alice_v2.pth", first, second) })
+        assertNull("没写第几代的，两份都像", chosen("Alice.pth", "Alice.pth", "Bob.pth", first, second))
+        val both = "added_IVF9_Flat_nprobe_1_Alice_v1_v2.index"
+        assertEquals("训练工具在最后又加了一个第几代", both, chosen("Alice_v1.pth", "Alice_v1.pth", "Bob.pth", both))
+        assertEquals("同一个人的几个轮次，列全了的文件夹里照旧共用", listOf(second, second), listOf("Alice_e100.pth", "Alice_e200.pth").map { chosen(it, "Alice_e100.pth", "Alice_e200.pth", second) })
+    }
+
     @Test fun namesAreComparedWithoutWhatTheTrainerAdds() {
         val mixed = arrayOf("Alice_e200_s3000.pth", "Bob.pth", "added_IVF512_Flat_nprobe_1_Alice_v2.index", "added_IVF256_Flat_nprobe_1_Bob_v2.index")
         assertEquals(mixed[2], chosen("Alice_e200_s3000.pth", *mixed))

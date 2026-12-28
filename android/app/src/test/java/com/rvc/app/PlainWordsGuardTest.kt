@@ -48,7 +48,7 @@ class PlainWordsGuardTest {
             // 音色、工坊、弹窗与「听自己的变声」
             "CatalogSources.kt", "GlassCatalogSources.kt", "GlassModelLibrary.kt", "GlassOfflineConvert.kt", "GlassRealModelScreen.kt",
             "StarterSheet.kt", "StarterVoices.kt", "CommunityCard.kt", "CommunitySearch.kt", "CommunityFit.kt", "CommunityWords.kt", "CommunityPlaza.kt", "CommunityControls.kt",
-            "RepoSheet.kt", "RepoVoices.kt", "RepoBrowser.kt", "CharacterNames.kt",
+            "RepoSheet.kt", "RepoVoices.kt", "RepoBrowser.kt", "IntroHints.kt", "CharacterNames.kt",
             "ModelLibraryState.kt", "ModelPassportSheet.kt", "FittingRoomSheet.kt", "OtherAppsGuide.kt", "OtherAppsSheet.kt", "ListenFlow.kt", "pthimport/ModelPassport.kt",
         )
         val found = files.flatMap { file ->
