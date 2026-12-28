@@ -250,7 +250,8 @@ import xml.etree.ElementTree as ET
 # T-158 第 2 个 PR：切页时两页的字不叠在一起（头一次打开、卡帧、连着点、减弱动效）、空闲时挨个备好页面、设置页分步搭、档位和必备资源写什么，2946 项
 # T-163 第 1 个 PR：搜索词认口语和角色外号、一千多个角色的中文名谁要看出处谁不用、粘在名字后面的版本号、分类文件夹不当名字、没列全的文件夹只认同名索引、压缩包里作者自带的封面（归谁、越界路径、超大和造假的图、不换掉用户的图）
 # T-163 PR 2 (2968 -> 2984)：液态玻璃轻磨砂在雾面与各种照片上的对比度、照片柔化算法与淡化下限、仓库徽章与声纹环
-DEFAULT_MIN_TESTS = 2984
+# T-163 PR 3（音频开关离开主线程 AudioLane / LocalOutputSync / ClipPlayer / FreshRead 11 项、切页连点不空屏 3 项）
+DEFAULT_MIN_TESTS = 2998
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

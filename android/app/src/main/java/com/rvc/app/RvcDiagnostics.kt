@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.os.Build
+import android.os.Looper
 import android.media.AudioManager
 import android.content.Intent
 import androidx.core.content.FileProvider
@@ -128,10 +129,13 @@ object RvcDiagnostics {
         true
     }.getOrDefault(false)
 
-    fun recordAudioEnvironment(context: Context) {
+    /** 每次回到前台记一笔。这两样要问系统的音频服务，它卡住时不能让主线程陪着等。 */
+    fun recordAudioEnvironment(context: Context) = audioLane.run {
         val am = context.getSystemService(AudioManager::class.java)
         record("audio micMute=${am.isMicrophoneMute} mode=${am.mode}")
     }
+
+    private val audioLane = AudioLane("whale-audio-note") { Looper.myLooper() == Looper.getMainLooper() }
 
     private fun exportHistoricalExitReasons(application: Application) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return

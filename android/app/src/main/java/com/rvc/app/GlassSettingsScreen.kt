@@ -36,7 +36,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -160,7 +159,7 @@ fun GlassSettingsScreen(
     var islandTriggerMode by remember { mutableStateOf(com.rvc.app.island.IslandOverlayService.triggerMode(settingsContext)) }
     var islandAutoHide by remember { mutableStateOf(com.rvc.app.island.IslandOverlayService.autoHideInApp(settingsContext)) }
     var volumeExpandKey by remember { mutableStateOf(com.rvc.app.hotkey.VolumeKeyTransportController.expandKey(settingsContext)) }
-    val volumeArbiterStatus by com.rvc.app.hotkey.VolumeKeyTransportController.status.collectAsState()
+    val volumeArbiterStatus by com.rvc.app.hotkey.VolumeKeyTransportController.status.collectAsStateWithLifecycle()
     var enableIslandAfterPermission by remember { mutableStateOf(false) }
     val islandPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val granted = android.provider.Settings.canDrawOverlays(settingsContext)
@@ -169,7 +168,7 @@ fun GlassSettingsScreen(
         islandEnabled = com.rvc.app.island.IslandOverlayService.setEnabled(settingsContext, wanted) && wanted
     }
     val photoImportScope = rememberCoroutineScope()
-    val overlayAlpha by com.rvc.app.theme.CustomThemeStore.overlayAlpha.collectAsState()
+    val overlayAlpha by com.rvc.app.theme.CustomThemeStore.overlayAlpha.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, settingsContext) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) {

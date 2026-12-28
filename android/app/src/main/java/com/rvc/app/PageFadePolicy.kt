@@ -14,6 +14,15 @@ internal object PageFadePolicy {
     /** 进出时左右滑动的距离。 */
     const val SHIFT_DP = 18f
 
+    /** 到场过半才看得见。 */
+    const val HALF = .5f
+
+    /** 露出两成。淡到还不如这个的旧页不用再等它，新页就从这里起步，不会先空着屏。 */
+    const val FIRST_SIGHT = .6f
+
     /** [presence] 是这一页的到场程度（见 [PageStage]）：1 在场、0 离场，切换时两页一进一退、加起来是 1。来回切换也没有跳变。 */
-    fun alpha(presence: Float): Float = ((presence - .5f) * 2f).coerceIn(0f, 1f)
+    fun alpha(presence: Float): Float = ((presence - HALF) * 2f).coerceIn(0f, 1f)
+
+    /** 已经到了 [headStart] 的，只走剩下的路，时间也短一截；最短是一半。 */
+    fun durationMs(headStart: Float): Int = (DURATION_MS * (1f - headStart)).toInt().coerceIn(DURATION_MS / 2, DURATION_MS)
 }

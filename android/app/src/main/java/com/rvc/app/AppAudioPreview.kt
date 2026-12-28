@@ -183,21 +183,26 @@ object AppAudioPreview {
     /** 允许同时残留的旧 worker 上限。超出即拒绝启动（NPU 调用无法被 interrupt 打断）。 */
     private const val MAX_STALE_WORKERS = 3
 
-    /** 停掉所有登记在册的 AudioRecord（解阻塞各自的 read）并清表。 */
-    private fun reapAllHolders(): Int {
+    /** 停录音要等音频服务；从主线程叫停时（退出应用、点开始前清旧的）排到这条后台线程上，见 [AudioLane]。 */
+    private val deviceLane = AudioLane("rvc-preview-device") { android.os.Looper.myLooper() == android.os.Looper.getMainLooper() }
+
+    /**
+     * 停掉所有登记在册的 AudioRecord（解阻塞各自的 read）并清表，[also] 是字段里那只。
+     * 句柄当场就取出来，停可能晚一步才做：停的一定是这一刻之前的，碰不到马上要新建的那只。
+     */
+    private fun reapAllHolders(also: AudioRecord? = null) {
         val all = synchronized(stateLock) {
             val v = holders.values.toList()
             holders.clear()
             v
         }
-        var n = 0
         for (holder in all) {
             for (t in listOf(holder.captureThread, holder.playbackThread)) {
                 if (t != null) { t.interrupt(); java.util.concurrent.locks.LockSupport.unpark(t) }
             }
-            holder.rec?.let { if (runCatching { it.stop(); true }.getOrDefault(false)) n++ }
         }
-        return n
+        val recorders = (all.map { it.rec } + also).filterNotNull().distinct()
+        if (recorders.isNotEmpty()) deviceLane.run { for (rec in recorders) runCatching { rec.stop() } }
     }
 
     /**
@@ -434,7 +439,7 @@ object AppAudioPreview {
         // 【P0-03】必须停掉**所有**登记在册的 AudioRecord，而不只是 recorder 字段。
         // 字段可能已被上一轮 start 清空，而旧 worker 仍阻塞在那只句柄的 read() 里
         // —— 只停字段会让旧线程永久卡死（真机已复现 28 个线程堆积）。
-        val reaped = reapAllHolders()
+        reapAllHolders()
         // 【P0-03】收集**所有**存活 worker，不只是字段里那个。
         val doomed: List<Thread> = synchronized(stateLock) {
             val v = liveWorkers.values.toList()
@@ -937,11 +942,9 @@ object AppAudioPreview {
                 }
                 localOutputSafety = LocalAudioOutputMonitor(context) { safetyMuted ->
                     if (PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
+                        // 这里多半在主线程：只改标记，不碰声卡。播放线程下一块（20ms 内）照它调音量、静音。
                         tripleSession.localOutputMuted = safetyMuted
-                        val effectiveMuted = safetyMuted || muteLocalPlayback
-                        runCatching { track.setVolume(if (effectiveMuted) 0f else localOutputGain()) }
-                        oboeBridge?.setOutputMuted(effectiveMuted)
-                        core.logNative("[local-output] safetyMuted=$safetyMuted effectiveMuted=$effectiveMuted session=$sid")
+                        core.logNative("[local-output] safetyMuted=$safetyMuted effectiveMuted=${safetyMuted || muteLocalPlayback} session=$sid")
                     }
                 }
                 tripleSession.localOutputMuted = localOutputSafety!!.start()
@@ -1715,9 +1718,11 @@ object AppAudioPreview {
                 runCatching { oboeBridge?.close() }
                 oboeOutputActive = false
             }
-            var lastAppliedEffectiveMute = muteLocalPlayback || sess.localOutputMuted || sess.localWrite.suspended
-            // T-130：耳返音量拖动时当场生效——每块看一眼，变了才写一次。初值取不可能的数，第一块必写。
-            var trackGain = -1f
+            // T-130：耳返音量拖动时当场生效——每块看一眼，变了才写一次。T-163：静音也只由这里写，见 [LocalOutputSync]。
+            val localOutput = LocalOutputSync(object : LocalOutputSync.Device {
+                override fun volume(gain: Float) { runCatching { track.setVolume(gain) } }
+                override fun silence(muted: Boolean) { if (oboeOutputActive) oboeBridge?.setOutputMuted(muted) }
+            })
             var oboeGain = localOutputGain()
             // B05：写端与闸门在进入循环前各建一次（循环内零分配）；闸门每次写调用前查停止 / 代际 / 静音。
             val localSink = LocalTrackWriter.Sink { buffer, offset, size -> track.write(buffer, offset, size, AudioTrack.WRITE_BLOCKING) }
@@ -1792,15 +1797,7 @@ object AppAudioPreview {
                     // T-117：收录最终成品（零分配、不取锁）；回听时不收，免得静音把片段顶掉。
                     if (replaying) replayWriter.skip() else replayWriter.write(playBuf, playBuf.size)
                     val localGain = localOutputGain()
-                    val wantedGain = if (effectiveMuted) 0f else localGain
-                    if (wantedGain != trackGain) {
-                        trackGain = wantedGain
-                        runCatching { track.setVolume(wantedGain) }
-                    }
-                    if (effectiveMuted != lastAppliedEffectiveMute) {
-                        lastAppliedEffectiveMute = effectiveMuted
-                        if (oboeOutputActive) oboeBridge?.setOutputMuted(effectiveMuted)
-                    }
+                    localOutput.sync(effectiveMuted, localGain)
                     var oboeShortfall = false
                     var oboeFallback = false
                     var writeElapsedNs = 0L
@@ -2064,10 +2061,9 @@ object AppAudioPreview {
         // 让 worker 的 finally 走 PreviewSession.endIfOwner() 原子收尾。
         // 若 worker 卡死永不退出，下一次 start() 会先 abandon(prev) 兜底。
 
-        // 解阻塞 rec.read()。放在锁外 —— stop() 内部会走 binder，别拖住锁。
+        // 解阻塞 rec.read()。放在锁外 —— stop() 内部会走 binder，别拖住锁；在主线程上还要排到后台去做。
         // 同样要覆盖所有代际（rec 只是"当前字段"，可能已不是卡住的那一只）。
-        reapAllHolders()
-        runCatching { rec?.stop() }
+        reapAllHolders(also = rec)
         w?.interrupt()
         // 【P0-03】主线程上**不许 join**。
         // Activity.onDestroy() 和 ViewModel.onCleared() 都在主线程直接调 stop()，

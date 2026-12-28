@@ -5,6 +5,7 @@
 package com.rvc.app
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Stable
@@ -20,7 +21,7 @@ import kotlinx.coroutines.flow.first
 /**
  * 一次切页（纯 JVM）：[active] 正在进来，[from] 是动手那一刻各页的到场程度，没写的是 0。
  *
- * 几页的到场程度加起来始终是 1，所以最多一页过半，按 [PageFadePolicy.alpha] 也就最多一页看得见。
+ * 到场过半才看得见（[PageFadePolicy.alpha]）。一进一退的两页加起来始终是 1，所以最多一页看得见，旧页刚淡完新页就接上。
  * 以前每页各走各的动画，头一次打开的页一搭好就是全亮的，旧页还在淡出，两页的字叠在一起。
  */
 internal class PageStage private constructor(val active: Int, private val from: Map<Int, Float>) {
@@ -33,9 +34,22 @@ internal class PageStage private constructor(val active: Int, private val from: 
         return if (progress >= 1f) end else start + (end - start) * progress
     }
 
-    /** 切到 [progress] 时又要去 [next]：从眼下的样子接着走，不跳。 */
-    fun turn(next: Int, progress: Float): PageStage =
-        PageStage(next, (from.keys + active).associateWith { presence(it, progress) }.filterValues { it > 0f })
+    /** 正在进来的这页动手时已经到了几成。 */
+    val headStart: Float get() = from[active] ?: 0f
+
+    /** 有没有别的页还看得见。没有的话，新页就不用等谁淡完。 */
+    val leaving: Boolean get() = from.any { (page, share) -> page != active && share > PageFadePolicy.HALF }
+
+    /**
+     * 切到 [progress] 时又要去 [next]：看得见的那页从眼下的样子接着走，不跳；已经看不见的页直接退场，不留着占份额，
+     * 免得新页要等它们都让完才露面，中间空着一段。刚好点在两页交接的时候，屏上几乎是空的，新页马上露面。
+     */
+    fun turn(next: Int, progress: Float): PageStage {
+        val seen = (from.keys + active).firstOrNull { presence(it, progress) > PageFadePolicy.FIRST_SIGHT }
+            ?: return PageStage(next, mapOf(next to PageFadePolicy.FIRST_SIGHT))
+        val share = presence(seen, progress)
+        return PageStage(next, if (seen == next) mapOf(next to share) else mapOf(seen to share, next to 1f - share))
+    }
 
     companion object {
         fun resting(page: Int) = PageStage(page, mapOf(page to 1f))
@@ -54,7 +68,7 @@ internal class PageTurn(first: Int) {
 
     fun presence(page: Int): Float = stage.presence(page, progress)
 
-    /** 去 [page]。[fresh] 是头一次打开。新页从看不见开始，由 [run] 推着走。 */
+    /** 去 [page]。[fresh] 是头一次打开。还有旧页看得见时，新页从看不见开始，由 [run] 推着走。 */
     fun to(page: Int, fresh: Boolean) {
         if (page == stage.active) return
         stage = stage.turn(page, progress)
@@ -70,8 +84,10 @@ internal class PageTurn(first: Int) {
             progress = 1f
             return
         }
-        if (fresh) settle()
-        animate(progress, 1f, animationSpec = tween(PageFadePolicy.DURATION_MS, easing = FastOutSlowInEasing)) { value, _ ->
+        // 旧页还看得见才有得等；屏上已经空了，等一帧就多空一帧。
+        if (fresh && mine.leaving) settle()
+        val easing = if (mine.leaving) FastOutSlowInEasing else LinearOutSlowInEasing
+        animate(progress, 1f, animationSpec = tween(PageFadePolicy.durationMs(mine.headStart), easing = easing)) { value, _ ->
             // 刚又切去别的页：这一次的余波不能推着新的那次往前跳。
             if (stage === mine) progress = value
         }

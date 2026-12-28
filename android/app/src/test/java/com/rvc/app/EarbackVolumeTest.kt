@@ -17,7 +17,6 @@ import org.junit.Test
 class EarbackVolumeTest {
 
     private fun src(rel: String) = File("src/main/java/com/rvc/app/$rel").readText().replace("\r\n", "\n")
-    private fun String.occurrences(part: String): Int = split(part).size - 1
 
     @Test fun everyStepIsLouderAndHalfSoundsLikeHalf() {
         assertEquals("拖到底就是没声音", 0f, EarbackVolume.gain(0), 0f)
@@ -58,9 +57,7 @@ class EarbackVolumeTest {
         assertFalse("每一处写音量都算上耳返音量", preview.contains("0f else localPlaybackGain"))
         val loop = preview.substringAfter("val playback = Thread({").substringBefore("}, \"rvc-playback\")")
         val run = loop.substringAfter("while (!sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {\n                    val workStartNs")
-        assertTrue("循环里每块看一眼，变了才写一次", run.contains("val localGain = localOutputGain()") && run.contains("if (wantedGain != trackGain) {"))
-        assertEquals("音轨音量只在这一处写", 1, run.occurrences("track.setVolume("))
-        assertTrue("第一块必写", loop.substringBefore("val localSink").contains("var trackGain = -1f"))
+        assertTrue("循环里每块看一眼，变了才写（AudioLaneTest）", run.contains("val localGain = localOutputGain()") && run.contains("localOutput.sync(effectiveMuted, localGain)"))
         val ramp = run.indexOf("OboeOutputPolicy.copyWithGainRamp(playBuf, localPlaybackBuf, oboeGain, localGain)")
         val inject = run.indexOf("VirtualMicEngine.writeRvcOutput(playBuf, OUTPUT_RATE, injectGain)")
         assertTrue("注入送的还是原来那一份", ramp in 0 until inject)
