@@ -45,7 +45,7 @@ internal fun CommunityFilterButton(pick: PlazaPick, expanded: Boolean, onToggle:
             val sorts = ModelScopeCatalog.SortBy.entries
             PanelTitle("排序")
             ChoiceChips(sorts.map { it.label }, sorts.indexOf(pick.sort), onClickLabel = { "按「$it」排序" }) { onPick(pick.copy(sort = sorts[it])) }
-            ChoiceSwitch(PlazaPick.HIDE, "标题写着加密的、链接失效的，和里面没有音色文件的", pick.onlyUsable) { onPick(pick.copy(onlyUsable = it)) }
+            ChoiceSwitch(PlazaPick.HIDE, PlazaPick.HIDE_NOTE, pick.onlyUsable) { onPick(pick.copy(onlyUsable = it)) }
         }
     }
 }

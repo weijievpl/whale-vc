@@ -127,8 +127,43 @@ class CommunityRankingTest {
         assertEquals("写在他摆出来的最后一张卡上", cards[1].key, got.folds.keys.single())
         assertEquals("这位作者还有 16 个", CommunityCardText.fold(fold))
         val open = CommunityRanking.crowd(cards, "RVC", setOf(fold.author), done = false)
-        assertEquals("点开了，原来的先后全在", cards.map { it.repoId }, names(open))
-        assertEquals("收起这位作者的另外 16 个", CommunityCardText.fold(open.folds.getValue(cards[1].key)))
+        val box = open.folds.getValue(cards[1].key)
+        assertEquals("收起这位作者的另外 16 个", CommunityCardText.fold(box))
+        assertEquals("点开了，列表一张都不多：全在那张卡的框里", names(got), names(open))
+        assertEquals("框里按原来的先后，没有别人的", (3..17).map { "sail-rvc/m$it" } + "Sail-RVC/m1", box.rest.map { it.repoId })
+    }
+
+    /** 老板真机上看到的：点开以后那几张散在十几行以外，中间还夹着别人的。 */
+    @Test fun openingAFoldNeverScattersOrRepeatsAnyone() {
+        val authors = listOf("arky", "kaleb", "arky", "mia", "arky", "arky", "zed", "arky", "kaleb", "kaleb", "kaleb", "arky")
+        val cards = List(CommunityRanking.WINDOW * 3) { i -> card("${authors[i % authors.size]}/m$i") }
+        val shut = CommunityRanking.crowd(cards, "RVC", emptySet(), done = false)
+        val everyone = shut.folds.values.map { it.author }.toSet()
+        assertEquals("四位都有折着的", 4, everyone.size)
+        for (open in listOf(emptySet(), setOf(everyone.first()), everyone)) {
+            val got = CommunityRanking.crowd(cards, "RVC", open, done = false)
+            assertEquals("开着关着，列表都是同样那几张", names(shut), names(got))
+            assertEquals(open, got.folds.values.filter { it.open }.map { it.author }.toSet())
+            val all = got.cards.map { it.key } + got.folds.values.flatMap { it.rest }.map { it.key }
+            assertEquals("合起来一个不少", cards.map { it.key }.toSet(), all.toSet())
+            assertEquals("也没有哪个出现两次", all.size, all.toSet().size)
+            for ((anchor, fold) in got.folds) {
+                val here = got.cards.first { it.key == anchor }
+                assertTrue("框里全是这张卡的作者", fold.rest.all { CommunityRanking.authorOf(it) == CommunityRanking.authorOf(here) && CommunityRanking.authorOf(it) == fold.author })
+            }
+        }
+    }
+
+    @Test fun oneLineInTheBoxSaysWhatMatters() {
+        val plain = card("u/Keqing_48k", "刻晴").copy(downloads = 12_300, license = "mit")
+        assertEquals("名字和许可不重复写", CommunityCardText.tags(plain).dropLast(1).joinToString(" · ") { it.text }, CommunityCardText.brief(plain))
+        assertTrue(CommunityCardText.brief(plain)!!.contains("1.2 万") && "mit" !in CommunityCardText.brief(plain)!!)
+        val drive = plain.copy(repoId = "u/x", name = "x-rvc-v2", displayName = null, downloads = null, likes = null)
+        assertNull("只剩「RVC v2」这种人人都有的，就不写这一行", CommunityCardText.brief(drive))
+        assertTrue("用不了的先说", CommunityCardText.brief(plain.copy(inside = emptySet()))!!.startsWith("没有能导入的文件"))
+        assertEquals("再看剩下的 6 个", CommunityCardText.foldMore(6))
+        assertEquals("再看剩下的 ${CommunityRanking.BOX} 个", CommunityCardText.foldMore(CommunityRanking.BOX))
+        assertEquals("再看 ${CommunityRanking.BOX} 个，还剩 37 个", CommunityCardText.foldMore(37))
     }
 
     @Test fun someoneLookingForThatAuthorSeesEverything() {
@@ -155,8 +190,7 @@ class CommunityRankingTest {
                 before = now
             }
             val last = CommunityRanking.crowd(all, "RVC", open, done = true)
-            val hidden = last.folds.values.filterNot { it.open }.sumOf { it.count }
-            assertEquals("看得见的加上折着的，一个不少", all.size, last.cards.size + hidden)
+            assertEquals("看得见的加上折着的，一个不少", all.size, last.cards.size + last.folds.values.sumOf { it.count })
             assertTrue("每一颗胶囊都写在看得见的卡片上", last.folds.keys.all { key -> last.cards.any { it.key == key } })
         }
     }

@@ -71,6 +71,7 @@ class GlassPaletteColorGuardTest {
         assertEquals(1, Regex(Regex.escape("GlassPalette.applyTheme(")).findAll(src.getValue("com/rvc/app/GlassAppShell.kt")).count())
         val legacy = src.filterValues { t -> listOf("applySkin(", "setThemePrimary(", "GlassPalette.updateAccent(").any { t.contains(it) } }.keys
         assertTrue("旧的多处主色写口不得复活：$legacy", legacy.isEmpty())
+        assertEquals("只换强调色也只有外壳的过渡在用", setOf("com/rvc/app/LookFade.kt"), src.filterValues { it.contains("GlassPalette::tint") || it.contains("GlassPalette.tint(") }.keys)
     }
 
     /** T-121：换音色不改任何控件的颜色。跟着角色渐变的那支取色早就没有画面在用，却让整个外壳每次换音色都重组 700ms，已撤掉。 */
@@ -80,8 +81,8 @@ class GlassPaletteColorGuardTest {
             assertEquals("撤掉的角色取色与固定色板不得复活：$gone", emptySet<String>(), src.filterValues { it.contains(gone) }.keys)
         }
         assertEquals(
-            "渐变条的颜色只由它自己、取名的地方和色板用，不会流到别的控件上",
-            setOf("com/rvc/app/AccentBar.kt", "com/rvc/app/SettingsLayout.kt", "com/rvc/app/GlassPalette.kt"),
+            "渐变条的颜色只由它自己、取名的地方、换色的过渡和色板用，不会流到别的控件上",
+            setOf("com/rvc/app/AccentBar.kt", "com/rvc/app/AccentTide.kt", "com/rvc/app/SettingsLayout.kt", "com/rvc/app/GlassPalette.kt"),
             src.filterValues { it.contains("import com.rvc.app.theme.AccentHue\n") || it.contains("import com.rvc.app.theme.AccentHue\r\n") }.keys,
         )
         assertEquals("色板从色带上取的只有徽章色，也只有徽章在用", setOf("com/rvc/app/VoiceBadge.kt"), src.filterValues { it.contains("GlassPalette.badgeTone(") }.keys)

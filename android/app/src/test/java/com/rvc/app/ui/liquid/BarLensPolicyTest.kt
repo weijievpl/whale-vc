@@ -6,6 +6,10 @@ package com.rvc.app.ui.liquid
 
 import com.rvc.app.FloatingBarGeometry
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.sin
+import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -164,6 +168,78 @@ class BarLensPolicyTest {
             assertTrue(abs(DropletTail.wide(stretch) * DropletTail.thin(stretch) - 1f) < 1e-5f)
         }
         assertEquals(1f, DropletTail.wide(0f), 0f)
+    }
+
+    /** 底栏切页用的那段弹簧，[seconds] 秒时走了全程的几成。 */
+    private fun slid(seconds: Float): Float {
+        val pull = .76f * sqrt(520f)
+        val swing = sqrt(520f * (1f - .76f * .76f))
+        return 1f - exp(-pull * seconds) * (cos(swing * seconds) + pull / swing * sin(swing * seconds))
+    }
+
+    /** 切过 [slots] 席，每一帧水滴的形变。 */
+    private fun wobble(slots: Int, fps: Int, jelly: DropletJelly = DropletJelly()): List<Float> =
+        (0..fps * 6 / 5).map { jelly.follow(slid(it / fps.toFloat()) * slots * SLOT, SLOT, 1f / fps) }
+
+    /** 切页：跑起来拉长，停下时挤一下，弹回来就圆了。只晃这几下，不会抖个不停。 */
+    @Test fun switchingTabsStretchesSquashesOnceAndSettles() {
+        for (slots in 1..2) {
+            val jelly = DropletJelly()
+            val path = wobble(slots, 120, jelly)
+            val peak = path.indices.maxBy { path[it] }
+            val dent = path.indices.minBy { path[it] }
+            assertTrue("$slots 席：先拉长 ${path[peak]}", peak < dent && path[peak] in .9f..DropletJelly.STRETCHED)
+            assertTrue("再挤一下 ${path[dent]}，看得出又不过分", path[dent] in -.5f..-.25f)
+            assertTrue("三分之一秒内挤到位", dent <= 42)
+            val after = path.drop(dent)
+            assertTrue("弹回来时只剩一点点：${after.max()}", after.max() in .03f.. .13f)
+            assertTrue("六成秒以后看不出还在动", path.drop(72).all { abs(it) < .03f })
+            assertEquals("最后是圆的", 0f, path.last(), 0f)
+            assertTrue("圆了就停下，不再一帧帧地算", jelly.still)
+        }
+        assertTrue("跑得远、跑得快，拉得更长也挤得更重", wobble(2, 120).max() > wobble(1, 120).max() + .1f && wobble(2, 120).min() < wobble(1, 120).min() - .05f)
+    }
+
+    /** 挤高的那一下也不顶出胶囊的上下边；宽和高合起来还是那么多水。 */
+    @Test fun theSquashStaysInsideTheCapsule() {
+        for (shape in wobble(1, 120) + wobble(2, 120) + listOf(DropletJelly.SQUASHED, DropletJelly.STRETCHED)) {
+            assertTrue("$shape 时顶出去了", DROPLET_HEIGHT * BarLensPolicy.tall(0f, shape) <= FloatingBarGeometry.BAR_HEIGHT_DP)
+            assertEquals(1f, BarLensPolicy.wide(0f, shape) * BarLensPolicy.tall(0f, shape), 1e-5f)
+            assertTrue("按住时照样鼓着", DROPLET_HEIGHT * BarLensPolicy.tall(1f, shape) > FloatingBarGeometry.BAR_HEIGHT_DP + 4f)
+        }
+    }
+
+    @Test fun theWobbleLooksTheSameOnEveryScreen() {
+        for (slots in 1..2) {
+            val fast = wobble(slots, 120)
+            for (fps in listOf(60, 90)) {
+                val slow = wobble(slots, fps)
+                assertEquals("$slots 席 / $fps 帧拉得一样长", fast.max(), slow.max(), .08f)
+                assertEquals("$slots 席 / $fps 帧挤得一样重", fast.min(), slow.min(), .03f)
+            }
+        }
+    }
+
+    /** 慢慢拖几乎不变形，拖快了才拉长；按着不动时是圆的。 */
+    @Test fun draggingFasterStretchesMore() {
+        fun dragged(slotsPerSecond: Float): DropletJelly = DropletJelly().also { jelly -> repeat(120) { jelly.follow(it * FRAME * slotsPerSecond * SLOT, SLOT, FRAME) } }
+        val shapes = listOf(.5f, 2f, 5f).map { speed -> dragged(speed).follow(120 * FRAME * speed * SLOT, SLOT, FRAME) }
+        assertTrue("慢 / 中 / 快：$shapes", shapes[0] in 0f.. .1f && shapes[1] in .15f.. .3f && shapes[2] in .45f.. .7f)
+        val held = dragged(5f)
+        repeat(120) { held.follow(119 * FRAME * 5f * SLOT, SLOT, FRAME) }
+        assertTrue("手指停住，一秒内就圆了", held.still)
+    }
+
+    /** 卡了一下、尺寸还没量出来，都不会越晃越大，也不会算出一堆 NaN。 */
+    @Test fun aHiccupNeverBlowsTheJellyUp() {
+        val jelly = DropletJelly()
+        jelly.follow(0f, SLOT, FRAME)
+        val rough = (1..40).map { jelly.follow(if (it % 2 == 0) 0f else 3 * SLOT, SLOT, if (it % 3 == 0) 2f else FRAME) }
+        assertTrue("$rough", rough.all { it in DropletJelly.SQUASHED..DropletJelly.STRETCHED })
+        repeat(150) { jelly.follow(0f, SLOT, FRAME) }
+        assertTrue(jelly.still)
+        assertEquals("没量出来之前是圆的", 0f, DropletJelly().follow(100f, 0f, FRAME), 0f)
+        assertEquals(0f, DropletJelly().follow(Float.NaN, SLOT, FRAME), 0f)
     }
 
     private companion object {

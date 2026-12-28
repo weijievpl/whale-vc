@@ -121,8 +121,9 @@ object GlassPalette {
         private set
     /** 照片上的磨砂卡片有多厚，见 [solvePhotoPane]。 */
     private var photoPane: Float by mutableStateOf(.78f)
-    /** 正穿着的强调色，换背景照片时照原样再推导一遍字色。 */
-    private var worn: ThemeAccentTokens? = null
+    /** 正穿着的强调色：换背景照片时照原样再推导一遍字色，换颜色时从它过渡。 */
+    internal var worn: ThemeAccentTokens? = null
+        private set
     /**
      * 当前材质展示的强调色。哑光保留模型换色，但向陶土琥珀收敛，避免在棕色
      * 底材上突然跳出高饱和蓝紫；工程和磨砂保持模型原色。
@@ -132,8 +133,13 @@ object GlassPalette {
     /**
      * 主题唯一写入口（PR-D2a）：只由 GlassAppShell 在子页面读取 token 之前调用一次。
      * 皮肤底色、深浅、材质档与强调色在同一个快照里落位，不存在“先重置成珊瑚再改回”的中间帧。
+     * 已经是这一身了就不再写一遍：颜色由 [tint] 过渡到位以后，界面不用为同样的颜色再排一次。
      */
     fun applyTheme(s: String, mode: String, accent: ThemeAccentTokens, decision: MaterialDecision) {
+        if (accent != worn || s != skin || mode != themeMode || decision != material) dress(s, mode, accent, decision)
+    }
+
+    private fun dress(s: String, mode: String, accent: ThemeAccentTokens, decision: MaterialDecision) {
         // 一个主题切换会同时改十余个 token。若逐项写入，每一次写入都可能
         // 触发读到该 token 的组件重组，形成“先白后恢复”的中间帧；网页 CSS
         // 变量是同一次 style 变更落位的，这里用 mutable snapshot 复刻原子语义。
@@ -213,14 +219,34 @@ object GlassPalette {
             val plain = inkPlain()
             val panes = paneBackArgbs()
             fun inkOf(tone: Color): Color = readableInk(tone, surfaces, plain, panes)
-            PrimaryInk = inkOf(Primary)
             OkInk = inkOf(Ok)
             WarnInk = inkOf(Warn)
             DangerInk = inkOf(Danger)
             InfoInk = inkOf(Info)
-            val behindBar = capsuleTop().copy(alpha = FloatingBarGeometry.capsuleAlpha(light)).compositeOver(if (light) Color.Black else Color.White)
-            BarInk = Color(WhaleDynamicPalettePolicy.readableInkArgb(Primary.toArgb(), surfaces + behindBar.toArgb(), plain))
-            IslandAccentInk = islandAccentInk(Primary)
+            inkFromPrimary(surfaces, plain, panes)
+        }
+    }
+
+    /** 由主色推导的三种字色。 */
+    private fun inkFromPrimary(surfaces: IntArray, plain: IntArray, panes: IntArray) {
+        PrimaryInk = readableInk(Primary, surfaces, plain, panes)
+        val light = isLight()
+        val behindBar = capsuleTop().copy(alpha = FloatingBarGeometry.capsuleAlpha(light)).compositeOver(if (light) Color.Black else Color.White)
+        BarInk = Color(WhaleDynamicPalettePolicy.readableInkArgb(Primary.toArgb(), surfaces + behindBar.toArgb(), plain))
+        IslandAccentInk = islandAccentInk(Primary)
+    }
+
+    /**
+     * 只换强调色，别的都不动（T-173）：跟着手指变色时一秒要换几十次，只写主色和由它推导的几种字色，
+     * 没用到强调色的地方一处都不重排。结果和用同一个颜色 [applyTheme] 一遍完全一样。只由外壳的 [AccentTide] 调用。
+     */
+    internal fun tint(accent: ThemeAccentTokens) {
+        if (accent == worn) return
+        Snapshot.withMutableSnapshot {
+            worn = accent
+            Primary = Color(accent.primary)
+            OnPrimary = Color(accent.onPrimary)
+            inkFromPrimary(inkSurfaces(), inkPlain(), paneBackArgbs())
         }
     }
 
@@ -232,7 +258,7 @@ object GlassPalette {
         if (tones == photoTones) return
         Snapshot.withMutableSnapshot {
             photoTones = tones
-            worn?.let { applyTheme(skin, themeMode, it, material) }
+            worn?.let { dress(skin, themeMode, it, material) }
         }
     }
 

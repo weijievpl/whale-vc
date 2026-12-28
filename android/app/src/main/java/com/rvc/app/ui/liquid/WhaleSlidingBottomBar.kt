@@ -182,6 +182,22 @@ internal fun WhaleSlidingBottomBar(
             }
         }
         val slotWidthPx = widthPx / count
+        // 水滴的果冻劲儿：滑过去时拉长，停下时挤一下再弹圆。只有液态玻璃有；开了减弱动效时一点都不变形。
+        val wobbly = liquidGlass && !reduceMotion
+        var stretch by remember { mutableFloatStateOf(0f) }
+        val jelly = remember(wobbly) { DropletJelly() }
+        LaunchedEffect(jelly, dragging, settled, slotWidthPx) {
+            if (!wobbly) {
+                stretch = 0f
+                return@LaunchedEffect
+            }
+            var before = withFrameNanos { it }
+            do {
+                val now = withFrameNanos { it }
+                stretch = jelly.follow(if (dragging) dragOffsetPx else offsetPx.value, slotWidthPx, (now - before) / 1e9f)
+                before = now
+            } while (dragging || offsetPx.isRunning || !jelly.still)
+        }
         val inset = FloatingBarGeometry.DROPLET_INSET_DP.dp
         val seat = Modifier.align(Alignment.CenterStart).size(itemWidth - inset * 2, maxHeight - inset * 2)
         // 【镂空悬浮底栏】胶囊本体自己一层。柔和投影画在裁切之外，与从下方穿过的页面内容分层；不是模糊，也不离屏。
@@ -204,8 +220,8 @@ internal fun WhaleSlidingBottomBar(
                     // without recomposing or remeasuring the bar and its tab contents.
                     .graphicsLayer {
                         translationX = (if (dragging) dragOffsetPx else offsetPx.value) + inset.toPx()
-                        scaleX = 1f + .06f * swell.value
-                        scaleY = 1f + .10f * swell.value
+                        scaleX = (1f + .06f * swell.value) * DropletTail.wide(stretch)
+                        scaleY = (1f + .10f * swell.value) * DropletTail.thin(stretch)
                     }
                     .clip(RoundedCornerShape(28.dp))
                     .then(
@@ -242,8 +258,6 @@ internal fun WhaleSlidingBottomBar(
         }
         if (lens != null) {
             // 水滴压在图标上面，里面的图标和字是透过它看到的。它不在胶囊那层里，涨大时不会被切掉。
-            var stretch by remember { mutableFloatStateOf(0f) }
-            val tail = remember { DropletTail() }
             val dropletLook = dropletLook()
             val shadow = GlassPalette.floatingBarShadow()
             val droplet = remember(lens, dropletLook, shadow) {
@@ -251,14 +265,6 @@ internal fun WhaleSlidingBottomBar(
                     scaleX = BarLensPolicy.wide(swell.value, stretch)
                     scaleY = BarLensPolicy.tall(swell.value, stretch)
                 }
-            }
-            LaunchedEffect(dragging, settled, slotWidthPx) {
-                var before = withFrameNanos { it }
-                do {
-                    val now = withFrameNanos { it }
-                    stretch = tail.follow(if (dragging) dragOffsetPx else offsetPx.value, slotWidthPx, (now - before) / 1e9f)
-                    before = now
-                } while (dragging || offsetPx.isRunning || stretch > 0f)
             }
             Box(
                 // 停在整像素上，透过水滴看到的字才不发虚。

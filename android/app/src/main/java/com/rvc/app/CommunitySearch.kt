@@ -323,9 +323,16 @@ internal object CommunityCardText {
     /** 折起来的那一位作者，卡片底下那颗胶囊上写的。 */
     fun fold(fold: CommunityRanking.Fold): String = if (fold.open) "收起这位作者的另外 ${fold.count} 个" else "这位作者还有 ${fold.count} 个"
 
+    /** 框里先摆了一批，底下还有 [left] 个没摆。 */
+    fun foldMore(left: Int): String = if (left > CommunityRanking.BOX) "再看 ${CommunityRanking.BOX} 个，还剩 $left 个" else "再看剩下的 $left 个"
+
+    /** 框里一个音色只写一行：能不能用、出自哪、多少人下过。名字上面有，许可点开再看；什么都没有的为 null。 */
+    fun brief(card: ModelScopeCatalog.ModelCard, dated: Boolean = false): String? =
+        tags(card, dated).dropLast(1).map { it.text }.filterNot { it.startsWith("RVC") }.joinToString(" · ").ifEmpty { null }
+
     /** 藏起来的有几个、为什么；没有这样的为 null。 */
     fun hidden(view: PlazaView): String? =
-        if (view.hidden > 0) "${if (view.cards.isEmpty()) "搜到的" else "另有"} ${view.hidden} 个没列出来：标题写着加密、原来的链接失效了，或者里面没有能导入的文件。想看就在筛选里关掉「${PlazaPick.HIDE}」。" else null
+        if (view.hidden > 0) "${if (view.cards.isEmpty()) "搜到的" else "另有"} ${view.hidden} 个没列出来：写着加密、原来的链接失效了、里面没有能导入的文件，或者要去外部网盘下载。想看就在筛选里关掉「${PlazaPick.HIDE}」。" else null
 
     /** 简介是外文的：几乎没有中文，又不是只有一两个词。只有这样的才在下面补一行中文，见 [IntroHints]。 */
     fun foreign(card: ModelScopeCatalog.ModelCard): Boolean {

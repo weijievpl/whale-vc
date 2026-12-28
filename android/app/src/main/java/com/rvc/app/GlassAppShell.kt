@@ -309,10 +309,12 @@ fun GlassAppShell(
     val themeContext = LocalContext.current
     val themeStore = remember(themeContext) { com.rvc.app.theme.CustomThemeStore(themeContext) }
     val themeVersion by com.rvc.app.theme.CustomThemeStore.changes.collectAsState()
+    val photoVersion by com.rvc.app.theme.CustomThemeStore.photoChanges.collectAsState()
     val themeOverlay = com.rvc.app.theme.CustomThemeStore.overlayAlpha.collectAsState()
     var themePhoto by remember { mutableStateOf<ThemePhoto?>(null) }
     val reduceMotion by vm.glassReduceMotion.collectAsStateWithLifecycle()
-    // T-129：下面四样是「正画着的」外观。材质、深浅、强调色一变，先盖上旧画面，底下一次换齐，再淡出来。
+    // T-129：下面四样是「正画着的」外观。材质、深浅一变，先盖上旧画面，底下一次换齐，再淡出来；
+    // T-173：只换强调色时不盖旧画面，颜色自己流过去，到位了这里才知道。
     val looks = rememberLookFader(wantedLook(vm, themeContext, themeStore, themeVersion, reduceMotion), reduceMotion)
     val (skin, resolvedThemeMode, themeAccent, material) = looks.shown
     remember(skin, resolvedThemeMode, themeAccent, material) {
@@ -321,7 +323,7 @@ fun GlassAppShell(
     }
     // 液态玻璃的照片在后台磨柔一次，卡片盖在上面就是磨砂的；其余皮肤和纯平档用原图。换好之前一直用着上一张。
     val softPhoto = GlassPalette.layeredGlass()
-    LaunchedEffect(themeStore, themeVersion, softPhoto) { themePhoto = BackdropPolicy.load(themeStore.image(), softPhoto) }
+    LaunchedEffect(themeStore, photoVersion, softPhoto) { themePhoto = BackdropPolicy.load(themeStore.image(), softPhoto) }
     remember(themePhoto) { themePhoto?.tones.also(GlassPalette::applyBackdrop) }
     // Glass 主题不等于 XML 宿主主题；切换时必须同步状态栏/导航栏图标的明暗。
     val view = LocalView.current

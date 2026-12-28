@@ -65,11 +65,11 @@ class SettingsSceneAndLibraryTest {
         assertEquals(0xFFEC6A4A.toInt(), ThemeAccentResolver.skinDefaultPrimary("frost", light = true))
     }
 
-    /** T-129：拖着渐变条时只动圆钮和那行读数，松手才换全站的颜色；色带的画笔只建一次。 */
-    @Test fun draggingTheAccentMovesOnlyTheKnobAndTheReadout() {
+    /** T-129：色带的画笔只建一次；T-173：拖着时全站的颜色跟着变但不写盘，设置页自己不重组，松手才存下来。 */
+    @Test fun draggingTheAccentPreviewsWithoutSaving() {
         val file = src("AccentBar.kt")
         val bar = file.substringAfter("internal fun AccentBar(").substringBefore("\n}\n")
-        assertTrue("拖动中只预览", bar.contains("preview.intValue = AccentHue.argbAt(at)\n                if (!dragging) onPick(preview.intValue)"))
+        assertTrue("拖动中只预览", bar.contains("preview.intValue = AccentHue.argbAt(at)\n                if (dragging) onPreview(preview.intValue) else onPick(preview.intValue)"))
         assertTrue("松手才写回，没动过就不写", bar.contains("dragging = down\n                if (!down && preview.intValue != 0) onPick(preview.intValue)"))
         assertTrue("新颜色落定后读数自己换过去，不会闪回旧名字", bar.contains("val preview = remember(chosen) { mutableIntStateOf(0) }"))
         val composed = bar.substringBefore("        SlideBar(")
