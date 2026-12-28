@@ -87,11 +87,13 @@ internal class OnnxReference(model: ByteArray, private val weights: Map<String, 
 
     private inline fun map(t: Tensor, f: (Double) -> Double) = Tensor(t.dims, DoubleArray(t.v.size) { f(t.v[it]) })
 
+    /** 形状前面补 1，凑够 [rank] 维。 */
+    private fun padded(t: Tensor, rank: Int) = IntArray(rank) { t.dims.getOrElse(it - rank + t.dims.size) { 1 } }
+
     private inline fun pair(a: Tensor, b: Tensor, f: (Double, Double) -> Double): Tensor {
         if (a.dims.contentEquals(b.dims)) return Tensor(a.dims, DoubleArray(a.v.size) { f(a.v[it], b.v[it]) })
         val rank = maxOf(a.dims.size, b.dims.size)
-        fun full(t: Tensor) = IntArray(rank) { t.dims.getOrElse(it - rank + t.dims.size) { 1 } }
-        val p = full(a); val q = full(b)
+        val p = padded(a, rank); val q = padded(b, rank)
         val dims = IntArray(rank) { i -> if (p[i] == 1) q[i] else p[i].also { require(q[i] == 1 || q[i] == it) { "广播不了" } } }
         val out = DoubleArray(dims.fold(1, Int::times))
         for (n in out.indices) {
