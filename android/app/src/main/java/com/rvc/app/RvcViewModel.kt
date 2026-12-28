@@ -246,6 +246,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         append("```\n")
         // 黑匣子：App 侧镜像，注入进程退成 unbound 后仍保留最后 30 行真实日志、死因、拉起路径与 shell 麦结果
         append(com.rvc.app.inject.InjectorBlackBox.shared.formatMarkdown())
+        com.rvc.app.nativeengine.G0Bench.saved(core.filesDir)?.let { append('\n').append(it) }
     }
 
     private val _glassSkin = MutableStateFlow(
@@ -4452,6 +4453,37 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     _latencyMeter.update { it.copy(measuring = false, reading = result.reading) }
                 }
                 is LoopResult.Refused -> _latencyMeter.update { it.copy(measuring = false, refusal = result.detail ?: result.why.words) }
+            }
+        }
+    }
+
+    private val _g0 = MutableStateFlow(com.rvc.app.nativeengine.G0Ui())
+    internal val g0: StateFlow<com.rvc.app.nativeengine.G0Ui> = _g0.asStateFlow()
+
+    /** T-187：上次的测速结果留着，重开应用也看得到。 */
+    fun loadG0() {
+        if (_g0.value.running || _g0.value.lines.isNotEmpty()) return
+        viewModelScope.launch {
+            val lines = withContext(Dispatchers.IO) { com.rvc.app.nativeengine.G0Result.headline(com.rvc.app.nativeengine.G0Bench.saved(core.filesDir)) }
+            _g0.update { if (it.lines.isEmpty()) it.copy(lines = lines) else it }
+        }
+    }
+
+    /** T-187：拿当前音色测一次声码器。期间开不了变声，不改任何设置。 */
+    fun runG0() {
+        if (_g0.value.running) return
+        val dir = currentRoleDir()
+        if (dir == null) { _g0.update { it.copy(refusal = "先选一个音色") }; return }
+        _g0.update { it.copy(running = true, step = "正在准备…", refusal = null) }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                com.rvc.app.nativeengine.G0Bench.run(getApplication(), dir) { step -> _g0.update { it.copy(step = step) } }
+            }
+            _g0.update {
+                when (outcome) {
+                    is com.rvc.app.nativeengine.G0Outcome.Done -> it.copy(running = false, lines = com.rvc.app.nativeengine.G0Result.headline(outcome.report))
+                    is com.rvc.app.nativeengine.G0Outcome.Refused -> it.copy(running = false, refusal = outcome.why)
+                }
             }
         }
     }

@@ -8,6 +8,9 @@ add_library(whale_dsp SHARED
     cpu_pin.cpp
     whale_audio_hotpath.cpp
     whale_audio_hotpath_jni.cpp
+    whale_g0_stage.cpp
+    whale_g0_half.cpp
+    whale_g0_jni.cpp
 )
 add_library(oboe_audio_engine SHARED oboe_audio_engine.cpp)
 
@@ -33,6 +36,10 @@ target_include_directories(whale_dsp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 #   -ffp-contract=off   禁止把乘加合成 FMA，保证与参考实现逐位一致。不得加 -ffast-math。
 set_source_files_properties(whale_dsp_jni.cpp whale_audio_hotpath.cpp whale_audio_hotpath_jni.cpp PROPERTIES
     COMPILE_OPTIONS "-O3;-ffp-contract=off")
+# T-187 G0 测速桩：只在开发者页面点了才跑。半精度指令只开给这一个文件，运行时先问芯片支不支持再进去；
+# 不写 armv8.2-a：那会连带打开新的原子指令，被链接器挑去给别的文件用，老芯片就崩了。
+set_source_files_properties(whale_g0_stage.cpp whale_g0_jni.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffp-contract=off")
+set_source_files_properties(whale_g0_half.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffp-contract=off;-march=armv8-a+fp16")
 target_link_libraries(oboe_audio_engine PRIVATE oboe::oboe)
 
 # ---- RNNoise v0.2（官方 Xiph 源码，可复现构建；替代来源不可追溯的预编译 librnnoise.so）----

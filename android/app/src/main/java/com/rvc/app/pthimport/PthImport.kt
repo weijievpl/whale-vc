@@ -467,7 +467,7 @@ object PthImport {
         }
     }
 
-    private class Pb {
+    internal class Pb {
         val b = ByteArrayOutputStream()
         fun varint(v0: Long) {
             var v = v0

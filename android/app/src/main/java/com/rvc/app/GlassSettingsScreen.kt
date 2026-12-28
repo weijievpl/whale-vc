@@ -790,6 +790,7 @@ fun GlassSettingsScreen(
                                     idleColor = GlassPalette.Ink3,
                                 )
                             }
+                            SettingsSection("声码器测速") { G0BenchBlock(vm) }
                             SettingsSection("可选资源") {
                                 Column {
                                     for (kind in MissingModels.optional(baseModelStatus)) {

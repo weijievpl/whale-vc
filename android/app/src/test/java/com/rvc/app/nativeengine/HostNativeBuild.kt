@@ -35,6 +35,10 @@ internal object HostNativeBuild {
     private val cushionSelfTest = appFile("src/test/cpp/whale_output_cushion_selftest.cpp")
     /** T-142：声学回环定位的自测（内核是头文件，经热路径桥编进动态库）。 */
     private val loopbackSelfTest = appFile("src/test/cpp/whale_loopback_meter_selftest.cpp")
+    /** T-187：声码器测速桩的内核、线程和 JNI 桥，以及它的自测。 */
+    private val g0Sources = listOf("whale_g0_stage.cpp", "whale_g0_half.cpp").map { File(cppDir, it).path }
+    private val g0Bridge = File(cppDir, "whale_g0_jni.cpp")
+    private val g0SelfTest = appFile("src/test/cpp/whale_g0_selftest.cpp")
     private val warnings = listOf("-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wshadow")
     private val outDir: File by lazy { createTempDirectory("whale-hotpath").toFile().also { it.deleteOnExit() } }
 
@@ -55,18 +59,25 @@ internal object HostNativeBuild {
         } ?: throw AssertionError("找不到 C++ 编译器（g++ / clang++）：热路径必须在主机上真编译、真对照，不允许跳过")
     }
 
-    private val loaded: Boolean by lazy {
+    private fun loadLibrary(name: String, sources: List<String>): Boolean {
         val headers = File(System.getProperty("java.home"), "include")
         val platform = headers.listFiles()?.firstOrNull { File(it, "jni_md.h").isFile }
         if (!File(headers, "jni.h").isFile || platform == null) throw AssertionError("JDK 里没有 jni.h：$headers")
-        val library = outFile(System.mapLibraryName("whale_hotpath_host"))
-        compile(
-            listOf("-shared", "-fPIC", "-pthread") + shippedFlags + listOf("-I$headers", "-I$platform") +
-                listOf(kernel, bridge, rackBridge, pinBridge, workerProbe).map { it.path },
-            library,
-        )
+        val library = outFile(System.mapLibraryName(name))
+        compile(listOf("-shared", "-fPIC", "-pthread") + shippedFlags + listOf("-I$headers", "-I$platform") + sources, library)
         System.load(library.absolutePath)
-        true
+        return true
+    }
+
+    private val loaded: Boolean by lazy {
+        loadLibrary("whale_hotpath_host", listOf(kernel, bridge, rackBridge, pinBridge, workerProbe).map { it.path })
+    }
+
+    private val g0Loaded: Boolean by lazy { loadLibrary("whale_g0_host", g0Sources + g0Bridge.path) }
+
+    /** T-187：测速桩单独成库，别的测试不用陪它编译。 */
+    fun loadG0() {
+        check(g0Loaded)
     }
 
     /** 载入主机动态库；同一个 JVM 里只编译、载入一次。 */
@@ -91,6 +102,9 @@ internal object HostNativeBuild {
 
     /** T-142：同上，提示音与它在录音里的位置。 */
     fun runSanitizedLoopbackSelfTest(): Pair<Int, String> = runSanitized("whale_loopback_meter_selftest", listOf(loopbackSelfTest.path))
+
+    /** T-187：同上，声码器测速桩的两种算法、分活和模拟半精度。 */
+    fun runSanitizedG0SelfTest(): Pair<Int, String> = runSanitized("whale_g0_selftest", listOf("-pthread", g0SelfTest.path) + g0Sources)
 
     /** T-130：机架改写前后的单块耗时；[flags] 取 -O0 时等于以前预览包的编译方式。 */
     fun runRackBench(name: String, flags: List<String>): Pair<Int, String> {
