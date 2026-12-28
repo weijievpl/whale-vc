@@ -60,7 +60,7 @@ class CommunityWordsTest {
         assertEquals(wanted, wanted.mapValues { (said, _) -> CommunityWords.phrases(said, HUGGINGFACE)?.first() })
         assertEquals("魔搭上先问原话，再问常见的说法", listOf("RVC 播音腔", "RVC 播音", "RVC 解说", "rvc news", "rvc announcer"), CommunityWords.phrases("播音腔", MODELSCOPE))
         assertEquals(listOf("RVC 椰羊", "RVC 甘雨", "rvc ganyu"), CommunityWords.phrases("椰羊", MODELSCOPE))
-        for (typed in listOf("cold steel", "deep voice", "radio", "news girl", "baby shark")) assertNull(typed, CommunityWords.phrases(typed, MODELSCOPE))
+        for (typed in listOf("cold steel", "deep voice", "radio", "news anchor", "baby shark")) assertNull(typed, CommunityWords.phrases(typed, MODELSCOPE))
         assertEquals("名字里有 radio 的卡片不挂「旁白」", emptyList<String>(), CommunityWords.labels(card("Radio-Demon-RVC")))
     }
 
