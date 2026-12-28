@@ -231,7 +231,7 @@ object ModelHubNetwork {
         CommunitySource.VOICE_MODELS -> when (val link = model.link) {
             // 指着一个文件的，只看它在的那一层：索引多半就放在旁边。
             is VoiceLink.Hosted -> withContext(Dispatchers.IO) { listHuggingFaceFiles(link.owner, link.repo, link.directory, deep = link.folder) }
-            else -> ModelScopeFilesResult(emptyList(), emptyList(), listOf(CommunityFit.OUTSIDE))
+            else -> ModelScopeFilesResult(emptyList(), emptyList(), listOf(CommunityFit.ELSEWHERE))
         }
     }
 

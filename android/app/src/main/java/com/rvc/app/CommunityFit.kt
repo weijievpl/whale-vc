@@ -92,7 +92,7 @@ internal object CommunityFit {
     /** VoiceModels 登记的链接，点过去东西不在了。 */
     const val GONE = "VoiceModels 上登记的这个文件已经找不到了，可能被作者删了，或者设成了不公开"
 
-    const val OUTSIDE = "文件在外部网盘上，鲸变下不了，点右上角「原页」到浏览器里打开"
+    const val ELSEWHERE = "文件在外部网盘上，鲸变下不了，点右上角「原页」到浏览器里打开"
 
     /** [link] 指着的那一个文件要说什么；没有指着文件的、文件好好的，为 null。 */
     private fun linkNote(result: ModelHubNetwork.ModelScopeFilesResult, link: VoiceLink.Hosted): String? {
