@@ -23,7 +23,7 @@
 
 ## 怎么开始
 
-1. **安装**：从 [Releases](https://github.com/weijievpl/whale-vc/releases/latest) 下载 `app-release.apk`，约 16 MB。
+1. **安装**：从 [Releases](https://github.com/weijievpl/whale-vc/releases/latest) 下载 `app-release.apk`，现在是 v0.9.9，约 17 MB。
 2. **补齐必备资源**：打开鲸变，按提示一键下载。
 3. **选音色**：在「音色」页试听，挑一个下载。
 4. **点「一键变声」**：先戴耳机听听自己。
