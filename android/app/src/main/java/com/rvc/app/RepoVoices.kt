@@ -64,7 +64,7 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
 
     /** 文件夹上写的是谁：`苏茜`、`开拓者(女)`。只写了作品、语言、「旧版」「女角色」这些的，返回 null。[seen] 是看得到的出处。 */
     private fun calledBy(folder: Clean, seen: Set<String>): String? {
-        val words = CharacterNames.withoutWorks(folder.words.filterNot(upkeep::matches)).map { it.replace(kindTail, "") }.filter { it.isNotEmpty() }
+        val words = CharacterNames.withoutWorks(folder.words.filterNot { upkeep.matches(it) || VoiceNames.stem(it).isEmpty() }).map { it.replace(kindTail, "") }.filter { it.isNotEmpty() }
         val text = words.joinToString(" ")
         if (text.length > MAX_CALLED || text.none(::isChinese)) return null
         // 角色和作品同名的（海绵宝宝），对照表里有就算。
@@ -145,7 +145,7 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
         private val kindTail = Regex("的?(?:$KIND)+$")
         private val kinds = Regex(
             "$KIND|其[他它余]|未分类|分类|杂项|少[女年]|御姐|萝莉|正太|大叔|青年|成[年男女]|老人|小孩|儿童|[男女][性生声主]?|游戏|动[漫画]|番剧|二次元|三次元|虚拟|主播|歌手|明星|影视|电[影视]剧?|小说|" +
-                "原创|自制|热门|常用|推荐|精[选品]|免费|分享|公[开共]|收藏|我的|主角|测试|试用|备[份用]|下载|新建|文件夹?|资源|素材|训练|推理|翻唱|唱歌|歌声|说话|干声|配音|" +
+                "原创|自制|热门|常用|推荐|精[选品]|免费|分享|公[开共]|收藏|我的|主角|测试|试用|备[份用]|下载|新建|文件夹?|资源|素材|训练|翻唱|唱歌|歌声|说话|干声|配音|" +
                 "正常|普通|平静|中立|温柔|开心|高兴|快乐|激动|兴奋|生气|愤怒|悲伤|难过|伤心|害怕|惊讶|情绪|情感|日常|战斗|[中日英韩国粤][文语服配区]|汉语|普通话|方言|四川话|东北话|版本?|" +
                 "全部|所有|部分|单独|独立|索引|权重|底模|[的和与及声音]",
         )
