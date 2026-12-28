@@ -66,7 +66,7 @@ fun WhaleStatusPill(
     // T-111：状态只由圆点与淡底说明，文字深浅两套都用正文色；描边退到刚好收住边缘，四页页头不再各顶一圈彩框。
     val bgAlpha = if (lightMode) 0.12f else 0.16f
     val borderAlpha = if (lightMode) 0.22f else 0.28f
-    val textColor = if (health == WhaleStatusPillPolicy.Health.Idle) GlassPalette.Ink2 else GlassPalette.Ink
+    val textColor = if (health == WhaleStatusPillPolicy.Health.Idle) GlassPalette.pageInk2() else GlassPalette.Ink
 
     val interaction = remember { MutableInteractionSource() }
     // T-111：可见胶囊 36dp，可点时外层补足 48dp 触控热区；涟漪只画在可见胶囊内。

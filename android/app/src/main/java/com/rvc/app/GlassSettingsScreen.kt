@@ -91,6 +91,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -285,11 +286,13 @@ fun GlassSettingsScreen(
                     ) {
                         WhaleGroupBlock {
                             GlassActionButton(if (customBackground) "更换照片" else "选择照片", onClick = { photoPicker.launch(arrayOf("image/*")) })
-                            // 压暗只作用在照片上：没有照片时不摆一根拖了没反应的滑杆。
+                            // 淡化只作用在照片上：没有照片时不摆一根拖了没反应的滑杆。滑杆从「字刚好看得清」那里开始，拖到哪都有变化。
                             if (customBackground) {
-                                val dim = "${(overlayAlpha*100).toInt()}%"
-                                WhaleParamLine("压暗", dim)
-                                WhaleSlider("压暗", overlayAlpha, dim, 0f..1f, themeStore::setOverlay, step = .01f)
+                                val least = GlassPalette.photoVeilFloor
+                                val fade = overlayAlpha.coerceAtLeast(least)
+                                val said = "${(fade * 100).roundToInt()}%"
+                                WhaleParamLine("淡化", said)
+                                WhaleSlider("淡化", fade, said, least..1f, themeStore::setOverlay, step = .01f)
                                 GlassActionButton("移除照片", onClick = { themeStore.removePhoto() })
                             }
                         }
@@ -1501,7 +1504,7 @@ private fun SectionLabel2(label: String) {
     Text(
         text = label,
         fontSize = WhaleType.Callout,
-        color = GlassPalette.Ink2,
+        color = GlassPalette.pageInk2(),
         fontWeight = androidx.compose.ui.text.font.FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
         // 组与组之间 24dp（页面间距 12 + 这里 12），组内卡片之间 12dp：一眼分得出谁跟谁一组。
         modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp).semantics { heading() },
@@ -1514,7 +1517,7 @@ private fun SettingsSubLabel(label: String) {
     Text(
         text = label,
         fontSize = WhaleType.Caption,
-        color = GlassPalette.Ink2,
+        color = GlassPalette.pageInk2(),
         fontWeight = androidx.compose.ui.text.font.FontWeight(600),
     )
 }

@@ -192,13 +192,14 @@ private fun GlassCapsuleBase(
     val well = GlassPalette.wellBackground()
     val fill = when {
         !enabled -> well.copy(alpha = well.alpha * GlassCapsulePolicy.DisabledFillScale)
+        isSelected && GlassPalette.layeredGlass() -> GlassPalette.filterChipSelectedBg()
         isSelected -> GlassPalette.Primary.copy(alpha = GlassCapsulePolicy.fillAlpha(true, true))
         else -> well
     }
     val stroke = if (isSelected) GlassPalette.filterChipSelectedRim() else GlassPalette.wellBorder()
     val label = when {
         !enabled -> GlassPalette.Ink.copy(alpha = GlassCapsulePolicy.DisabledContentAlpha)
-        isSelected -> GlassPalette.PrimaryInk
+        isSelected -> GlassPalette.filterChipSelectedInk()
         else -> GlassPalette.Ink
     }
     val press = remember { MutableInteractionSource() }

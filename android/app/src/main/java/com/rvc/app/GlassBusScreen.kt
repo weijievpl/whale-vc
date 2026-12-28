@@ -425,6 +425,7 @@ fun GlassBusScreen(
                                     .clip(earShape)
                                     .background(GlassPalette.busToggleRowSurface())
                                     .materialEdge(earShape, rim = 1.dp)
+                                    .frostRim(earShape)
                                     .border(1.dp, GlassPalette.busToggleRowRim(earbackEnabled), earShape),
                             ) {
                                 Row(

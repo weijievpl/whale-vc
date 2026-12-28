@@ -14,7 +14,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 社区卡片上的作者头像：只去认识的地方取，取一次就留着，取不到就画首字。 */
+/** 社区卡片上的作者头像：只去认识的地方取，取一次就留着，取不到就画徽章（见 VoiceBadgeTest）。 */
 class AuthorFacesTest {
 
     private val dir = Files.createTempDirectory("faces").toFile()
@@ -57,13 +57,6 @@ class AuthorFacesTest {
         val ask = AuthorFacePolicy.lookup("ArkanDash")
         assertEquals("先当个人问，再当团队问", listOf("https://huggingface.co/api/users/ArkanDash/avatar", "https://huggingface.co/api/organizations/ArkanDash/avatar"), AuthorFacePolicy.lookups(ask))
         assertEquals("魔搭的头像直接就能取，不用问", emptyList<String>(), AuthorFacePolicy.lookups("https://resources.modelscope.cn/avatar/a.png"))
-    }
-
-    @Test fun theStandInShowsTheFirstReadableLetter() {
-        assertEquals(listOf("M", "爱", "3", "音", "Q", "音"), listOf("moyun520", "爱配音", "_-3d", "🎤", "🎤 qi", "").map(AuthorFacePolicy::letter))
-        assertEquals("同一个人到哪都一个颜色", AuthorFacePolicy.hue("AI Hobbyist"), AuthorFacePolicy.hue(" ai hobbyist "))
-        val hues = ('a'..'z').map { AuthorFacePolicy.hue("author-$it") }.toSet()
-        assertTrue("一页里不会全是一种颜色：$hues", hues.size >= 4)
     }
 
     @Test fun aFaceIsFetchedOnce() {

@@ -35,7 +35,7 @@ internal object AuthorFacePolicy {
 
     const val MAX_BYTES = 256 * 1024
 
-    /** 能取的头像地址；不是白名单里的、或者只是网站给的默认头像，都返回 null，改画首字圆标。 */
+    /** 能取的头像地址；不是白名单里的、或者只是网站给的默认头像，都返回 null，改画 [RepoBadge]。 */
     fun address(raw: String?): String? {
         val uri = runCatching { URI(raw.orEmpty().trim()) }.getOrNull() ?: return null
         val host = uri.host?.lowercase(Locale.ROOT)
@@ -73,21 +73,6 @@ internal object AuthorFacePolicy {
 
     /** 问回来的那句话里的头像地址，规矩和 [address] 一样。 */
     fun answered(json: String): String? = address(runCatching { JSONObject(json).optString("avatarUrl") }.getOrNull())
-
-    /** 名字里第一个能念的字；一个都没有时写「音」。 */
-    fun letter(name: String): String {
-        var i = 0
-        while (i < name.length) {
-            val point = name.codePointAt(i)
-            if (Character.isLetterOrDigit(point)) return String(Character.toChars(point)).uppercase(Locale.ROOT)
-            i += Character.charCount(point)
-        }
-        return "音"
-    }
-
-    /** 同一个作者到哪都是同一种颜色。 */
-    fun hue(name: String): CommunityHue =
-        CommunityHue.entries[Math.floorMod(name.trim().lowercase(Locale.ROOT).hashCode(), CommunityHue.entries.size)]
 
     /** PNG / JPEG / WebP / GIF 的开头。网关偶尔会用 200 回一张网页，那不是图片。 */
     fun looksLikeImage(bytes: ByteArray): Boolean {

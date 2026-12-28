@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.rvc.app.theme.AccentHue
 import com.rvc.app.ui.design.WhaleDynamicPalettePolicy
 import com.rvc.app.ui.design.WhaleTone
 
@@ -112,6 +113,16 @@ object GlassPalette {
     /** 主色上的文字/图标色：由 [ThemeAccentResolver] 按对比度推导，主色本身永不被改写。 */
     var OnPrimary: Color by mutableStateOf(Color(0xFFFFFFFF))
         private set
+    /** 用户的背景照片里最暗和最亮的颜色；没有照片为 null。只由 [applyBackdrop] 写入。 */
+    internal var photoTones: PhotoTones? by mutableStateOf(null)
+        private set
+    /** 照片至少要向页面底色淡去多少，直接写在上面的正文才有 4.5:1；没有照片为 0。 */
+    var photoVeilFloor: Float by mutableStateOf(0f)
+        private set
+    /** 照片上的磨砂卡片有多厚，见 [solvePhotoPane]。 */
+    private var photoPane: Float by mutableStateOf(.78f)
+    /** 正穿着的强调色，换背景照片时照原样再推导一遍字色。 */
+    private var worn: ThemeAccentTokens? = null
     /**
      * 当前材质展示的强调色。哑光保留模型换色，但向陶土琥珀收敛，避免在棕色
      * 底材上突然跳出高饱和蓝紫；工程和磨砂保持模型原色。
@@ -130,6 +141,7 @@ object GlassPalette {
             skin = s
             themeMode = mode
             material = decision
+            worn = accent
             val light = mode == "light"
             if (light) {
                 Bg = Color(0xFFEEF3FA)
@@ -152,7 +164,7 @@ object GlassPalette {
                 LineStrong = Color(0x26FFFFFF)
                 Ink = Color(0xFFF3F5FA)
                 Ink2 = Color(0xFFAAB0C0)
-                Ink3 = Color(0xFF828A9E)
+                Ink3 = Color(0xFF929AAE)
                 Ok = Color(0xFF3DDC84)
                 Warn = Color(0xFFFFB020)
                 Danger = Color(0xFFFF4D4F)
@@ -190,10 +202,17 @@ object GlassPalette {
             }
             Primary = Color(accent.primary)
             OnPrimary = Color(accent.onPrimary)
+            photoVeilFloor = photoTones?.let { BackdropPolicy.veilFloor(Ink.toArgb(), Bg.toArgb(), it) } ?: 0f
+            // 照片上的磨砂卡片深浅不匀，三级灰再淡就看不清了：和二级灰用同一个颜色。
+            if (layeredGlass() && photoTones != null) {
+                Ink3 = Ink2
+                photoPane = solvePhotoPane()
+            }
             // 字色随底色与主色在同一个快照里落位，不会出现「新底配旧字」的中间帧。
             val surfaces = inkSurfaces()
             val plain = inkPlain()
-            fun inkOf(tone: Color): Color = Color(WhaleDynamicPalettePolicy.readableInkArgb(tone.toArgb(), surfaces, plain))
+            val panes = paneBackArgbs()
+            fun inkOf(tone: Color): Color = readableInk(tone, surfaces, plain, panes)
             PrimaryInk = inkOf(Primary)
             OkInk = inkOf(Ok)
             WarnInk = inkOf(Warn)
@@ -206,10 +225,41 @@ object GlassPalette {
     }
 
     /**
+     * 换了背景照片（或者把它移除）：重新算照片要淡多少，字色也跟着照片上的磨砂卡片重新推导。
+     * 和 [applyTheme] 一样只由 GlassAppShell 在子页面读取之前调用，一次换齐。
+     */
+    internal fun applyBackdrop(tones: PhotoTones?) {
+        if (tones == photoTones) return
+        Snapshot.withMutableSnapshot {
+            photoTones = tones
+            worn?.let { applyTheme(skin, themeMode, it, material) }
+        }
+    }
+
+    /** 照片上盖的那层页面底色。[chosen] 是用户在设置里选的浓度，再淡也不低于 [photoVeilFloor]。 */
+    fun photoVeil(chosen: Float): Color = Bg.copy(alpha = chosen.coerceIn(photoVeilFloor, 1f))
+
+    /** 直接写在页面上的字：底下是照片时一律换成正文色，灰的和彩的在照片上都读不清。 */
+    fun onPage(ink: Color): Color = if (photoTones == null) ink else Ink
+    fun pageInk2(): Color = onPage(Ink2)
+
+    /**
      * 推导字色时要照顾到的底，会叠一层同色柔底的那几种。
      * T-119：总线主卡上也写状态标签，所以主卡文字区的底色与卡片底、页面底一起参与推导。
      */
     private fun inkSurfaces(): IntArray = intArrayOf(Surface.toArgb(), Bg.toArgb()) + heroTextBacks().map { it.toArgb() }
+
+    /** T-163：磨砂卡片和选中的实心卡片上也写状态标签，字色推导时一起算；底栏自己有底，不受卡片影响。不是磨砂卡片时为空。 */
+    private fun paneBackArgbs(): IntArray =
+        if (layeredGlass()) (paneBacks() + activeCardSurface()).map { it.toArgb() }.toIntArray() else IntArray(0)
+
+    /** 字色的推导只有这一处。磨砂卡片叠了三层半透明，每一层都要取整，多留 .05 才不会差在末位上。 */
+    private fun readableInk(tone: Color, surfaces: IntArray, plain: IntArray, panes: IntArray): Color = Color(
+        WhaleDynamicPalettePolicy.readableInkArgb(
+            tone.toArgb(), surfaces + panes, plain,
+            minimum = WhaleDynamicPalettePolicy.TEXT_CONTRAST + if (panes.isEmpty()) .0 else .05,
+        ),
+    )
 
     /**
      * 只会直接写字、不再叠同色柔底的几种底：按钮的中性底，以及液态玻璃雾面里四团柔光最浓的圆心；
@@ -290,7 +340,7 @@ object GlassPalette {
     /** 圆钮外那圈光，由里到外第 [ring] 层（0..2）的浓度：深色底上要亮一点才看得见。 */
     fun accentGlowAlpha(ring: Int): Float = (if (isLight()) .15f else .22f) / (1 + ring)
     /** 还在手指底下、没有选定的强调色写成小字时的字色，与 [PrimaryInk] 同一个推导、同一组底。 */
-    fun accentInk(accent: Color): Color = Color(WhaleDynamicPalettePolicy.readableInkArgb(accent.toArgb(), inkSurfaces(), inkPlain()))
+    fun accentInk(accent: Color): Color = readableInk(accent, inkSurfaces(), inkPlain(), paneBackArgbs())
 
     /** 磨砂卡片表面：半透明 + 顶部高光描边由 GlassCard 画。 */
     fun cardSurface(): Color = when (skin) {
@@ -310,7 +360,6 @@ object GlassPalette {
 
     /** 顶部内描边高光：rgba(255,255,255,.14) */
     val topGloss: Color = Color(0x24FFFFFF)
-    val OverlayBlack80: Color = Color(0xCC000000)
     val White72: Color = Color(0xB8FFFFFF)
     val ClayPreviewLight: Color = Color(0xFF5A3526)
     val ClayPreviewDark: Color = Color(0xFF21130E)
@@ -638,35 +687,56 @@ object GlassPalette {
     fun materialPressGlow(): Color = if (isLight()) Primary.copy(alpha = .60f) else Color.White.copy(alpha = .55f)
 
     /**
-     * 液态玻璃卡片表面：轻度顶光通透渐变，零离屏模糊。
-     * 浅色是半透明白（顶 0.76 → 底 0.68），让多彩雾面柔和透出；正文对比度见 FrostFogTokensTest。
+     * 轻磨砂卡片的上、下两种颜色（T-163）。模糊只在背景上做一次（雾面本来就柔，照片先磨柔一遍），卡片自己只是一层半透明的雾：
+     * 浅色是白雾，深色是比页面亮一点的夜色。照片上的雾有多厚由 [solvePhotoPane] 按那张照片定。
      */
-    fun liquidGlassCardBrush(): Brush = if (themeMode == "light") {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = FrostFogTokens.LIGHT_CARD_ALPHA_TOP),
-                Color.White.copy(alpha = FrostFogTokens.LIGHT_CARD_ALPHA_BOTTOM),
-            ),
-        )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(Color(0x22FFFFFF), Surface.copy(alpha = 0.86f), Surface.copy(alpha = 0.94f)),
-        )
+    private fun paneStops(onPhoto: Float = photoPane): List<Color> {
+        val photo = photoTones != null
+        return when {
+            isLight() && photo -> listOf(Color.White.copy(alpha = onPhoto), Color.White.copy(alpha = onPhoto - .06f))
+            isLight() -> listOf(Color.White.copy(alpha = FrostFogTokens.LIGHT_CARD_ALPHA_TOP), Color.White.copy(alpha = FrostFogTokens.LIGHT_CARD_ALPHA_BOTTOM))
+            photo -> listOf(lerp(Surface, Color.White, .04f).copy(alpha = onPhoto), lerp(Surface, Color.White, .02f).copy(alpha = onPhoto))
+            else -> listOf(lerp(Surface, Color.White, .06f).copy(alpha = .78f), lerp(Surface, Color.White, .03f).copy(alpha = .82f))
+        }
+    }
+
+    /** 照片上的卡片从薄往厚试，第一个让灰标签和彩标签都读得清的就是它：柔和的照片透得多，刺眼的照片雾就厚一点。 */
+    private fun solvePhotoPane(): Float {
+        val tries = if (isLight()) 76..92 step 2 else 78..94 step 2
+        return (tries.firstOrNull { percent -> paneBacks(percent / 100f).all(::tagsRead) } ?: tries.last) / 100f
+    }
+
+    /** 底色 [back] 上的灰标签和六种彩标签是不是都 ≥ 4.5:1。标签垫着一层淡底，比直接写字更难读清。 */
+    internal fun tagsRead(back: Color): Boolean {
+        fun reads(ink: Color, soft: Color) =
+            WhaleDynamicPalettePolicy.contrastRatio(ink.toArgb(), soft.compositeOver(back).toArgb()) >= WhaleDynamicPalettePolicy.TEXT_CONTRAST
+        return reads(Ink2, neutralFill()) && CommunityHue.entries.all { reads(communityInk(it), communitySoft(it)) }
     }
 
     /**
-     * 液态玻璃描边。浅色：顶部柔白高光 → 中段淡白 → 底部极淡墨线（雾面上仍有轮廓）；
-     * 深色：斜向镜面高光（左上亮光 → 中段柔边 → 右下微光）。
+     * 磨砂卡片上，字底下真正可能出现的颜色：隔着卡片最薄的两头，看页面上最浓、最淡的地方。
+     * 字色按这些颜色推导，MaterialSurfaceTest 也按它们验对比度。不是磨砂卡片时为空。旗舰档顶边那条柔光落在内边距里，不写标签，不算在内。
      */
-    fun liquidGlassRimBrush(): Brush = if (themeMode == "light") {
-        Brush.verticalGradient(
-            colors = listOf(Color(0xF2FFFFFF), Color(0x8CFFFFFF), Color(0x1F18223C)),
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(Color(0x58FFFFFF), Color(0x20FFFFFF), Color(0x32FFFFFF)),
-        )
+    internal fun paneBacks(onPhoto: Float = photoPane): List<Color> {
+        if (!layeredGlass()) return emptyList()
+        val page = photoTones?.let { tones -> listOf(tones.darkest, tones.lightest).map { photoVeil(0f).compositeOver(Color(it)) } }
+            ?: (listOf(Bg) + FrostFogTokens.peakArgbs(isLight(), Bg.toArgb()).map { Color(it) })
+        val (top, foot) = paneStops(onPhoto)
+        return page.flatMap { back -> listOf(top.compositeOver(back), foot.compositeOver(back)) }
     }
+
+    /** 磨砂卡片的底：上面迎光、下面收住。只是一层半透明渐变，不采样背景、不模糊、不离屏。 */
+    fun liquidGlassCardBrush(): Brush = Brush.verticalGradient(colors = paneStops())
+
+    /** 磨砂卡片的 1dp 描边：最上沿是一线镜面高光，往下很快隐去；浅色在底边留一丝墨线，白卡片在雾面上才有轮廓。 */
+    fun liquidGlassRimBrush(): Brush = if (isLight()) {
+        Brush.verticalGradient(0f to Color(0xFAFFFFFF), .45f to Color(0x8CFFFFFF), 1f to Color(0x1F18223C))
+    } else {
+        Brush.verticalGradient(0f to Color(0x66FFFFFF), .45f to Color(0x24FFFFFF), 1f to Color(0x17FFFFFF))
+    }
+
+    /** 正在用、已选中的那张卡：不透，比旁边的磨砂卡片实一层。 */
+    fun activeCardSurface(): Color = if (!layeredGlass() || isLight()) Surface else lerp(Surface, Color.White, .08f)
 
     /** 胶囊顶端的提亮高光；哑光 / 工程与纯平档没有高光，上下同色。 */
     private fun capsuleTop(): Color = when {
@@ -692,7 +762,7 @@ object GlassPalette {
     fun liquidCapsuleRimBrush(): Brush = when {
         !layeredGlass() -> SolidColor(LineStrong)
         isLight() -> Brush.verticalGradient(colors = listOf(Ink.copy(alpha = .08f), Ink.copy(alpha = .14f)))
-        else -> liquidGlassRimBrush()
+        else -> Brush.linearGradient(colors = listOf(Color(0x58FFFFFF), Color(0x20FFFFFF), Color(0x32FFFFFF)))
     }
 
     /** 悬浮底栏胶囊的柔和投影：没有收边带以后，靠它与描边把胶囊从内容上托起来。 */
@@ -706,7 +776,7 @@ object GlassPalette {
     fun rowDivider(): Color = Line
     /** 行内的值用正文黑，不再一律灰。 */
     fun rowValueInk(): Color = Ink
-    fun groupFooterInk(): Color = Ink2
+    fun groupFooterInk(): Color = pageInk2()
     /** 次要 / 强调按钮的中性底：不再铺主色粉底。 */
     fun neutralFill(): Color = Ink.copy(alpha = if (isLight()) .06f else .10f)
 
@@ -759,6 +829,14 @@ object GlassPalette {
     fun libraryCardSurface(): Color = Surface
     fun libraryCardRim(): Color = LineStrong
     fun librarySelectedRim(): Color = Primary
+    /** 音色卡、社区卡、仓库里一条条音色的底与描边：液态玻璃是磨砂卡片，选中的那张换成实心；其余皮肤和纯平档照旧是实色。 */
+    fun libraryCardBrush(selected: Boolean = false): Brush =
+        if (layeredGlass() && !selected) liquidGlassCardBrush() else SolidColor(if (selected) activeCardSurface() else libraryCardSurface())
+    fun libraryCardRimBrush(selected: Boolean = false): Brush = when {
+        selected -> SolidColor(librarySelectedRim())
+        layeredGlass() -> liquidGlassRimBrush()
+        else -> SolidColor(libraryCardRim())
+    }
     fun libraryMenuButtonBg(): Color = Color.Black.copy(alpha = COVER_MENU_ALPHA)
     fun libraryCoverButtonInk(): Color = Color.White
     fun libraryPlayingButtonBg(): Color = Primary
@@ -773,14 +851,17 @@ object GlassPalette {
     fun libraryImportTileBg(): Color = Primary.copy(alpha = if (isLight()) .05f else .07f)
     fun libraryImportTileDash(): Color = Ink3.copy(alpha = if (isLight()) .55f else .45f)
     fun libraryImportTileInk(): Color = PrimaryInk
-    /** 分类筛选 / 首页音色速切胶囊。选中只铺一层柔底加细边，不与「一键变声」抢主色。 */
+    /**
+     * 分类筛选 / 首页音色速切胶囊。选中只铺一层柔底加细边，不与「一键变声」抢主色；
+     * 液态玻璃的卡片是半透明的，柔底压在上面分不出来，选中的换成实心胶囊：正文色作底、卡片色写字。
+     */
     fun filterChipBg(): Color = SurfaceAlt
     fun filterChipRim(): Color = Line
-    fun filterChipSelectedBg(): Color = primarySoft()
-    fun filterChipSelectedRim(): Color = Primary.copy(alpha = if (isLight()) .30f else .36f)
-    fun filterChipSelectedInk(): Color = PrimaryInk
+    fun filterChipSelectedBg(): Color = if (layeredGlass()) Ink else primarySoft()
+    fun filterChipSelectedRim(): Color = if (layeredGlass()) Ink else Primary.copy(alpha = if (isLight()) .30f else .36f)
+    fun filterChipSelectedInk(): Color = if (layeredGlass()) Surface else PrimaryInk
     /**
-     * 社区卡片的低饱和色，浅 / 深各一套：作者的首字圆标按名字挑一种，小标签按含义挑一种。
+     * 社区卡片的低饱和色，浅 / 深各一套：小标签按含义挑一种。
      * 字压在自己的淡底上，六套外观都 ≥ 4.5:1（CommunityCardTest 按这里的真实取值算）。
      */
     fun communityInk(hue: CommunityHue): Color = when (hue) {
@@ -792,6 +873,17 @@ object GlassPalette {
         CommunityHue.OLIVE -> if (isLight()) Color(0xFF4C6128) else Color(0xFFBDD196)
     }
     fun communitySoft(hue: CommunityHue): Color = communityInk(hue).copy(alpha = if (isLight()) .12f else .18f)
+    /**
+     * 徽章与声纹环的颜色（T-163）：强调色带上 [at]（0..1，走过一圈接着往下数）那一格，压淡一点；[deep] 是渐变暗的那一头。
+     * 色带的亮度是锁住的，所以 [badgeInk] 压在哪一格上都 ≥ 3:1，不用给每一种单独配色。
+     */
+    fun badgeTone(at: Float, deep: Boolean = false): Color {
+        val calm = lerp(Color(AccentHue.argbAt(at - kotlin.math.floor(at))), Color(0xFF87898F), if (isLight()) .16f else .26f)
+        return if (deep) lerp(calm, Color(0xFF10131C), .26f) else calm
+    }
+    fun badgeInk(): Color = Color.White
+    /** 徽章内缘的一线高光。 */
+    fun badgeRim(): Color = Color.White.copy(alpha = .34f)
     /**
      * 【T-111】分段控件（机架分段 / 音色来源 / 录音方式 / 注入方式）共用一套：
      * 中性槽里浮一枚滑块，选中靠明度与字重，不靠主色。槽用半透明中性底，放在页面、卡片、抽屉上都比底色深一档。

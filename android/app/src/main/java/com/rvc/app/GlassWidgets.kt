@@ -108,10 +108,7 @@ fun Modifier.glassMaterialCard(
     val radDp = GlassPalette.cardRadius().dp
     val effectiveShape = shape ?: RoundedCornerShape(radDp)
     return if (GlassPalette.layeredGlass()) {
-        this.clip(effectiveShape)
-            .background(GlassPalette.liquidGlassCardBrush(), effectiveShape)
-            .materialEdge(effectiveShape, rim = 1.dp)
-            .border(1.dp, GlassPalette.liquidGlassRimBrush(), effectiveShape)
+        frostPane(effectiveShape)
     } else {
         this.clip(effectiveShape)
             .background(GlassPalette.Surface, effectiveShape)

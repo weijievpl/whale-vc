@@ -546,7 +546,7 @@ internal fun GlassRealModelScreen(
                         if (trouble != null || hidden != null) {
                             fullSpan("community-foot") {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    trouble?.let { Text(it, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro) }
+                                    trouble?.let { Text(it, color = GlassPalette.onPage(GlassPalette.WarnInk), fontSize = WhaleType.Micro) }
                                     hidden?.let { Text(it, color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro) }
                                 }
                             }
