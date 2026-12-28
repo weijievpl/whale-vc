@@ -35,9 +35,11 @@ class CpuTopologyAutoTunerNativeFeatureTest {
         assertEquals(listOf(0), CpuTopology.bigCoreIds(listOf(CpuCore(0, CpuTopology.BIG_CORE_MIN_KHZ))))
     }
 
-    @Test fun exactEightyFivePercentCoreIsRetained() {
-        val cores = listOf(CpuCore(0, 2_210_000L), CpuCore(1, 2_600_000L))
-        assertEquals(listOf(0, 1), CpuTopology.bigCoreIds(cores))
+    /** T-187：最慢的一档正好卡在 85% 也是小核；夹在中间的那档（骁龙 765G 的 2.2 GHz A76）照旧算大核。 */
+    @Test fun exactEightyFivePercentKeepsAMiddleCoreButNotTheSlowestOne() {
+        assertEquals(listOf(1), CpuTopology.bigCoreIds(listOf(CpuCore(0, 2_210_000L), CpuCore(1, 2_600_000L))))
+        val threeSteps = listOf(CpuCore(0, 1_900_000L), CpuCore(1, 2_210_000L), CpuCore(2, 2_600_000L))
+        assertEquals(listOf(1, 2), CpuTopology.bigCoreIds(threeSteps))
     }
 
     @Test fun belowAbsoluteAndRelativeThresholdCoreIsExcluded() {

@@ -973,9 +973,7 @@ object AppAudioPreview {
                 }
                 val engine = nativeEngine!!
                 runCatching {
-                    val onlineCoresDesc = CpuTopology.readOnlineCores().joinToString(",") { c ->
-                        "cpu${c.id}:${c.maxFrequencyKHz?.div(1000L)?.toString() ?: "?"}M"
-                    }
+                    val onlineCoresDesc = CpuTopology.describe(CpuTopology.readOnlineCores())
                     AudioTimelineTelemetry.shared.beginSession(
                         AudioTimelineTelemetry.SessionMeta(
                             startedAtMs = System.currentTimeMillis(),
