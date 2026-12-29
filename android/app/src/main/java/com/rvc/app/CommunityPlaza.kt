@@ -4,6 +4,8 @@
  */
 package com.rvc.app
 
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** 搜索框右边那颗胶囊里选的：搜哪家（null 是几家一起）、怎么排、要不要藏起导入不了的。 */
 internal data class PlazaPick(
@@ -77,18 +80,36 @@ internal data class PlazaView(
     val starsOpen: Boolean = false,
     /** 贴链接直接找到的那一个，等页面打开它。 */
     val direct: ModelScopeCatalog.ModelCard? = null,
+    /** [direct] 打开以后，先替他在里面找这个词。 */
+    val directWords: String = "",
     /** 点开了哪几位作者折起来的那些，见 [CommunityRanking.crowd]。 */
     val unfolded: Set<String> = emptySet(),
+    /** 手机里那份离线精标找到的，不用等网。 */
+    val local: LocalHits = LocalHits.NONE,
+    /** 离线精标全摆开了，不只头几张。 */
+    val localOpen: Boolean = false,
+    /** 正在查哪一张离线精标的来源，是它的 [LocalCard.key]。 */
+    val visiting: String? = null,
+    /** 头一次来，还没替人上过网。 */
+    val resting: Boolean = false,
 ) {
     /** 说了「不要」的先拿掉。 */
     private val wanted: List<ModelScopeCatalog.ModelCard> = if (results.aim.without.isEmpty()) results.cards else results.cards.filterNot(results.aim::refuses)
+
+    private val fused: LocalFusion.Fused = LocalFusion.of(if (starsOpen) emptyList() else local.cards, wanted, pick.onlyUsable)
+
+    /** 离线精标那几张，网上也搜到了的带着网上那张。 */
+    val offline: List<LocalShown> get() = fused.shown
+
+    /** 并进 [offline] 里的有几张，下面不再摆。 */
+    val merged: Int get() = fused.taken.size
 
     /** 按「不要」拿掉了几个。 */
     val refused: Int get() = if (starsOpen) 0 else results.cards.size - wanted.size
 
     /** 能摆的卡片，折起来的也算。指名道姓找来的和自己收藏的，不替人藏。 */
     val listed: List<ModelScopeCatalog.ModelCard> =
-        if (starsOpen) stars else if (pick.onlyUsable && results.lanes.isNotEmpty()) wanted.filter { it.usable && !it.outside } else wanted
+        if (starsOpen) stars else wanted.filter { it.key !in fused.taken && (!pick.onlyUsable || results.lanes.isEmpty() || (it.usable && !it.outside)) }
 
     /** 向每家问的是哪句；不是按条件搜的为 null。 */
     val plan: SearchPlan? = order?.plan(pick.sources)
@@ -105,7 +126,7 @@ internal data class PlazaView(
     val folds: Map<String, CommunityRanking.Fold> get() = crowd?.folds.orEmpty()
 
     /** 藏起来几个。 */
-    val hidden: Int get() = if (starsOpen) 0 else wanted.size - listed.size
+    val hidden: Int get() = if (starsOpen) 0 else wanted.size - merged - listed.size
 
     /**
      * 按下载或收藏排的时候，前三名各是第几名。按卡片上的数算，不按摆的位置：晚到的那一家接在后面，也可能排得更前。
@@ -141,6 +162,10 @@ internal class CommunityPlaza(
     private val shelf: PlazaShelf,
     private val search: suspend (CommunityAsk, ModelScopeCatalog.SortBy) -> ModelScopeCatalog.SearchResult,
     private val look: suspend (source: CommunitySource, owner: String, name: String) -> ModelScopeCatalog.ModelCard?,
+    /** 在手机里的离线精标里找，见 [LocalVoices.find]。 */
+    private val local: suspend (words: String, order: SearchOrder?, sources: List<CommunitySource>) -> LocalHits = { _, _, _ -> LocalHits.NONE },
+    /** 照离线精标记着的地方，去网上找到那一个；没有了为 null。 */
+    private val seek: suspend (LocalCard) -> ModelScopeCatalog.ModelCard? = { null },
     private val notice: (String) -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
     private val disk: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
@@ -158,6 +183,13 @@ internal class CommunityPlaza(
     private var words = ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY
     private var order: SearchOrder? = null
     private var warming: Job? = null
+
+    /** 在手机里找离线精标的那一次，和正在查的那个来源。和 [job] 各走各的，谁也不等谁。 */
+    private var finding: Job? = null
+    private var visit: Job? = null
+
+    /** 眼前是页面自己打开的，还没替人上过网。这时换来源、换排序也不上。 */
+    private var untouched = false
 
     /** 正在找的那个链接，找到后要不要直接打开。中途去看别的了就不打开，免得突然弹出来。 */
     private var opening = false
@@ -181,7 +213,7 @@ internal class CommunityPlaza(
         }
     }.also { warming = it }
 
-    /** 切到社区广场。头一次来，先摆默认那份；不然还是刚才那份。框里打了没搜的字，不替他搜。 */
+    /** 切到社区广场。头一次来，摆离线精标和手机里存着的默认那份，不替人上网；不然还是刚才那份。框里打了没搜的字，也不替他搜。 */
     fun enter() {
         warmUp()
         if (_view.value.asked != null) return freshen()
@@ -228,7 +260,7 @@ internal class CommunityPlaza(
         val was = _view.value.pick
         if (next == was) return
         _view.update { it.copy(pick = next, starsOpen = false, asked = it.asked ?: words) }
-        if (next.source != was.source || next.sort != was.sort) list(words, order)
+        if (next.source != was.source || next.sort != was.sort) list(words, order, byHand = !untouched)
     }
 
     /** 每家往后翻一页，上次没答上来的也再问一次。 */
@@ -242,8 +274,9 @@ internal class CommunityPlaza(
         if (issues.isNotEmpty()) load(_view.value.results, issues)
     }
 
-    /** 人又去打字了：正在翻的那一页不要了，已经摆出来的都留着。 */
+    /** 人又去打字了：正在翻的那一页、正在查的来源不要了，已经摆出来的都留着。 */
     fun rest() {
+        leave()
         if (!_view.value.loadingMore) return
         job?.cancel()
         _view.update { it.copy(loadingMore = false, results = it.results.copy(waiting = emptySet())) }
@@ -284,10 +317,34 @@ internal class CommunityPlaza(
         _view.update { it.copy(starsOpen = open) }
     }
 
-    /** 不看搜索结果了：贴的链接就算后来找到了，也只摆在列表里，不再替他打开。 */
+    /** 不看搜索结果了：贴的链接、点的来源就算后来找到了，也不再替他打开。 */
     fun leave() {
         opening = false
-        _view.update { it.copy(direct = null) }
+        visit?.cancel()
+        _view.update { it.copy(direct = null, directWords = "", visiting = null) }
+    }
+
+    fun showLocal(all: Boolean) = _view.update { it.copy(localOpen = all) }
+
+    /** 点了一张离线精标的「查看来源」：现去问那个仓库还在不在，在就打开。正在搜的不受影响。 */
+    fun visit(card: LocalCard) {
+        if (_view.value.visiting == card.key) return
+        visit?.cancel()
+        _view.update { it.copy(visiting = card.key) }
+        visit = scope.launch {
+            val found = try {
+                withTimeoutOrNull(CommunityResults.DEADLINE_MS) { Result.success(seek(card)) } ?: Result.failure(IOException("timeout"))
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            currentCoroutineContext().ensureActive()
+            _view.update { it.copy(visiting = null, direct = found.getOrNull(), directWords = card.character) }
+            val failed = found.exceptionOrNull()
+            if (failed != null) notice("${card.source.label}没答上来：${PlainWords.why(failed)}")
+            else if (found.getOrNull() == null) notice("${card.source.label}上找不到它了，可能已经删除，或没有公开")
+        }
     }
 
     /** 收藏或取消。已经存的那份还没读出来时，等读完再改，不会把以前收藏的冲掉。没存成就退回原样。 */
@@ -314,19 +371,27 @@ internal class CommunityPlaza(
     /** 上一次的不要了，从头开始。 */
     private fun begin(next: SearchOrder?) {
         job?.cancel()
+        finding?.cancel()
+        visit?.cancel()
         shown = null
+        untouched = false
         opening = false
         order = next
-        _view.update { it.copy(results = CommunityResults(), searching = false, loadingMore = false, error = null, old = false, aged = false, direct = null, unfolded = emptySet(), order = next) }
+        _view.update { it.copy(results = CommunityResults(), searching = false, loadingMore = false, error = null, old = false, aged = false, direct = null, directWords = "", unfolded = emptySet(), order = next, local = LocalHits.NONE, localOpen = false, visiting = null, resting = false) }
     }
 
-    /** 按词搜。[force] 是眼前就是这一份、还要再搜一次；[byHand] 为 false 是页面自己打开的，以前搜到的再旧也不去换。 */
+    /** 按词搜。[force] 是眼前就是这一份、还要再搜一次；[byHand] 为 false 是页面自己打开的，以前搜到的再旧也不去换，没有也不上网。 */
     private fun list(text: String, order: SearchOrder?, force: Boolean = false, byHand: Boolean = true) {
         begin(order)
+        untouched = !byHand
         words = text
         val pick = _view.value.pick
         val query = PlazaQuery(text, pick.source, pick.sort, smart = order != null)
         shown = query
+        finding = scope.launch {
+            val got = local(text, order, pick.sources)
+            _view.update { it.copy(local = got) }
+        }
         val ready = held[query]
         if (ready != null) show(ready) else _view.update { it.copy(searching = true) }
         if (ready != null && !force && ready.fresh(now())) return
@@ -334,6 +399,7 @@ internal class CommunityPlaza(
         job = scope.launch {
             if (ready != null) return@launch renew(query, asked = force)
             val kept = withContext(disk) { shelf.list(query, aim(query)) }
+            if (kept == null && !byHand) return@launch _view.update { it.copy(searching = false, resting = true) }
             if (kept == null) return@launch first(query)
             held[query] = kept
             show(kept)
@@ -341,7 +407,10 @@ internal class CommunityPlaza(
         }
     }
 
-    private fun show(ready: PlazaHeld) = _view.update { it.copy(results = ready.results, searching = false, error = why(ready.results)) }
+    private fun show(ready: PlazaHeld) {
+        untouched = false
+        _view.update { it.copy(results = ready.results, searching = false, error = why(ready.results)) }
+    }
 
     private suspend fun first(query: PlazaQuery) {
         val got = ask(lanes(query), query)

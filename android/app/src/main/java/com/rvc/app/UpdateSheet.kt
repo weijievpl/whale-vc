@@ -53,7 +53,10 @@ internal fun UpdatePromptHost(vm: RvcViewModel) {
     LaunchedEffect(Unit) {
         delay(LOOK_DELAY_MS)
         // 自动截图巡检时不弹。
-        if (!UiAuditController.isActive()) vm.lookForUpdate()
+        if (!UiAuditController.isActive()) {
+            vm.lookForUpdate()
+            vm.lookForIndex()
+        }
     }
     InstallHandoff(vm.updates)
     val offer by vm.updatePrompt.offer.collectAsStateWithLifecycle()

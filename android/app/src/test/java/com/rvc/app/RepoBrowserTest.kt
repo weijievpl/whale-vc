@@ -89,6 +89,25 @@ class RepoBrowserTest {
         assertEquals(listOf("two.pth"), repos.keys)
     }
 
+    /** 从离线精标点进来的：文件多的仓库，先替他找到那个角色；一眼看得完的、里面没有的，照常全摆着。 */
+    @Test fun comingForOneCharacterItIsFoundFirst() = app { repos ->
+        val many = listOf("hutao", "ganyu", "keqing", "zhongli", "venti", "klee", "xiao", "diluc", "jean").map { "genshin/$it.pth" }.toTypedArray()
+        answer = { card -> if (card.name == "one") list(*many) else list("hutao.pth", "ganyu.pth") }
+        suspend fun come(card: ModelScopeCatalog.ModelCard, words: String) {
+            repos.open(card, words)
+            until("列表来了") { !repos.seen.loading }
+        }
+        come(one, "胡桃")
+        until("筛好了") { repos.seen.sifted == null || repos.seen.sifted?.typed == repos.seen.typed }
+        assertEquals("胡桃", repos.seen.typed)
+        come(one, "没这个人")
+        assertEquals("里面没有的，全摆着", "", repos.seen.typed)
+        come(two, "胡桃")
+        assertEquals("一共就两个，不用找", "", repos.seen.typed)
+        come(one, "")
+        assertEquals("平常点开的，不替他找", "", repos.seen.typed)
+    }
+
     @Test fun closingDropsWhatIsStillOnItsWay() = app { repos ->
         val gate = CompletableDeferred<Unit>()
         answer = { withContext(NonCancellable) { gate.await() }; list("a.pth") }

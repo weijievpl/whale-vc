@@ -322,8 +322,12 @@ internal fun GlassRealModelScreen(
     // 返回键先收起联想，再退出替人填好的那份，最后才离开这一页。
     BackHandler(enabled = sourceTab == ModelSearchPolicy.COMMUNITY && place.drafting && !asking.open, onBack = place::undraft)
     BackHandler(enabled = sourceTab == ModelSearchPolicy.COMMUNITY && asking.open, onBack = desk::close)
+    val openRepo: (ModelScopeCatalog.ModelCard, String) -> Unit = { card, words ->
+        if (!card.outside) vm.repos.open(card, words) else if (!RepoLinks.openPage(context, card)) vm.postNotice("没找到浏览器，打不开原页")
+    }
     LaunchedEffect(community.direct) {
-        if (community.direct != null) plaza.takeDirect()?.let(vm.repos::open)
+        val words = community.directWords
+        if (community.direct != null) plaza.takeDirect()?.let { openRepo(it, words) }
     }
     // 打开抽屉时再拉一次新；两个试机音色不等它。
     LaunchedEffect(showStarters) { if (showStarters) refreshBuiltInModels() }
@@ -567,6 +571,26 @@ internal fun GlassRealModelScreen(
                             }
                         }
                     }
+                    if (!community.starsOpen) {
+                        // 离线精标自己一段，摆在网上搜到的前面：不用等网，后来的也不把它往下挤。
+                        val offline = community.offline
+                        if (community.resting || (community.local.works.isNotEmpty() && community.results.cards.isEmpty())) {
+                            fullSpan("local-overview") { LocalOverview(community.local, community.resting, desk::ask) { plaza.submit("") } }
+                        }
+                        LocalText.above(community)?.let { fullSpan("local-above") { SideNote(it) } }
+                        val shown = if (community.localOpen) offline else offline.take(LocalText.FIRST)
+                        items(shown.size, key = { shown[it].key }, contentType = { "local-card" }) { index ->
+                            val one = shown[index]
+                            LocalVoiceCard(
+                                one, visiting = community.visiting == one.key,
+                                onOpen = { one.live?.let { openRepo(it, one.card.character) } ?: plaza.visit(one.card) },
+                                starred = one.live?.let(community::isStarred) == true, onStar = plaza::star, onListen = vm::listen,
+                            )
+                        }
+                        LocalText.more(community)?.let { more ->
+                            fullSpan("local-more") { ModelActionPill(more, onClick = { plaza.showLocal(!community.localOpen) }) }
+                        }
+                    }
                     val cards = community.cards
                     if (community.starsOpen) {
                         if (cards.isEmpty()) fullSpan("community-error") { ModelEmptyCard("还没有收藏", "点仓库卡片右上角的星，常用的就留在这里，下次一点就到。") }
@@ -579,9 +603,7 @@ internal fun GlassRealModelScreen(
                         CommunityCardText.scene(community.results, community.listed)?.let { fullSpan("community-scene") { Text(it, color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro) } }
                     }
                     val dated = community.pick.sort == ModelScopeCatalog.SortBy.UPDATED && !community.starsOpen
-                    val open: (ModelScopeCatalog.ModelCard) -> Unit = { card ->
-                        if (!card.outside) vm.repos.open(card) else if (!RepoLinks.openPage(context, card)) vm.postNotice("没找到浏览器，打不开原页")
-                    }
+                    val open: (ModelScopeCatalog.ModelCard) -> Unit = { openRepo(it, "") }
                     items(cards.size, key = { cards[it].key }, contentType = { "community-card" }) { index ->
                         val model = cards[index]
                         val fold = community.folds[model.key]

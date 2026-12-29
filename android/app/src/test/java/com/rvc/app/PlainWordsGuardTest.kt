@@ -49,7 +49,7 @@ class PlainWordsGuardTest {
             "CatalogSources.kt", "GlassCatalogSources.kt", "GlassModelLibrary.kt", "GlassOfflineConvert.kt", "GlassRealModelScreen.kt",
             "StarterSheet.kt", "StarterVoices.kt", "CommunityCard.kt", "CommunitySearch.kt", "CommunityFit.kt", "CommunityWords.kt", "CommunityPlaza.kt", "CommunityControls.kt",
             "RepoSheet.kt", "RepoVoices.kt", "RepoBrowser.kt", "IntroHints.kt", "CharacterNames.kt",
-            "SearchDesk.kt", "SearchHistory.kt", "SearchIntent.kt", "SearchNames.kt", "SearchPanel.kt", "SearchPlan.kt", "SearchSuggest.kt", "SearchWords.kt",
+            "LocalVoices.kt", "LocalVoiceCard.kt", "SearchDesk.kt", "SearchHistory.kt", "SearchIntent.kt", "SearchNames.kt", "SearchPanel.kt", "SearchPlan.kt", "SearchSuggest.kt", "SearchWords.kt",
             "ModelLibraryState.kt", "ModelPassportSheet.kt", "FittingRoomSheet.kt", "OtherAppsGuide.kt", "OtherAppsSheet.kt", "ListenFlow.kt", "pthimport/ModelPassport.kt",
         )
         val found = files.flatMap { file ->

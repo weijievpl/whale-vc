@@ -1042,6 +1042,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    /** 应用里带的离线精标，没有网也能查。 */
+    private val localVoices by lazy {
+        val app = getApplication<Application>()
+        val keys = SearchIndexConfig.keys()
+        // 换机、备份都不带走。
+        val store = IndexStore({ File(app.noBackupFilesDir, "search_index") }, baseline = { app.assets.open("search/v1/index.bin").use { it.readBytes() } }, keys)
+        LocalVoices(store, IndexSync(SearchIndexConfig.ORIGIN, keys, store, fetch = { url, etag, most -> IndexSync.download(url, etag, most) }), record = RvcDiagnostics::record)
+    }
+
     /** 社区广场：搜到哪、翻到哪、收藏了什么，离开再回来都还在。 */
     internal val plaza by lazy {
         val app = getApplication<Application>()
@@ -1050,6 +1059,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             shelf = PlazaShelf(starsFile = { File(app.filesDir, "community_stars.json") }, lists = { File(app.cacheDir, "community_lists") }),
             search = { ask, sort -> ModelHubNetwork.searchCommunity(ask, sort) },
             look = { source, owner, name -> ModelHubNetwork.findCommunityRepo(source, owner, name) },
+            local = localVoices::find,
+            seek = { card -> ModelHubNetwork.findLocalCard(card) },
             notice = ::postNotice,
         )
     }
@@ -1082,6 +1093,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** 自建更新源（`update_url`）排在官方后面。 */
     internal suspend fun checkUpdate(): Updater.Result =
         Updater.check(getApplication(), core.prefs.getString("update_url", null)?.takeIf { it.isNotBlank() })
+
+    /** 离线精标有没有新的。没配下载源时一个请求都不发；正在变声、正在打字时也不去看。 */
+    fun lookForIndex() {
+        viewModelScope.launch { localVoices.renew { !_halActive.value && !searchDesk.view.value.open } }
+    }
 
     fun lookForUpdate() {
         // 界面预览版的包名不同，装不上正式版，不去查。

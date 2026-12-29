@@ -426,10 +426,14 @@ internal object CharacterNames : RealNames {
      * 准许反查的只有这些：虚构角色、虚拟主播和作品。真人、说不清是谁的（[Work.asks] 为 false）在这一步就进不来，
      * 后面的拼音、首字母、错字、联想和离线索引都从这里建，不另开口子。只有一个字的不收：「空」「刃」谁都会打。
      */
-    val people: List<Person> = buildList {
+    val people: List<Person> = everyone().filter { it.name.length >= 2 }
+
+    /** 准许摆出来的，按作品和名字找。比 [people] 多了只有一个字的：不能拿「空」去反查，搜「原神」时照样列得出他。真人一样进不来。 */
+    val fiction: Map<Pair<String, String>, Person> = everyone().associateBy { it.work to it.name }
+
+    private fun everyone(): List<Person> = buildList {
         for (work in WORKS) if (work.asks) for (line in work.cast.split('|').filter(String::isNotEmpty)) {
             val name = line.substringBefore('=').removePrefix("?").substringBefore('（')
-            if (name.length < 2) continue
             val spellings = line.substringAfter('=').split(',').map { it.removePrefix("?") }
             add(Person(name, work.label, writings(spellings).take(MAX_WRITINGS), spellings))
         }

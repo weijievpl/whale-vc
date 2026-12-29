@@ -88,7 +88,7 @@ internal class SearchDesk(
     fun typed(text: String, composing: Boolean) {
         val was = _view.value
         if (text == was.text && composing == was.composing) return
-        _view.update { it.copy(text = text, composing = composing, open = true, chip = it.chip && text == it.text) }
+        _view.update { it.copy(text = text, composing = composing, edits = it.edits.fitting(text), open = true, chip = it.chip && text == it.text) }
         if (composing) thinking?.cancel() else think(REST_MS)
     }
 
@@ -118,6 +118,18 @@ internal class SearchDesk(
         aside = null
         _view.update { SearchView(word, past = it.past, chip = true) }
         think(0L)
+    }
+
+    /** 点了离线精标里的一部作品：就搜这部作品。「索尼克」这种和角色同名的，说的是作品，不是那个角色。 */
+    fun ask(title: String) {
+        aside = null
+        scope.launch {
+            val heard = withContext(work) { reader().read(title).heard }
+            val edits = WishEdits(dropped = heard.mapTo(LinkedHashSet()) { it.drop }, picked = listOf(Wish(WishField.WORK, title, proof = Proof.PICKED)))
+            _view.update { SearchView(title, edits = edits, past = it.past) }
+            put(title)
+            search()
+        }
     }
 
     /** 点了框里的叉：字和条件都清掉。 */
@@ -168,7 +180,7 @@ internal class SearchDesk(
         val work = row.target?.takeIf { it.field == WishField.CHARACTER }?.work
         _view.update {
             val edits = if (row.kind == Suggestion.Kind.HISTORY) WishEdits() else if (work == null) it.edits else it.edits.copy(from = it.edits.from + (row.target.value to work))
-            it.copy(text = row.words, composing = false, edits = edits, open = true, chip = false)
+            it.copy(text = row.words, composing = false, edits = edits.fitting(row.words), open = true, chip = false)
         }
         put(row.words)
     }

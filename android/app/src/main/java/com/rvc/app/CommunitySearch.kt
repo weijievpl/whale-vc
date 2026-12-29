@@ -353,7 +353,7 @@ internal object CommunityCardText {
 
     /** 社区广场页头那行。 */
     fun header(view: PlazaView): String =
-        if (view.starsOpen) "收藏了 ${view.stars.size} 个仓库" else found(view.results, view.searching, view.listed.size)
+        if (view.starsOpen) "收藏了 ${view.stars.size} 个仓库" else if (view.resting) "还没有搜索" else found(view.results, view.searching, view.listed.size + view.merged)
 
     /** 哪一家没答上来、为什么；都答了为 null。 */
     fun trouble(results: CommunityResults): String? = results.issues.entries.groupBy { it.key.source }.toSortedMap()

@@ -113,7 +113,7 @@ class SearchDeskTest {
                 place.open(plaza) { }
                 quiet()
                 desk.warmUp().join()
-                calls.clear()
+                assertEquals("光是打开这一页，不上网", emptyList<String>(), calls)
                 use()
             }
         } finally {
@@ -149,6 +149,20 @@ class SearchDeskTest {
         desk.enter()
         answered()
         assertEquals("点了搜索，每家一句", listOf("HuggingFace rvc hu tao", "VoiceModels hutao", "魔搭 RVC 胡桃"), calls.sorted())
+    }
+
+    /** 点一部作品就是搜这部作品，和角色同名的也一样。 */
+    @Test fun tappingAWorkSearchesThatWork() = app {
+        desk.ask("原神")
+        answered()
+        assertEquals("原神" to "原神", box to labels)
+        desk.ask("索尼克")
+        answered()
+        val wish = orders.last()!!.intent.wishes.single()
+        assertEquals("说的是作品，不是那个角色", WishField.WORK to "索尼克", wish.field to wish.value)
+        assertEquals("索尼克", box)
+        type("胡桃")
+        assertEquals("接着打别的，不带着它", "胡桃", labels)
     }
 
     @Test fun lettersStillBeingSpelledAreNotWords() = app {
