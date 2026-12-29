@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -63,6 +64,7 @@ internal fun RepoSheet(vm: RvcViewModel, onImport: () -> Unit) {
     val card = view.card
     val context = LocalContext.current
     val title = remember(card) { VoiceTitles(card).ofRepo().text }
+    DisposableEffect(Unit) { onDispose { SamplePlayer.stop() } }
     WhaleSheet(
         title = title,
         subtitle = "${card.source.label} · ${card.by}",
@@ -103,7 +105,7 @@ internal fun RepoSheet(vm: RvcViewModel, onImport: () -> Unit) {
                 contentPadding = PaddingValues(bottom = (ModelLibraryGeometry.MINI_BAR_HEIGHT_DP + BusHomeGeometry.CARD_PADDING_DP).dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                item(key = "about", contentType = "about") { AboutRepo(view) }
+                item(key = "about", contentType = "about") { AboutRepo(view) { vm.listen(card) } }
                 items(shown, key = { it.key }, contentType = { "voice" }) { voice ->
                     val picked = view.picked?.key == voice.key
                     VoiceRow(voice, picked, if (picked) view.index else voice.index, onPick = { repos.pick(voice) }) {
@@ -121,12 +123,13 @@ internal fun RepoSheet(vm: RvcViewModel, onImport: () -> Unit) {
 
 /** 作者怎么介绍的、多少人下过、什么许可，和下载前要知道的。 */
 @Composable
-private fun AboutRepo(view: RepoView) {
+private fun AboutRepo(view: RepoView, onListen: () -> Unit) {
     val card = view.card
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("${CommunityCardText.stats(card)} · ${CommunityCardText.updated(card)}", color = GlassPalette.Ink2, fontSize = WhaleType.Micro, style = WhaleType.Tabular)
         val intro = remember(card) { CommunityCardText.intro(card) }
         intro?.let { Text(it, color = GlassPalette.Ink2, fontSize = WhaleType.Callout, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+        SampleBar(card, onListen)
         remember(card) { IntroHints.line(card) }?.let { Text(it, color = GlassPalette.Ink2, fontSize = WhaleType.Micro) }
         Text("这是 ${card.source.label} 上别人公开的模型，下载前请确认可以使用。${CommunityCardText.license(card)}", color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
         if (card.needsAccount) Text(CommunityFit.NEEDS_ACCOUNT, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)

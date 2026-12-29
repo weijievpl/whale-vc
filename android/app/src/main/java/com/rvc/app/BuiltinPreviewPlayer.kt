@@ -56,6 +56,7 @@ object BuiltinPreviewPlayer {
             return
         }
         stop()
+        SamplePlayer.stop()
         if (AppAudioPreview.isRunning()) {
             onError("实时变声中，先停止变声再试听")
             return

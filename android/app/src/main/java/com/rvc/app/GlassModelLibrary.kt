@@ -149,13 +149,14 @@ internal fun ModelFilterChips(selected: LibraryFilter, onSelect: (LibraryFilter)
     ChoiceChips(filters.map { it.label }, filters.indexOf(selected), onClickLabel = { "筛选$it" }) { onSelect(filters[it]) }
 }
 
-/** 一排横向滑动的胶囊，选中的那颗换柔底；[selected] 不在范围内时一颗都不亮。[firstGlyph] 画在第一颗的字前面。 */
+/** 一排横向滑动的胶囊，选中的那颗换柔底；[selected] 不在范围内时一颗都不亮。[firstGlyph] 画在第一颗的字前面；[enabled] 为 false 的灰着，点不了。 */
 @Composable
 internal fun ChoiceChips(
     labels: List<String>,
     selected: Int,
     onClickLabel: (String) -> String,
     firstGlyph: WhaleGlyph? = null,
+    enabled: (Int) -> Boolean = { true },
     onSelect: (Int) -> Unit,
 ) {
     Row(
@@ -164,16 +165,17 @@ internal fun ChoiceChips(
     ) {
         labels.forEachIndexed { index, label ->
             val active = index == selected
+            val able = enabled(index)
             val shape = GlassPalette.PillShape
             val press = remember { MutableInteractionSource() }
             // 可见胶囊约 32dp，外层热区补足到 48dp（与角色菜单里的标签胶囊同一写法）；按下的反馈只画在胶囊里，见 [pressMark]。
             Box(
                 Modifier.heightIn(min = G.TOUCH_TARGET_DP.dp)
-                    .clickable(interactionSource = press, indication = null, role = Role.Tab, onClickLabel = onClickLabel(label)) { onSelect(index) }
+                    .clickable(interactionSource = press, indication = null, enabled = able, role = Role.Tab, onClickLabel = onClickLabel(label)) { onSelect(index) }
                     .semantics { this.selected = active },
                 contentAlignment = Alignment.Center,
             ) {
-                val ink = if (active) GlassPalette.filterChipSelectedInk() else GlassPalette.Ink2
+                val ink = if (active) GlassPalette.filterChipSelectedInk() else if (able) GlassPalette.Ink2 else GlassPalette.Ink3
                 Row(
                     Modifier.pressMark(press, shape)
                         .background(if (active) GlassPalette.filterChipSelectedBg() else GlassPalette.filterChipBg())

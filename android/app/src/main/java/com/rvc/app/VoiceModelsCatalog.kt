@@ -27,6 +27,9 @@ internal object VoiceModelsCatalog {
 
     /** 一页 25 行，每行都塞着好几幅图标，实测最多一百来 KB。 */
     const val SEARCH_BYTES = 1024 * 1024
+
+    /** 一个音色的网页实测不到 100 KB。 */
+    const val PAGE_BYTES = 2 * 1024 * 1024
     private const val MAX_ROWS = 100
     private const val MAX_TITLE = 200
     private const val OWNER = "voice-models"
@@ -34,7 +37,8 @@ internal object VoiceModelsCatalog {
     /** 没留名字的，它都写成这个。 */
     private const val NOBODY = "Community"
 
-    fun apiUrl(raw: String): String? = raw.takeIf { it == SEARCH }
+    /** 只有搜索的地址，和音色自己的网页。 */
+    fun apiUrl(raw: String): String? = raw.takeIf { it == SEARCH || it == page(it.substringAfterLast('/')) }
 
     private val number = Regex("[A-Za-z0-9_-]{1,64}")
 
@@ -171,6 +175,8 @@ internal object VoiceModelsCatalog {
 internal class VoiceModelsDesk(
     private val now: () -> Long = System::currentTimeMillis,
     private val pause: suspend (Long) -> Unit = { delay(it) },
+    /** 要一个音色的网页，没有这一页给空的。 */
+    private val visit: suspend (id: String) -> String = { "" },
     private val request: suspend (form: String) -> String,
 ) {
     private class Kept(val result: ModelScopeCatalog.SearchResult, val at: Long)
@@ -190,29 +196,33 @@ internal class VoiceModelsDesk(
     suspend fun search(phrase: String, page: Int): ModelScopeCatalog.SearchResult = turn.withLock {
         val key = phrase.trim().lowercase(Locale.ROOT) to page
         val before = kept[key]?.takeIf { now() - it.at in 0 until PlazaHeld.FRESH_MS }
-        before?.result ?: ask(phrase, page).also { if (!it.failed) kept[key] = Kept(it, now()) }
+        if (before != null) return@withLock before.result
+        val form = VoiceModelsCatalog.form(phrase, page)
+        VoiceModelsCatalog.parse(ask(RETRIES) { request(form) }, phrase, page).also { if (!it.failed) kept[key] = Kept(it, now()) }
     }
 
-    private suspend fun ask(phrase: String, page: Int): ModelScopeCatalog.SearchResult {
+    /** 一个音色的网页。用户点了才来要，要一次就是一次；它嫌太勤，就和搜索一起歇着。 */
+    suspend fun page(id: String): String = turn.withLock { ask(0) { visit(id) } }
+
+    private suspend fun ask(retries: Int, say: suspend () -> String): String {
         rest?.takeIf { now() in it.from until it.until }?.let { throw IOException(it.why) }
         rest = null
-        val form = VoiceModelsCatalog.form(phrase, page)
         var tries = 0
         while (true) {
             val soon = asked?.let { it + GAP_MS - now() } ?: 0L
             if (soon in 1..GAP_MS) pause(soon)
             try {
                 val body = try {
-                    request(form)
+                    say()
                 } finally {
                     asked = now()
                 }
                 refusals = 0
-                return VoiceModelsCatalog.parse(body, phrase, page)
+                return body
             } catch (e: HttpRefused) {
                 if (e.code !in BUSY) throw e
                 val wait = maxOf(FIRST_WAIT_MS shl tries, e.waitMs ?: 0L)
-                if (tries == RETRIES || wait > LONGEST_WAIT_MS) {
+                if (tries == retries || wait > LONGEST_WAIT_MS) {
                     val quiet = maxOf(FIRST_REST_MS shl minOf(refusals++, 8), e.waitMs ?: 0L).coerceAtMost(LONGEST_REST_MS)
                     rest = Rest(now(), now() + quiet, TOO_OFTEN)
                     throw IOException(TOO_OFTEN, e)

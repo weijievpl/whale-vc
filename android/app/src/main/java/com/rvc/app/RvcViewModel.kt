@@ -147,6 +147,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** 去「文件变声」：先把实时变声停下，两边用的是同一套模型。 */
     fun goOffline() {
         ReplayPlayer.stop()
+        SamplePlayer.stop()
         _fitHint.value = null
         if (_halActive.value || AppAudioPreview.isRunning()) setHalActive(false)
         _offlineAsked.value = true
@@ -1607,11 +1608,17 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             val dir = File(task.app.cacheDir, "modelzip")
             try {
                 endOfZip(task, "${file.metadata.source.name.lowercase()}/${file.metadata.name}".take(120), open = true) {
+                    var note: String? = null
+                    var percent = 0
                     val zip = try {
                         ModelHubNetwork.downloadModelScopeArchive(
                             file, dir, ModelHubNetwork.partsDir(task.app.cacheDir),
                             checkActive = { if (task.isCancelled()) throw PthImportCancelled() },
-                            onProgress = { done, total -> showProgress("正在下载压缩包…", ArchiveProgress.downloading(done, total)) },
+                            say = { said -> note = said; said?.let { showProgress(it, percent) } },
+                            onProgress = { done, total ->
+                                percent = ArchiveProgress.downloading(done, total)
+                                showProgress(note ?: "正在下载压缩包…", percent)
+                            },
                         )
                     } catch (e: Exception) {
                         if (e !is PthImportCancelled) repos.forget(card)
@@ -2170,6 +2177,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         !_downloading.value && !roleDeletionInProgress && !PreviewSession.isDiagActive()
     private var voiceStopJob: kotlinx.coroutines.Job? = null
 
+    /** 听一段 VoiceModels 的样音。正在变声、正要开始变声的时候不放，两边会抢喇叭和麦克风。 */
+    internal fun listen(card: ModelScopeCatalog.ModelCard) {
+        val live = voiceStartJob?.isActive == true || AppAudioPreview.isRunning()
+        SamplePlayer.toggle(getApplication(), card, if (live) "正在变声，停下来以后再试听" else null)
+    }
+
     /** 先启动本机变声，再按当前模式和授权状态自动建立注入。 */
     fun setHalActive(active: Boolean, forceStop: Boolean = false) {
         UiFrameContext.noteAction(if (active) "开始变声" else "停止变声", android.os.SystemClock.uptimeMillis())
@@ -2185,6 +2198,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
           RvcDiagnostics.record("ViewModel.setHalActive active=$active")
+        // 不等变声真的跑起来：一点开始，样音就停。
+        if (active) SamplePlayer.stop()
         // 【v0.3.6 边界修复】用户主动停止变声时，必须清掉"因后台挂起"的标记。
         // T-101：新的一次启动 / 停止都清掉上一次的启动失败状态。
         _engineStartError.value = null
@@ -2225,6 +2240,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 pendingStop?.join()
                 // 试衣间占着麦克风和一台引擎，先请它让出来。
                 fitting.vacate()
+                SamplePlayer.quiet()
             } else {
                 pendingStart?.join()
                 pendingInjection?.join()

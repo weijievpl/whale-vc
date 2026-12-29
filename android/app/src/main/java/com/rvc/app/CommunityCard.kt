@@ -51,7 +51,7 @@ import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
- * 社区里搜到的一个仓库：谁做的、是什么、从哪来、能不能用，右上角的星可以收藏。不配封面图，也没有播放键——还没下载，没有可放的声音。
+ * 社区里搜到的一个仓库：谁做的、是什么、从哪来、能不能用，右上角的星可以收藏。不配封面图；VoiceModels 自己做了样音的，多一条试听（[SampleBar]）。
  * 作者没写的（简介、许可、下载量）就不写，不拿套话补。
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -68,6 +68,8 @@ internal fun CommunityCard(
     /** 这位作者折着的别的音色，见 [PlazaView.folds]。 */
     fold: CommunityRanking.Fold? = null,
     onFold: () -> Unit = {},
+    /** 听这一张、或者框里哪一个的样音。 */
+    onListen: (ModelScopeCatalog.ModelCard) -> Unit = {},
 ) {
     val shape = RoundedCornerShape(GlassPalette.coverCardRadius().dp)
     val interaction = remember { MutableInteractionSource() }
@@ -106,7 +108,8 @@ internal fun CommunityCard(
         FlowRow(Modifier.padding(end = 16.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             tags.forEach { HueTag(it.text, it.hue) }
         }
-        if (fold != null) FoldedVoices(fold, dated, onFold, onOpen)
+        SampleBar(card, { onListen(card) }, Modifier.padding(end = 16.dp))
+        if (fold != null) FoldedVoices(fold, dated, onFold, onOpen, onListen)
     }
 }
 
@@ -114,7 +117,7 @@ private fun openLabel(card: ModelScopeCatalog.ModelCard) = if (card.outside) "�
 
 /** 「这位作者还有几个」，点开就在按钮底下的框里摆出来：列表别处不会再有，也不夹着别人的。 */
 @Composable
-private fun FoldedVoices(fold: CommunityRanking.Fold, dated: Boolean, onFold: () -> Unit, onOpen: (ModelScopeCatalog.ModelCard) -> Unit) {
+private fun FoldedVoices(fold: CommunityRanking.Fold, dated: Boolean, onFold: () -> Unit, onOpen: (ModelScopeCatalog.ModelCard) -> Unit, onListen: (ModelScopeCatalog.ModelCard) -> Unit) {
     val still = LocalGlassReduceMotion.current
     Column {
         ModelActionPill(CommunityCardText.fold(fold), onClick = onFold)
@@ -132,7 +135,8 @@ private fun FoldedVoices(fold: CommunityRanking.Fold, dated: Boolean, onFold: ()
                 fold.rest.take(room).forEachIndexed { index, card ->
                     key(card.key) {
                         if (index > 0) WhaleHairline(Modifier.padding(horizontal = 12.dp))
-                        FoldedVoice(card, dated) { onOpen(card) }
+                        FoldedVoice(card, dated, { onListen(card) }) { onOpen(card) }
+                        SampleMore(card, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp))
                     }
                 }
                 val left = fold.count - room
@@ -144,7 +148,7 @@ private fun FoldedVoices(fold: CommunityRanking.Fold, dated: Boolean, onFold: ()
 
 /** 框里的一个音色：一枚声纹、名字和一行说明。同一位作者的，不用每行再写一遍是谁。 */
 @Composable
-private fun FoldedVoice(card: ModelScopeCatalog.ModelCard, dated: Boolean, onOpen: () -> Unit) {
+private fun FoldedVoice(card: ModelScopeCatalog.ModelCard, dated: Boolean, onListen: () -> Unit, onOpen: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
             .clickable(role = Role.Button, onClickLabel = openLabel(card), onClick = onOpen)
@@ -153,12 +157,13 @@ private fun FoldedVoice(card: ModelScopeCatalog.ModelCard, dated: Boolean, onOpe
     ) {
         RepoBadge(card, 28.dp)
         Spacer(Modifier.width(12.dp))
+        val title = remember(card) { VoiceTitles(card).ofRepo().text }
         Column(Modifier.weight(1f)) {
-            val title = remember(card) { VoiceTitles(card).ofRepo().text }
             Text(title, color = GlassPalette.Ink, fontSize = WhaleType.Callout, fontWeight = FontWeight(600), maxLines = 1, overflow = TextOverflow.Ellipsis)
             val brief = remember(card, dated) { CommunityCardText.brief(card, dated) }
             if (brief != null) Text(brief, color = GlassPalette.Ink2, fontSize = WhaleType.Micro, style = WhaleType.Tabular, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        SampleKey(card, title, onListen)
     }
 }
 

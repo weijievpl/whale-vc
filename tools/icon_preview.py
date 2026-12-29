@@ -15,7 +15,7 @@ import zlib
 import struct
 import numpy as np
 
-TOK = re.compile(r"[MLHVCQAZmlhvcqa z]|-?\d*\.?\d+(?:e-?\d+)?")
+TOK = re.compile(r"[MLHVCQAZmlhvca z]|-?\d*\.?\d+(?:e-?\d+)?")
 
 
 def parse(d):
@@ -57,7 +57,7 @@ def parse(d):
                 b = ((1 - s) ** 3 * p0 + 3 * (1 - s) ** 2 * s * p1
                      + 3 * (1 - s) * s ** 2 * p2 + s ** 3 * p3)
                 cur.append((b[0], b[1]))
-        elif cmd in "Qq":
+        elif cmd == "Q":
             x1, y1, x, y = [float(toks[i + k]) for k in range(4)]; i += 4
             p0 = np.array(cur[-1]); p1 = np.array([x1, y1]); p2 = np.array([x, y])
             for s in np.linspace(0, 1, 21)[1:]:

@@ -44,7 +44,9 @@ class VoiceModelsCatalogTest {
         assertEquals("名字里都写着 RVC，等于没写：要最新的", "page=1&search=", VoiceModelsCatalog.form("RVC", 1))
         assertEquals("词里的记号不能变成别的参数", "page=3&search=hu%20tao%26page%3D9", VoiceModelsCatalog.form(" hu tao&page=9 ", 3))
         assertEquals(VoiceModelsCatalog.SEARCH, VoiceModelsCatalog.apiUrl("https://voice-models.com/fetch_data.php"))
-        for (no in listOf("https://voice-models.com/", "http://voice-models.com/fetch_data.php", "https://voice-models.com.evil.example/fetch_data.php", "")) assertNull(no, VoiceModelsCatalog.apiUrl(no))
+        for (no in listOf("https://voice-models.com/", "http://voice-models.com/fetch_data.php", "https://voice-models.com.evil.example/fetch_data.php", "",
+            "https://voice-models.com/model/", "https://voice-models.com/model/a/b", "https://voice-models.com/model/a?x=1", "https://voice-models.com/creator/a", "http://voice-models.com/model/a")) assertNull(no, VoiceModelsCatalog.apiUrl(no))
+        assertEquals("音色自己的网页可以看，样音写在那里", "https://voice-models.com/model/a_B-1", VoiceModelsCatalog.apiUrl("https://voice-models.com/model/a_B-1"))
         assertNull("它自己不放文件，也就不从它那下", ModelHubNetwork.fileAddress(CommunitySource.VOICE_MODELS, "https://voice-models.com/a.zip"))
     }
 
@@ -313,6 +315,28 @@ class VoiceModelsCatalogTest {
         far.clock += VoiceModelsDesk.LONGEST_REST_MS
         far.fails()
         assertEquals(2, far.forms.size)
+    }
+
+    /** 看一个音色的网页和搜索排同一个队：隔一会儿、不重试，它说太勤了就一起歇着。 */
+    @Test fun lookingAtOneVoiceFollowsTheSameManners() = runBlocking {
+        val visits = ArrayList<String>()
+        var clock = 1_800_000_000_000L
+        val waits = ArrayList<Long>()
+        var refuse = false
+        var searches = 0
+        val desk = VoiceModelsDesk(
+            now = { clock }, pause = { waits += it; clock += it },
+            visit = { id -> visits += id; if (refuse) throw HttpRefused(429, null, "VoiceModels请求失败（HTTP 429）") else "网页 $id" },
+        ) { searches++; answer(row("a", "Alice", zip)) }
+        desk.search("x", 1)
+        assertEquals("网页 a", desk.page("a"))
+        assertEquals("和上一句隔开", listOf(VoiceModelsDesk.GAP_MS), waits)
+        refuse = true
+        clock += VoiceModelsDesk.GAP_MS
+        assertEquals(VoiceModelsDesk.TOO_OFTEN, runCatching { desk.page("b") }.exceptionOrNull()?.message)
+        assertEquals("不自己重来", listOf("a", "b"), visits)
+        assertEquals(VoiceModelsDesk.TOO_OFTEN, runCatching { desk.search("y", 1) }.exceptionOrNull()?.message)
+        assertEquals("搜索也跟着歇", 1, searches)
     }
 
     @Test fun aLostConnectionIsToldOnceAndRetriedSoon() {
