@@ -168,8 +168,8 @@ class LocalPlazaTest {
                     assertEquals("${source.label} 答了以后", first, plaza.offline)
                 }
                 plaza.settle()
-                end += plaza.now.offline.map { it.key to it.merged }
-                end += plaza.now.cards.map { it.key }.toSet()
+                end.add(plaza.now.offline.map { it.key to it.merged })
+                end.add(plaza.now.cards.map { it.key }.toSet())
             }
             end
         }
