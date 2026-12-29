@@ -96,10 +96,7 @@ class V090OneTapFeaturePolicyTest {
         assertEquals(false, EarbackPolicy.earbackEnabled(muteLocalPlayback = true))
         assertEquals(true, EarbackPolicy.storedEnabledOrDefault(null))
 
-        val viewModel = source("com/rvc/app/RvcViewModel.kt")
-        assertTrue(viewModel.contains("putBoolean(EarbackPolicy.PREFERENCE_KEY, earbackEnabled)"))
-        assertTrue(viewModel.contains("fun setEarbackEnabled(enabled: Boolean)"))
-        assertTrue(viewModel.contains("setMutePlayback(EarbackPolicy.muteLocalPlayback(enabled))"))
+        // 开关怎么走、外放时怎么办，见 EarbackTest。
         val home = source("com/rvc/app/GlassBusScreen.kt")
         val island = source("com/rvc/app/island/IslandConsole.kt")
         assertTrue(home.contains("vm.setEarbackEnabled(!earbackEnabled)"))

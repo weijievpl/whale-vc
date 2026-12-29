@@ -231,6 +231,8 @@ class RvcComposeActivity : ComponentActivity() {
         super.onResume()
         RvcDiagnostics.record("Activity.onResume")
         RvcDiagnostics.recordAudioEnvironment(applicationContext)
+        // 用户可能刚在系统的输出面板里换过设备，那种换法没有插拔通知。
+        Earback.recheck()
         vm.reconcileAfterForeground()
         com.rvc.app.island.IslandOverlayService.reconcile(applicationContext)
         AndroidUiFrameMonitor.attach(window)

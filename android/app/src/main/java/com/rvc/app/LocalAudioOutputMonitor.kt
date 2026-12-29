@@ -10,6 +10,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 
 /** Session-owned local monitor policy. Injection output is deliberately not controlled here. */
@@ -34,9 +35,15 @@ internal class LocalAudioOutputMonitor(
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
-                if (!closed) onMutedChanged(policy.on(LocalAudioSafetyPolicy.Event.ROUTE_BECOMING_NOISY))
+                if (!closed) onMutedChanged(policy.on(LocalAudioSafetyPolicy.Event.ROUTE_BECOMING_NOISY, SystemClock.elapsedRealtime()))
+                Earback.recheck()
             }
         }
+    }
+    private val routeWatcher: (EarbackState) -> Unit = { state ->
+        val before = policy.isMuted()
+        val muted = policy.routeChecked(state.on, SystemClock.elapsedRealtime())
+        if (!closed && muted != before) onMutedChanged(muted)
     }
     private var receiverRegistered = false
     private var focusRequest: AudioFocusRequest? = null
@@ -59,6 +66,7 @@ internal class LocalAudioOutputMonitor(
                 appContext.registerReceiver(noisyReceiver, filter)
             }
             receiverRegistered = true
+            Earback.watch(routeWatcher)
             val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
                     .setAudioAttributes(
@@ -91,6 +99,7 @@ internal class LocalAudioOutputMonitor(
     override fun close() {
         if (closed) return
         closed = true
+        Earback.unwatch(routeWatcher)
         if (receiverRegistered) runCatching { appContext.unregisterReceiver(noisyReceiver) }
         receiverRegistered = false
         val manager = audioManager

@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -62,6 +63,8 @@ import com.rvc.app.ui.design.WhaleGlyphIcon
 import com.rvc.app.ui.design.WhaleHapticPolicy
 import com.rvc.app.ui.design.WhaleTone
 import com.rvc.app.ui.design.rememberWhaleHaptics
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -275,6 +278,9 @@ internal fun BusVoiceDeck(vm: RvcViewModel, voice: RoleInfo?, onOpenAll: () -> U
                 }
             }
         }
+        if (voice != null && voice.pitched) {
+            QuickPitchRow(vm, voice, VoiceParamText.parseKey(key)) { commit(VoiceDial.PITCH, it.toFloat()) }
+        }
         if (voice?.indexed == true) {
             Text(
                 "音色度低一点更自然，高一点更像这个音色",
@@ -283,6 +289,41 @@ internal fun BusVoiceDeck(vm: RvcViewModel, voice: RoleInfo?, onOpenAll: () -> U
                 color = GlassPalette.Ink2,
             )
         }
+    }
+}
+
+/** T-196：「男生原声 / 女生原声」。亮着的那颗就是现在的音调；自己拖到别的位置就都不亮。 */
+@Composable
+private fun QuickPitchRow(vm: RvcViewModel, voice: RoleInfo, key: Int, onPick: (Int) -> Unit) {
+    val meta by vm.roleMeta.collectAsStateWithLifecycle()
+    val picks by vm.pitchPicks.collectAsStateWithLifecycle()
+    val kind by produceState(QuickPitch.Voice.UNSURE, voice, meta[voice.modelId]) {
+        value = withContext(Dispatchers.IO) { vm.voiceKind(voice) }
+    }
+    val hint = remember(kind, key, voice.modelId, picks) { QuickPitch.hint(kind, key, vm.pitchPicked(voice.modelId)) }
+    val haptics = rememberWhaleHaptics()
+    val capsules: @Composable (Modifier) -> Unit = { each ->
+        QuickPitch.Speaker.entries.forEach { speaker ->
+            val shift = QuickPitch.shift(speaker, kind)
+            GlassSelectableCapsule(
+                QuickPitch.text(speaker, kind),
+                selected = shift == key,
+                onClick = {
+                    haptics.picked(already = shift == key)
+                    onPick(shift)
+                },
+                modifier = each,
+            )
+        }
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(start = BusHomeGeometry.CARD_PADDING_DP.dp, end = BusHomeGeometry.CARD_PADDING_DP.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        // 字号调大后一行放不下「（+12）」，和上面的滑杆一样改成一颗一行。
+        if (LocalDensity.current.fontScale > BusHomeGeometry.DECK_STACK_FONT_SCALE) capsules(Modifier.fillMaxWidth())
+        else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { capsules(Modifier.weight(1f)) }
+        hint?.let { Text(it, fontSize = WhaleType.Caption, color = GlassPalette.Ink2) }
     }
 }
 

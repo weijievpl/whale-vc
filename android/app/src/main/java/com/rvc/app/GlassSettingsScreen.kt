@@ -590,7 +590,7 @@ fun GlassSettingsScreen(
             }
         } } }
 
-        // ===== 5. 诊断（运行数据：有界、可关闭、不上传） =====
+        // ===== 5. 诊断（运行数据：有界、可关闭；用户点了上传并确认才会传出去） =====
         StagedPart(built, 3) { GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
             SectionLabel2("诊断")
             val telemetryEnabled by vm.telemetryEnabled.collectAsStateWithLifecycle()
@@ -611,20 +611,22 @@ fun GlassSettingsScreen(
                     title = "记录运行数据",
                     checked = telemetryEnabled,
                     onCheckedChange = vm::setTelemetryEnabled,
-                    note = "只存在这台手机上，不上传",
+                    note = "只存在这台手机上，你不点上传就不会传出去",
                 )
                 WhaleGroupBlock(last = true) {
                     if (developerUnlocked) {
                         LiveLine({ audioTelemetryLine }, color = GlassPalette.Ink2)
                         LiveLine({ uiTelemetryLine })
                     }
+                    ReportKeepRow(vm)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GlassSmallActionButton(
                             text = "分享诊断报告",
                             onClick = {
-                                val report = vm.buildTelemetryReportMarkdown()
-                                val ok = RvcDiagnostics.exportTelemetryMarkdown(settingsContext, report)
-                                vm.postNotice(if (ok) "诊断报告已复制，也可以直接分享文件" else "诊断报告导出失败，请重试")
+                                vm.withReport { report ->
+                                    val ok = RvcDiagnostics.exportTelemetryMarkdown(settingsContext, report)
+                                    vm.postNotice(if (ok) "诊断报告已复制，也可以直接分享文件" else "诊断报告导出失败，请重试")
+                                }
                             },
                             modifier = Modifier.weight(1f),
                         )
@@ -638,6 +640,7 @@ fun GlassSettingsScreen(
                             modifier = Modifier.weight(1f),
                         )
                     }
+                    ReportUploadBlock(vm)
                 }
             }
         } } }

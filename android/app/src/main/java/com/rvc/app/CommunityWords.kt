@@ -220,10 +220,11 @@ internal object CommunityWords {
      * 从仓库名、中文名和作者打的标签里认出来的类别，按 [TERMS] 的先后。
      * 英文要整个单词对上：female 里的 male、Mangle 里的 man 都不算。
      */
-    fun labels(card: ModelScopeCatalog.ModelCard): List<String> {
-        val title = "${card.name} ${card.displayName.orEmpty()}"
+    fun labels(card: ModelScopeCatalog.ModelCard): List<String> = labels("${card.name} ${card.displayName.orEmpty()}", card.tags)
+
+    fun labels(title: String, tags: List<String> = emptyList()): List<String> {
         val chinese = title.lowercase(Locale.ROOT)
-        val english = " " + "$title ${card.tags.joinToString(" ")}".replace(HUMP, " ").replace(OUTSIDE, " ").lowercase(Locale.ROOT) + " "
+        val english = " " + "$title ${tags.joinToString(" ")}".replace(HUMP, " ").replace(OUTSIDE, " ").lowercase(Locale.ROOT) + " "
         // 口语的英文写法只是拿去搜的近似，不能反过来认：名字里有 opera 的不一定是戏腔。
         fun written(term: Term) = if (term.wider.isEmpty()) term.also + term.en.first() else emptyList()
         return TERMS.filter { term -> term.tag && (term.zh.any { it in chinese } || written(term).any { " $it " in english }) }.map { it.label }.distinct()

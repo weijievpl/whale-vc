@@ -13,9 +13,8 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.IBinder
 import android.provider.Settings
-import com.rvc.app.AppAudioPreview
 import com.rvc.app.AppForeground
-import com.rvc.app.EarbackPolicy
+import com.rvc.app.Earback
 import com.rvc.app.RvcAudioService
 import com.rvc.app.WhaleCommandCoordinator
 import com.rvc.app.hotkey.VolumeKeyTransportController
@@ -47,10 +46,8 @@ class IslandOverlayService : Service() {
         super.onCreate()
         if (!BackgroundServiceNotice.promote(this, "悬浮岛控制已就绪")) stopSelf()
         host = FloatingIslandHost(this, onUnavailable = ::onOverlayUnavailable)
-        val earbackEnabled = AppPrefs.of(this, PrefStore.MAIN)
-            .getBoolean(EarbackPolicy.PREFERENCE_KEY, true)
-        AppAudioPreview.muteLocalPlayback = EarbackPolicy.muteLocalPlayback(earbackEnabled)
-        IslandStateBus.update { it.copy(triggerMode = effectiveTriggerMode(this), earbackEnabled = earbackEnabled, autoHideInApp = autoHideInApp(this)) }
+        Earback.attach(this)
+        IslandStateBus.update { it.copy(triggerMode = effectiveTriggerMode(this), earbackEnabled = Earback.state.value.on, autoHideInApp = autoHideInApp(this)) }
         val fallback = WhaleCommandCoordinator.ServiceBackend(this)
         val port = object : WhaleCommandCoordinator.OverlayPort {
             override fun execute(command: IslandCommand): Boolean = when (command) {
