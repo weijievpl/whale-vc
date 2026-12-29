@@ -56,7 +56,7 @@ class LocalPlazaTest {
         when (source) {
             ms -> "https://modelscope.cn/models/$repoId"
             hf -> "https://huggingface.co/$repoId"
-            vm -> "https://voice-models.com/model/${repoId.substringAfter('/')}"
+            else -> "https://voice-models.com/model/${repoId.substringAfter('/')}"
         },
         source = source,
     )
@@ -140,7 +140,7 @@ class LocalPlazaTest {
                 ms -> found(card(ms, "a/one", downloads = 77), card(ms, "a/hutao"))
                 // 仓库名只差大小写；另一个只是名字和文件名像。
                 hf -> found(card(hf, "bob/Two").copy(sole = "KR/hutao.zip"), card(hf, "carol/two").copy(sole = "KR/hutao.zip"))
-                vm -> found(registered("abc123"), registered("abc124"))
+                else -> found(registered("abc123"), registered("abc124"))
             }
         }
         plaza.ask("胡桃")
