@@ -11,7 +11,7 @@ import java.util.Locale
  *
  * 魔搭上起名有中有英，HuggingFace 上几乎都是英文：打「原神」去问 HuggingFace 一个也没有，得换成 genshin。
  * 同一份对照反过来用，就能从英文仓库名里认出「女声」「日语」，写成卡片上的小标签。
- * 收的只有声音类别、语言、作品名和虚构角色（名字在 [CharacterNames]，这里只补外号）；不收真人、作者和仓库，也不替谁说好话。
+ * 拿去搜的只有声音类别、语言、作品名和虚构角色（名字在 [CharacterNames]，这里只补外号）；没有真人、作者和仓库，也不替谁说好话。
  */
 internal object CommunityWords {
     /** 一个说法。[label] 是卡片上的字；[zh]、[en] 是拿去搜的写法，最常用的在前；[also] 是另外认得的英文写法。 */
@@ -26,16 +26,28 @@ internal object CommunityWords {
         val tag: Boolean = true,
         /** 魔搭上没几个作者这么写的口语（「夹子音」），再用这几个常见的中文说法问一遍。 */
         val wider: List<String> = emptyList(),
+        /** 只在卡片上认、不拿去搜的写法。 */
+        val marks: List<String> = emptyList(),
+        /** 几乎没有作者写进名字里的，光问它等于没问，见 [phrases]。 */
+        val rare: Boolean = false,
+        /** 搜它的时候，写着哪几个小标签的往前、往后放，见 [CommunityAim]。 */
+        val weights: Map<String, Int> = emptyMap(),
     )
 
-    private fun voice(zh: String, en: String, also: String = "", tag: Boolean = true) =
-        zh.split(' ').let { Term(it.first(), it, en.split(','), also.split(',').filter(String::isNotEmpty), tag = tag) }
+    private fun voice(zh: String, en: String, also: String = "", tag: Boolean = true, marks: String = "", rare: Boolean = false, weights: Map<String, Int> = emptyMap()) =
+        zh.split(' ').let { Term(it.first(), it, en.split(','), listed(also), tag = tag, marks = listed(marks), rare = rare, weights = weights) }
+
+    private fun listed(words: String) = words.split(',').filter(String::isNotEmpty)
 
     /** 口语里的说法。[label] 是它归在哪一类。 */
     private fun slang(label: String, zh: String, wider: String, en: String, tag: Boolean = true) =
         Term(label, zh.split(' '), en.split(','), tag = tag, wider = wider.split(' '))
 
     private fun work(zh: String, en: String) = zh.split(' ').let { Term(it.first(), it, en.split(','), title = true) }
+
+    private const val FULL_RANGE = "全音域"
+    private const val SINGING = "唱歌"
+    const val DIVA = "虚拟歌姬"
 
     /** 排在前面的先当标签。 */
     val TERMS: List<Term> = listOf(
@@ -87,14 +99,29 @@ internal object CommunityWords {
         voice("动漫 二次元 动画 番剧", "anime,vtuber", also = "manga"),
         voice("虚拟主播", "vtuber,hololive", also = "hololive"),
         voice("卡通", "cartoon"),
-        voice("唱歌 歌声 演唱", "sing,song,vocal", also = "singing,singer,song,songs,vocal"),
-        slang("唱歌", "全音域 宽音域", "唱歌 演唱", "singing,vocal"),
+        // T-194：「全音域」说的是高低音都稳，不是唱歌，更不是虚拟歌姬，三样分开。
+        voice(
+            "全音域 宽音域", "full range,wide range", also = "fullrange,wide range", rare = true,
+            weights = mapOf(FULL_RANGE to 3, SINGING to -2, DIVA to -2),
+        ),
+        // 对方按字母找，sing 搜得到的已经包括 singing。
+        voice(
+            "唱歌 歌声 演唱", "sing,song,vocal", also = "singing,singer,song,songs,vocal", marks = "cover,covers",
+            weights = mapOf(DIVA to 4, SINGING to 3),
+        ),
+        // 初音未来、洛天依只在卡片上认：打这两个名字是在找这个角色，照角色去搜。
+        Term(
+            DIVA, listOf("歌姬", "虚拟歌姬", "虚拟歌手"), listOf("vocaloid", "utau", "sing"), wider = listOf(SINGING),
+            marks = listOf("初音未来", "洛天依", "vocaloid", "utau", "utauloid", "virtual singer", "hatsune", "luo tianyi", "luotianyi"),
+            weights = mapOf(DIVA to 4, SINGING to 2, FULL_RANGE to -1),
+        ),
         slang("唱歌", "翻唱", "唱歌 演唱", "sing,cover"),
         slang("唱歌", "戏腔 戏曲 京剧", "唱歌", "opera,sing"),
         slang("唱歌", "古风 国风", "唱歌 演唱", "ancient,sing", tag = false),
-        slang("唱歌", "清唱", "唱歌 演唱", "acapella,sing", tag = false),
+        slang("唱歌", "清唱", "唱歌 演唱", "acapella,sing"),
+        // 「高音质」里也有「高音」，写成小标签会认错。
         slang("唱歌", "高音 海豚音", "唱歌 女声", "soprano,sing", tag = false),
-        slang("唱歌", "说唱 饶舌", "唱歌", "rap,sing", tag = false),
+        slang("唱歌", "说唱 饶舌", "唱歌", "rap,sing"),
         voice("歌手", "singer", tag = false),
         voice("旁白 解说 播音", "narrator,announcer", also = "announcer"),
         slang("旁白", "播音腔 新闻腔 新闻", "播音 解说", "news,announcer", tag = false),
@@ -138,20 +165,39 @@ internal object CommunityWords {
     /**
      * 打的这几个字，向 [source] 该问哪几句。全是认得的词（中间夹着英文名字也行）时换成两种写法各问一遍；
      * 里面有不认得的中文，就返回 null，原样去搜。
+     *
+     * 「全音域」这种 [Term.rare] 的，三家的名字里一个也没有（2026-12-29 实测过）：原话照问，再把别的字单独问一遍；
+     * 一个别的字都没有，就把 RVC 音色都摆出来。没有谁这么写这件事，由 [CommunityResults.unsaid] 说清楚。
      */
     fun phrases(words: String, source: CommunitySource): List<String>? {
         val parts = read(words) ?: return null
+        if (parts.none { it.term != null }) return null
+        val whole = asked(parts, source)
+        val rest = parts.filterNot { it.term?.rare == true }
+        if (rest.size == parts.size) return whole.take(MAX_PHRASES)
+        val besides = if (rest.isEmpty()) listOf(ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY) else asked(rest, source)
+        return (whole.take(if (source == CommunitySource.VOICE_MODELS) 1 else RARE_PHRASES) + besides).distinct().take(if (source == CommunitySource.VOICE_MODELS) MAX_PLAIN else MAX_PHRASES)
+    }
+
+    /** 搜这几个字的人要的是哪一类；看不出来的为 [CommunityAim.NONE]。 */
+    fun aim(words: String): CommunityAim {
+        val terms = read(words).orEmpty().mapNotNull { it.term }
+        val weights = LinkedHashMap<String, Int>()
+        for (term in terms) for ((label, weight) in term.weights) weights[label] = (weights[label] ?: 0) + weight
+        return if (weights.isEmpty()) CommunityAim.NONE else CommunityAim(weights, rare = terms.firstOrNull { it.rare }?.label)
+    }
+
+    private fun asked(parts: List<Part>, source: CommunitySource): List<String> {
         val terms = parts.mapNotNull { it.term }
-        if (terms.isEmpty()) return null
         val chinese = listOf(parts.joinToString(" ") { part -> if (part.term == null || part.chinese) part.said else part.term.zh.first() }) + (parts.singleOrNull()?.term?.wider.orEmpty())
-        val english = if (parts.size == 1) listOfNotNull(parts.single().said.takeIf { !parts.single().chinese }) + terms.single().en
+        val english = if (parts.size == 1) listOfNotNull(parts.single().said.takeIf { !parts.single().chinese }) + terms.singleOrNull()?.en.orEmpty()
         // 单独再问一次的：先问是谁，再问出自哪里。
         else listOf(parts.joinToString(" ") { it.term?.en?.first() ?: it.said }) + terms.filter { it.title }.sortedBy { it.tag }.map { it.en.first() }
         return when (source) {
             CommunitySource.MODELSCOPE -> chinese.map { "RVC $it" } + english.map { "rvc $it" }
             CommunitySource.HUGGINGFACE -> english.map { "rvc $it" }
             CommunitySource.VOICE_MODELS -> plain(parts)
-        }.distinct().take(MAX_PHRASES)
+        }.distinct()
     }
 
     /**
@@ -177,6 +223,9 @@ internal object CommunityWords {
     fun withoutRvc(words: String): String = words.replace(RVC_WORD, " ").replace(Regex("\\s+"), " ").trim().ifEmpty { ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY }
 
     private const val MAX_PHRASES = 5
+
+    /** 几乎没人写的那句，原话最多问这么多遍，剩下的留给别的字。 */
+    private const val RARE_PHRASES = 3
 
     /** 逐段认；认不出的英文单词原样留着，认不出的中文返回 null。 */
     private fun read(words: String): List<Part>? {
@@ -216,6 +265,9 @@ internal object CommunityWords {
     private val HUMP = Regex("(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z]{3})(?=[0-9])")
     private val OUTSIDE = Regex("[^A-Za-z0-9]+")
 
+    /** 名字里正好带着「歌姬」两个字的角色，不是唱歌的。 */
+    private const val UTAHIME = "庵歌姬"
+
     /**
      * 从仓库名、中文名和作者打的标签里认出来的类别，按 [TERMS] 的先后。
      * 英文要整个单词对上：female 里的 male、Mangle 里的 man 都不算。
@@ -223,10 +275,24 @@ internal object CommunityWords {
     fun labels(card: ModelScopeCatalog.ModelCard): List<String> = labels("${card.name} ${card.displayName.orEmpty()}", card.tags)
 
     fun labels(title: String, tags: List<String> = emptyList()): List<String> {
-        val chinese = title.lowercase(Locale.ROOT)
+        val chinese = title.lowercase(Locale.ROOT).replace(UTAHIME, " ")
         val english = " " + "$title ${tags.joinToString(" ")}".replace(HUMP, " ").replace(OUTSIDE, " ").lowercase(Locale.ROOT) + " "
         // 口语的英文写法只是拿去搜的近似，不能反过来认：名字里有 opera 的不一定是戏腔。
-        fun written(term: Term) = if (term.wider.isEmpty()) term.also + term.en.first() else emptyList()
-        return TERMS.filter { term -> term.tag && (term.zh.any { it in chinese } || written(term).any { " $it " in english }) }.map { it.label }.distinct()
+        fun written(term: Term) = term.marks + if (term.wider.isEmpty()) term.also + term.en.first() else emptyList()
+        return TERMS.filter { term ->
+            term.tag && (term.zh.any { it in chinese } || written(term).any { if (CommunityTopic.chinese(it)) it in chinese else " $it " in english })
+        }.map { it.label }.distinct()
+    }
+}
+
+/**
+ * 搜的人要的是哪一类。[weights] 是卡片上写着哪个小标签就加多少、减多少；没写着的都是 0。
+ * [rare] 是几乎没有作者会写的那个说法：一张卡上都没写着时，要照实说。
+ */
+data class CommunityAim(val weights: Map<String, Int> = emptyMap(), val rare: String? = null) {
+    fun of(card: ModelScopeCatalog.ModelCard): Int = if (weights.isEmpty()) 0 else CommunityWords.labels(card).sumOf { weights[it] ?: 0 }
+
+    companion object {
+        val NONE = CommunityAim()
     }
 }

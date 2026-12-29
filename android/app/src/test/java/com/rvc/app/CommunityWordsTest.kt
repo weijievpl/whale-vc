@@ -6,6 +6,7 @@ package com.rvc.app
 
 import com.rvc.app.CommunitySource.HUGGINGFACE
 import com.rvc.app.CommunitySource.MODELSCOPE
+import com.rvc.app.CommunitySource.VOICE_MODELS
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -35,12 +36,42 @@ class CommunityWordsTest {
         assertEquals("最长的先认：是星穹铁道，不是别的", "rvc star rail", CommunityWords.phrases("星穹铁道", HUGGINGFACE)!!.first())
     }
 
-    /** 魔搭上没有谁把「全音域」写进名字里，写的是唱歌、演唱（2026-12-28 实测过）。 */
+    /** T-194：全音域说的是高低音都稳，不拿唱歌去凑。三家都没有谁这么写（2026-12-29 实测过），所以再把 RVC 音色都问一遍。 */
+    @Test fun fullRangeIsAskedOnItsOwnNotAsSinging() {
+        assertEquals(listOf("RVC 全音域", "rvc full range", "rvc wide range", "RVC"), CommunityWords.phrases("全音域", MODELSCOPE))
+        assertEquals("打的是宽音域，就问宽音域", "RVC 宽音域", CommunityWords.phrases("宽音域", MODELSCOPE)!!.first())
+        assertEquals(listOf("rvc full range", "rvc wide range", "RVC"), CommunityWords.phrases("全音域", HUGGINGFACE))
+        assertEquals("那家小网站一次只问两句", listOf("full range", "RVC"), CommunityWords.phrases("全音域", VOICE_MODELS))
+        assertEquals("还写了别的字，就把别的字单独问一遍", listOf("rvc genshin full range", "rvc genshin"), CommunityWords.phrases("原神 全音域", HUGGINGFACE))
+        assertEquals(listOf("rvc full range keqing", "rvc keqing"), CommunityWords.phrases("全音域 keqing", HUGGINGFACE))
+        for (source in CommunitySource.entries) for (words in listOf("全音域", "宽音域", "full range", "全音域 女声")) {
+            val asked = CommunityWords.phrases(words, source)!!
+            assertTrue("$words 换成了 $asked", asked.none { line -> listOf("唱歌", "演唱", "sing", "vocal", "utau", "歌姬").any { it in line } })
+        }
+    }
+
+    @Test fun virtualSingersHaveTheirOwnWords() {
+        assertEquals(listOf("RVC 歌姬", "RVC 唱歌", "rvc vocaloid", "rvc utau", "rvc sing"), CommunityWords.phrases("歌姬", MODELSCOPE))
+        assertEquals(listOf("rvc vocaloid", "rvc utau", "rvc sing"), CommunityWords.phrases("虚拟歌姬", HUGGINGFACE))
+        assertEquals(listOf("vocaloid", "utau"), CommunityWords.phrases("虚拟歌姬", VOICE_MODELS))
+        assertEquals("打名字的是在找这个角色", listOf("rvc miku"), CommunityWords.phrases("初音未来", HUGGINGFACE)!!.take(1))
+        assertEquals("名字里带着歌姬两个字的角色，照角色去搜", "rvc iori utahime", CommunityWords.phrases("庵歌姬", HUGGINGFACE)!!.first())
+        assertTrue("点「唱歌」也问得到虚拟歌姬", CommunityTopic.SINGING.asked(HUGGINGFACE).containsAll(listOf("rvc sing", "rvc vocal", "rvc utau")))
+    }
+
+    @Test fun whatIsBeingLookedForIsReadFromTheWords() {
+        val full = CommunityWords.aim("全音域")
+        assertEquals("全音域", full.rare)
+        assertTrue(full.weights.getValue("全音域") > 0 && full.weights.getValue("唱歌") < 0 && full.weights.getValue("虚拟歌姬") < 0)
+        val song = CommunityWords.aim("唱歌")
+        assertTrue("搜唱歌，歌姬和歌手都往前", song.weights.getValue("唱歌") > 0 && song.weights.getValue("虚拟歌姬") > 0 && song.rare == null)
+        val diva = CommunityWords.aim("RVC 歌姬").weights
+        assertTrue(diva.getValue("虚拟歌姬") > diva.getValue("唱歌") && diva.getValue("全音域") < 0)
+        assertEquals("夹着别的字也看得出来", full, CommunityWords.aim("原神 全音域"))
+        for (plain in listOf("原神", "女声", "刻晴", "keqing", "隔壁老王", "", "RVC")) assertEquals(plain, CommunityAim.NONE, CommunityWords.aim(plain))
+    }
+
     @Test fun wordsFromEverydaySpeechAreAskedTheWayAuthorsWrite() {
-        val full = CommunityWords.phrases("全音域", MODELSCOPE)!!
-        assertEquals("自己打的那句也还在", "RVC 全音域", full.first())
-        assertTrue("$full", full.containsAll(listOf("RVC 唱歌", "RVC 演唱", "rvc singing", "rvc vocal")))
-        assertEquals(listOf("rvc singing", "rvc vocal"), CommunityWords.phrases("全音域", HUGGINGFACE))
         for (word in "萝莉 少女 萌妹 御姐 少年 正太 大叔 温柔 甜美 翻唱 戏腔 夹子音".split(' ')) {
             val here = CommunityWords.phrases(word, MODELSCOPE)!!
             assertEquals("RVC $word", here.first())
@@ -94,7 +125,7 @@ class CommunityWordsTest {
         assertEquals("一个中文词只归一处", said.size, said.toSet().size)
         for (term in CommunityWords.TERMS) for (word in term.zh) for (source in CommunitySource.entries) {
             val phrases = CommunityWords.phrases(word, source)!!
-            assertTrue("$word $phrases", phrases.size in 1..5 && phrases.all { it.startsWith("rvc ", ignoreCase = true) == (source != CommunitySource.VOICE_MODELS) && ModelScopeCatalog.readInput(it) is ModelScopeCatalog.Input.Words })
+            assertTrue("$word $phrases", phrases.size in 1..5 && phrases.filterNot { it == "RVC" }.all { it.startsWith("rvc ", ignoreCase = true) == (source != CommunitySource.VOICE_MODELS) && ModelScopeCatalog.readInput(it) is ModelScopeCatalog.Input.Words })
             if (source != MODELSCOPE) assertTrue("$word 换成的都是英文", phrases.all { line -> line.all { it.code < 128 } })
         }
     }
@@ -115,6 +146,22 @@ class CommunityWordsTest {
         assertEquals(emptyList<String>(), labels("Childish-Gambino-RVC"))
         assertEquals("说了等于没说的不当标签", emptyList<String>(), labels("rvc-game-character-music"))
         assertEquals("有 opera 的不一定是戏腔", emptyList<String>(), labels("Phantom-Of-The-Opera"))
-        assertEquals("一类只写一遍", listOf("女声", "唱歌"), CommunityWords.labels(card("x", "少女音 御姐音 女声 全音域翻唱")))
+        assertEquals("一类只写一遍；全音域和翻唱都写着的，两样都算", listOf("女声", "全音域", "唱歌"), CommunityWords.labels(card("x", "少女音 御姐音 女声 全音域翻唱")))
+    }
+
+    @Test fun fullRangeSingingAndVirtualSingersAreThreeLabels() {
+        fun labels(name: String, title: String? = null, vararg tags: String) = CommunityWords.labels(card(name, title, *tags))
+        assertEquals(listOf("女声", "全音域"), labels("Full-Range-Female-RVC"))
+        assertEquals(listOf("全音域"), labels("x", "宽音域 RVC"))
+        assertEquals("会唱歌不等于全音域", listOf("唱歌"), labels("Jeff-Singing-RVC2"))
+        assertEquals(listOf("唱歌"), labels("Someone-AI-Cover-RVC"))
+        for (diva in listOf("Hatsune-Miku-RVC", "Kasane-Teto-UTAU-RVC-v2", "luotianyi-rvc", "LEON_VOCALOID_RVC")) assertEquals(diva, listOf("虚拟歌姬"), labels(diva))
+        assertEquals(listOf("虚拟歌姬"), labels("x", "洛天依 RVC"))
+        assertEquals("两样都写着", listOf("唱歌", "虚拟歌姬"), labels("VOCALOID-Singing-RVC"))
+        assertEquals("这是一个角色的名字", emptyList<String>(), labels("x", "庵歌姬 RVC"))
+        assertEquals("高音质不是高音", listOf("女声"), labels("x", "高音质女声"))
+        assertEquals("半个单词不算", emptyList<String>(), labels("Undercover-Cop-RVC"))
+        val tags = CommunityCardText.tags(card("Hatsune-Miku-RVC")).map { it.text }
+        assertTrue("$tags：已经写着出处了，不再写一遍差不多的", "虚拟歌手" in tags && "虚拟歌姬" !in tags)
     }
 }

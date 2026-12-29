@@ -34,7 +34,7 @@ class VoiceBadgeTest {
         val expected = listOf(
             card("sweet-girl-rvc") to Kind.FEMALE, card("rvc_x", "御姐音") to Kind.FEMALE,
             card("deep-male-voice") to Kind.MALE, card("x", "低音炮大叔") to Kind.MALE,
-            card("female-singing-voice") to Kind.SONG, card("x", "全音域女声") to Kind.SONG, card("x", null, "singing") to Kind.SONG,
+            card("female-singing-voice") to Kind.SONG, card("x", "全音域女声") to Kind.FEMALE, card("x", "虚拟歌姬") to Kind.SONG, card("teto-utau-rvc") to Kind.SONG, card("x", null, "singing") to Kind.SONG,
             card("rvc-models") to Kind.SET, card("Anime_Voices") to Kind.SET, card("x", "原神全角色") to Kind.SET, card("x", "女声合集") to Kind.SET,
             card("male-and-female-rvc") to Kind.SET,
         )

@@ -366,6 +366,40 @@ class RepoVoicesTest {
         assertEquals(emptyList<String>(), found("没有这个"))
     }
 
+    /** T-194 的 20 条：`(From_作品)`、落在末尾的 From、打错的 epoch。后一半是不能误伤的。 */
+    @Test fun whereItIsFromIsNotPartOfTheName() {
+        val wanted = mapOf(
+            "Ai Hoshino From" to "星野爱 · Ai Hoshino | 我推的孩子",
+            "Ai_Hoshino_(From_Oshi_no_Ko)_(RVC_v2)_300_Epoch" to "星野爱 · Ai Hoshino | 我推的孩子 | v2 | 300ep",
+            "Bandit_Heeler_(From_Bluey)_(RVC)_500_Epoch" to "Bandit Heeler | Bluey | 500ep",
+            "Kita_Ikuyo_(From_Bocchi_The_Rock)_(RVC_V2)_300_Epochs" to "喜多郁代 · Kita Ikuyo | 孤独摇滚！ | v2 | 300ep",
+            "Kurt_Cobain_(From_Nirvana)_(RVC_v2)_150_Epochs" to "Kurt Cobain | Nirvana | v2 | 150ep",
+            "(Forever_[Forevitao]_-_RVC_V2_-_250Epoth)" to "Forever Forevitao | v2 | 250ep",
+            "250Epoth" to "250Epoch | 250ep",
+            "Epoth" to "Epoch",
+            "epohs" to "Epochs",
+            "Tord_Larsson(tord_from_eddsworld)_2004-2008" to "Tord Larsson 2004 2008 | eddsworld",
+            "Ai Hoshino From The" to "星野爱 · Ai Hoshino | 我推的孩子",
+            "FromSoftware_RVC_v2" to "FromSoftware | v2",
+            "Fromage_Fan_RVC_v2" to "Fromage Fan | v2",
+            "Epoch_500_RVC_V2" to "Epoch 500 RVC V2 | v2 | 500ep",
+            "Epoc_Model" to "Epoc",
+            "250_Epoch" to "250 Epoch | 250ep",
+            "From_The_Depths_RVC_V2" to "From The Depths | v2",
+            "A_From_B_RVC_v2" to "A From B | v2",
+            "Epothilone_Model" to "Epothilone",
+            "RVC_V2_250_Epochs" to "RVC V2 250 Epochs | v2 | 250ep",
+            "From" to "From",
+        )
+        for (end in listOf(".pth", ".zip", ".pth.zip")) assertEquals(end, wanted, wanted.mapValues { (name, _) -> read(name + end) })
+    }
+
+    @Test fun aNameThatIsTheSameInChineseIsWrittenOnce() {
+        assertEquals("6LACK | 真人声音 | v2", read("6LACK_RVC_v2.zip"))
+        assertEquals("herobrine | 我的世界", read("minecraft/herobrine.pth"))
+        assertEquals("苦力怕 · creeper | 我的世界", read("minecraft/creeper.pth"))
+    }
+
     /** 六千个文件的仓库真有。两两去比名字的写法在这里要跑几分钟。 */
     @Test fun thousandsOfFilesAreSortedInOneGo() {
         val paths = (1..3_000).flatMap { listOf("pack${it % 40}/Voice${it}_e${100 + it % 400}_s2000.pth", "pack${it % 40}/added_IVF${it}_Flat_nprobe_1_Voice${it}_v2.index") }

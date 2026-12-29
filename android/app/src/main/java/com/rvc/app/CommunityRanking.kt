@@ -67,6 +67,16 @@ internal object CommunityRanking {
     }
 
     /**
+     * 搜的是哪一类，就把写着那一类的往前、写着别一类的往后（[CommunityAim]），只动刚来的这一批。
+     * 「综合」按权重排；按下载、收藏、时间排的，只分「对路、没写、不对路」三段，每一段里还是原来的先后。
+     */
+    fun aimed(batch: List<ModelScopeCatalog.ModelCard>, aim: CommunityAim, sort: ModelScopeCatalog.SortBy): List<ModelScopeCatalog.ModelCard> {
+        if (aim.weights.isEmpty()) return batch
+        val fit = batch.map { it to aim.of(it) }
+        return fit.sortedByDescending { (_, weight) -> if (sort == ModelScopeCatalog.SortBy.OVERALL) weight else weight.compareTo(0) }.map { it.first }
+    }
+
+    /**
      * 「综合」用的分数：下载和收藏取对数，再看有没有索引、写没写 48k、是不是合集、有没有许可。
      * 两家的下载数不是一回事（魔搭是累计，HuggingFace 是近 30 天），所以只在同一家的同一页里比。
      */

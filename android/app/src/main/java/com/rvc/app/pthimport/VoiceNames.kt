@@ -12,7 +12,7 @@ internal object VoiceNames {
     private val extensions = Regex("(\\.(pth|zip|index))+$", RegexOption.IGNORE_CASE)
 
     /** 训练工具加在名字后面的：轮数、步数、版本、采样率。 */
-    private val training = Regex("e\\d{2,}|\\d{2,}e|s\\d{2,}|\\d{2,}s|\\d*epochs?\\d*|\\d*steps?\\d*|best|final|latest|v[12]|\\d{2}k(hz)?|f0|rvc|rmvpe|infer")
+    private val training = Regex("e\\d{2,}|\\d{2,}e|s\\d{2,}|\\d{2,}s|\\d*ep(?:och|oth|oh)s?\\d*|\\d*steps?\\d*|best|final|latest|v[12]|\\d{2}k(hz)?|f0|rvc|rmvpe|infer")
 
     /** 说明不了是谁的声音的名字。 */
     private val vague = setOf(

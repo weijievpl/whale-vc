@@ -24,6 +24,41 @@ class CharacterNamesTest {
         assertTrue("一共 ${CharacterNames.size} 个", CharacterNames.size > 600)
     }
 
+    /** T-194 的 300 个，表里给的每一种英文写法，看到出处时都要认得出来。一行一个：中文名、出处、几种写法。 */
+    @Test fun allThreeHundredNewNamesAreRecognised() {
+        val lines = javaClass.getResourceAsStream("/t194_names.tsv")!!.bufferedReader().readLines().filter { it.isNotBlank() }
+        assertEquals(300, lines.size)
+        val missed = lines.flatMap { line ->
+            val (chinese, work, written) = line.trim().split('\t')
+            written.split(',').filter { who(it, work) != "$chinese/$work" }.map { "$it → ${who(it, work)}，应该是 $chinese/$work" }
+        }
+        assertEquals(emptyList<String>(), missed)
+        assertTrue("原来的一个没少，一共 ${CharacterNames.size} 个", CharacterNames.size >= 1_354)
+    }
+
+    /** 表里不少写法就是平常的英文名或单词，没有出处时一个都不认。 */
+    @Test fun newNamesAnybodyCouldHaveNeedTheirWork() {
+        for (anyone in listOf(
+            "alex", "annie", "alisa", "arnold", "alfred", "al", "ami", "aki", "akira", "ken", "cell", "iso", "vi", "queen", "sun", "moon", "kris", "trunks", "cassidy", "venture", "aurora",
+            "rose", "jennie", "mina", "momo", "sana", "lia", "iu", "suga", "amanda", "adrian", "lily", "jay", "ado", "airy", "the prototype", "forest keeper", "flying dutchman", "madoka",
+        )) assertNull("谁都能叫 $anyone", who(anyone))
+        assertEquals(listOf("安妮/英雄联盟", "肯/街头霸王", "月亮/玩具熊", "金珍妮/K-pop"), listOf(who("annie", "英雄联盟"), who("ken", "街头霸王"), who("moon", "玩具熊"), who("jennie", "K-pop")))
+        assertEquals("写着「动漫/游戏」这种大类的，别的作品里的角色照认", "胡桃/原神", who("hutao", "动漫/游戏"))
+        assertNull("原神的仓库里没有英雄联盟的安妮", who("annie", "原神"))
+    }
+
+    /** 真人只在英文名旁边写上中文名，标明是真人；不帮着搜。 */
+    @Test fun realPeopleAreLabelledButNotLookedUp() {
+        assertEquals("泰勒·斯威夫特/真人声音", who("Taylor Swift"))
+        assertEquals("田柾国/K-pop", who("Jungkook"))
+        for (name in listOf("泰勒·斯威夫特", "泰勒斯威夫特", "田柾国", "李知恩", "碧昂丝")) {
+            assertNull(name, CharacterNames.asked[name])
+            for (source in CommunitySource.entries) assertNull("$name 原样去搜", CommunityWords.phrases(name, source))
+        }
+        assertEquals("虚构角色照旧", listOf("dio brando", "diobrando"), CharacterNames.asked["迪奥·布兰度"])
+        assertEquals("男女主角都问", listOf("stelle", "caelus"), CharacterNames.asked["开拓者"])
+    }
+
     @Test fun oneNameReadsTheSameHoweverItIsWritten() {
         for (name in listOf("Raiden Shogun", "raiden_shogun", "RaidenShogun", "shogun raiden", "RAIDEN-SHOGUN", "new raiden shogun mix")) assertEquals(name, "雷电将军/原神", who(name))
         assertEquals("天童爱丽丝/蔚蓝档案", who("TendouAlice"))

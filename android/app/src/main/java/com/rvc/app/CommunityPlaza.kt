@@ -286,14 +286,14 @@ internal class CommunityPlaza(
     private fun show(ready: PlazaHeld) = _view.update { it.copy(results = ready.results, searching = false, error = why(ready.results)) }
 
     private suspend fun first(query: PlazaQuery) {
-        val got = ask(CommunityResults.of(CommunityTopic.lanes(query.words, sources(query))), query.sort)
+        val got = ask(CommunityResults.of(query.words, sources(query)), query.sort)
         _view.update { it.copy(results = got, searching = false, error = why(got)) }
         keep(query, PlazaHeld(got, now()))
     }
 
     /** 不出声地再问一遍。眼前的先不动，问到了再换；[asked] 是人点的，没问到要说一声。 */
     private suspend fun renew(query: PlazaQuery, asked: Boolean = false) {
-        val fresh = CommunityResults.of(CommunityTopic.lanes(query.words, sources(query))).next(query.sort) { search(it, query.sort) }
+        val fresh = CommunityResults.of(query.words, sources(query)).next(query.sort) { search(it, query.sort) }
         currentCoroutineContext().ensureActive()
         if (fresh.cards.isEmpty()) {
             _view.update { it.copy(old = true) }

@@ -34,7 +34,7 @@ internal object VoiceBadgePolicy {
         /** 里面不止一种声音。 */
         SET(.09f),
 
-        /** 唱歌、全音域。 */
+        /** 唱歌、虚拟歌姬。 */
         SONG(.72f),
         FEMALE(.90f),
         MALE(.58f),
@@ -48,7 +48,7 @@ internal object VoiceBadgePolicy {
     /** 说明不了是哪一类时为 null，环的颜色就全按名字算。[labels] 是 [CommunityWords.labels] 认出来的类别。 */
     fun kindOf(title: String, labels: Collection<String>): Kind? = when {
         SETS.containsMatchIn(voiceDisplayName(title)) || ("女声" in labels && "男声" in labels) -> Kind.SET
-        "唱歌" in labels -> Kind.SONG
+        "唱歌" in labels || CommunityWords.DIVA in labels -> Kind.SONG
         "女声" in labels -> Kind.FEMALE
         "男声" in labels -> Kind.MALE
         else -> null
