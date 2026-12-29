@@ -46,11 +46,14 @@ internal class NativeDecoder private constructor(private var handle: Long, priva
         when (code) {
             DecoderNative.NOT_FINITE -> "声码器算出了非数，这个音色的数值超出半精度范围"
             DecoderNative.NO_MEMORY -> "声码器要的内存分不出来"
+            DecoderNative.BAD_INPUT -> "交给声码器的数据不对"
             else -> "声码器返回 $code"
         },
     )
 
     val bytes: Long get() = DecoderNative.nativeBytes(handle)
+    /** 特征有几个通道。 */
+    val channels: Int get() = shape.features
 
     /**
      * 解 [features]（直接内存，按 [通道][stride] 存放）里从 [from] 起的 [frames] 帧，前 [skip] 帧只算不写，其余写进 [out]。
@@ -64,6 +67,7 @@ internal class NativeDecoder private constructor(private var handle: Long, priva
         features: ByteBuffer, stride: Int, from: Int, frames: Int, keep: Int, pitch: FloatArray, pitchAt: Int, phase: Float,
         start: Long, lineage: Long, out: FloatArray, outAt: Int = 0, skip: Int = 0, noise: Float = 1f,
     ): Boolean {
+        require(features.isDirect) { "特征要放在直接内存里，C++ 才读得到" }
         val code = DecoderNative.nativeDecode(handle, features, shape.features, stride, from, frames, keep, pitch, pitchAt, phase, start, lineage, noise, skip, out, outAt)
         if (code < 0) throw Failed(code)
         return code == 1

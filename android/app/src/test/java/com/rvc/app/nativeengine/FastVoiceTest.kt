@@ -32,6 +32,18 @@ class FastVoiceTest {
         assertNull("原来的模型也没出声，就没法比响度", reject(35, 70, loudness = 0.02f, reference = 0f))
     }
 
+    /** T-192：NPU 开关开着但没用起来，不该再挡着快速声码器。 */
+    @Test fun onlyAnExperimentThatIsReallyRunningKeepsItOut() {
+        fun barred(live: Boolean = true, npu: Boolean = false, precise: Boolean = false, locked: Boolean = true, rate: Int = 48_000) =
+            FastAdmission.barred(live, npu, precise, locked, rate)
+        assertNull(barred())
+        assertTrue(barred(npu = true)!!.contains("NPU"))
+        assertTrue(barred(precise = true)!!.contains("高精度"))
+        assertNotNull(barred(live = false))
+        assertNotNull(barred(locked = false))
+        assertNotNull(barred(rate = 40_000))
+    }
+
     @Test fun itStaysClosedWhenThePhoneIsShortOfMemory() {
         assertNull(FastAdmission.crowded(FastAdmission.FREE_BYTES))
         assertTrue(FastAdmission.crowded(120L shl 20)!!.contains("120 MB"))

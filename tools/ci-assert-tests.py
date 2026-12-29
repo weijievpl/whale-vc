@@ -264,7 +264,8 @@ import xml.etree.ElementTree as ET
 # T-189 PR 1：整个声码器的 C++ 内核，六种真实模板照 ONNX 定义对答案、分块接着解、断开就从头、坏文件不打开、过 ASan 和线程检查
 # T-189 PR 2：导入时做两档共用的半精度权重、装不下就记原因、旧音色重新导入只多一个文件、前半张图切得干净
 # T-189 PR 3：实时引擎接上快速声码器，分块和整段对得上、七种断开之后逐位等于全新的、准入与回退、报告说明走哪条路
-DEFAULT_MIN_TESTS = 3221
+# T-192：特征按 ORT 真实给法（普通内存）喂也解得出、NPU 没用起来不挡快速声码器、没开 NPU 不说回退
+DEFAULT_MIN_TESTS = 3224
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

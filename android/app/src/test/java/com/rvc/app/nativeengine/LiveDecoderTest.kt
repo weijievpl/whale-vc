@@ -43,6 +43,10 @@ class LiveDecoderTest {
     private fun direct(values: FloatArray): ByteBuffer =
         ByteBuffer.allocateDirect(4 * values.size).order(ByteOrder.nativeOrder()).also { it.asFloatBuffer().put(values) }
 
+    /** 和 ORT 1.22 的 `OnnxTensor.getByteBuffer()` 一样：普通内存里的一份拷贝，JNI 拿不到地址。 */
+    private fun fromOrt(values: FloatArray): ByteBuffer =
+        ByteBuffer.allocate(4 * values.size).order(ByteOrder.nativeOrder()).also { it.asFloatBuffer().put(values) }
+
     private fun decoder(tier: Tier, given: Int = tier.len, kind: Int = DecoderNative.FLOAT, pack: DecoderPack.Opened = this.pack) =
         SpanDecoder(NativeDecoder.open(pack, tier.len, 2, kind), tier, given)
 
@@ -50,7 +54,7 @@ class LiveDecoderTest {
     private inner class Window(val tier: Tier, val given: Int, val hop: Long) {
         private val from = (hop * tier.block).toInt()
         val pitchf = pitch.copyOfRange(from, from + NativeRvcEngine.T)
-        val features = direct(FloatArray(shape.features * given) { i ->
+        val features = fromOrt(FloatArray(shape.features * given) { i ->
             z[(i / given) * total + from + NativeRvcEngine.T - given + i % given]
         })
     }
@@ -181,6 +185,35 @@ class LiveDecoderTest {
     }
 
     /** 换音色是换一个声码器：新的从头算，和旧的互不相干；算错一块也不会让下一块接到半截历史上。 */
+    /** T-192：真机上 ORT 给的特征不在直接内存里，C++ 读不到，每一块都返回 -2。 */
+    @Test fun featuresAsOrtHandsThemOverAreDecoded() {
+        val tier = Tier.STANDARD
+        val carry = PhaseCarry()
+        decoder(tier).use { live ->
+            decoder(tier).use { reference ->
+                for (hop in 0L until 3L) {
+                    val w = Window(tier, 35, hop)
+                    assertFalse("和 ORT 给的一样，不是直接内存", w.features.isDirect)
+                    val got = live.take(w, 0L, carry)
+                    assertTrue("真的出了声", got.any { it != 0f })
+                    val same = ByteBuffer.allocateDirect(w.features.capacity()).order(ByteOrder.nativeOrder())
+                    w.features.rewind(); same.put(w.features)
+                    reference.decode(same, w.pitchf, hop, 0L, carry)
+                    assertArrayEquals("放在哪种内存里，声音都一样", reference.wave, live.wave, 0f)
+                    assertEquals(hop > 0, live.continued)
+                    carry.advance(w.pitchf, tier.emittedStart, tier.block)
+                }
+            }
+        }
+        NativeDecoder.open(pack, tier.len, 1, DecoderNative.FLOAT).use { raw ->
+            val w = Window(tier, 35, 0L)
+            val refused = assertThrows(IllegalArgumentException::class.java) {
+                raw.decode(w.features, 35, 0, 35, 0, w.pitchf, 0, 0f, 0L, 0L, FloatArray(35 * NativeRvcEngine.UPP))
+            }
+            assertTrue("直接说清楚，不再只给一个 -2", refused.message!!.contains("直接内存"))
+        }
+    }
+
     @Test fun aNewVoiceAndAFailedBlockAlsoStartClean() {
         val tier = Tier.ADVANCED
         val carry = PhaseCarry()
@@ -198,11 +231,21 @@ class LiveDecoderTest {
                 assertArrayEquals(decoder(tier, pack = other).use { it.take(w, 0L, carry) }, got, 0f)
                 assertFalse("确实是另一个声音", got.contentEquals(first.take(w, 0L, carry)))
             }
-            assertThrows(NativeDecoder.Failed::class.java) { first.decode(ByteBuffer.allocateDirect(16), pitch, 3L, 0L, carry) }
-            val w = Window(tier, 35, 4L)
-            val got = first.take(w, 0L, carry)
-            assertFalse(first.continued)
-            assertArrayEquals(decoder(tier).use { it.take(w, 0L, carry) }, got, 0f)
+            val broken = fromOrt(FloatArray(shape.features * 35) { Float.NaN })
+            val failures = listOf<Pair<Class<out Throwable>, ByteBuffer>>(
+                IllegalArgumentException::class.java to ByteBuffer.allocate(16),
+                NativeDecoder.Failed::class.java to broken,
+            )
+            var hop = 3L
+            for ((kind, features) in failures) {
+                assertThrows(kind) { first.decode(features, Window(tier, 35, hop).pitchf, hop, 0L, carry) }
+                hop++
+                val w = Window(tier, 35, hop)
+                val got = first.take(w, 0L, carry)
+                assertFalse(first.continued)
+                assertArrayEquals(decoder(tier).use { it.take(w, 0L, carry) }, got, 0f)
+                hop++
+            }
         }
         assertThrows(IllegalArgumentException::class.java) { decoder(Tier.POWER_SAVE, given = 35) }
     }

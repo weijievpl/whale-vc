@@ -26,6 +26,29 @@ object BusStatusProjection {
         val tone: Tone,
     )
 
+    /** 执行路径那一行：左边的标签、右边的说明和语气。 */
+    data class EnginePath(val badge: String, val text: String, val tone: WhaleTone)
+
+    /** 开着 NPU 却是 CPU 在算才有话说；没开 NPU 的，用 CPU 就是正常的。[perf] 是引擎自报的状态串。 */
+    fun npuTrouble(perf: String): String? =
+        if (";npu:1" in perf && perf.substringAfter("backend:", "").substringBefore(';') == "CPU") "NPU 没用上" else null
+
+    /** 引擎自报的执行路径怎么说。[trouble] 是没用上加速的原因，没有就不提回退。 */
+    fun enginePath(mode: String?, ctxOk: String?, trouble: String?): EnginePath {
+        val accelerated = mode != null && (mode.contains("HTP", ignoreCase = true) || mode.contains("NPU", ignoreCase = true))
+        val loaded = ctxOk?.split('/')?.map { it.toIntOrNull() }
+        return when {
+            mode == null -> EnginePath("待命", "执行路径 —（引擎未启动）", WhaleTone.NEUTRAL)
+            accelerated && loaded != null && loaded.size == 2 && loaded[0] != null && loaded[0] == loaded[1] ->
+                EnginePath("NPU", "硬件加速 · 已加载 $ctxOk", WhaleTone.ACCENT)
+            accelerated && ctxOk != null -> EnginePath("NPU", "已加载 $ctxOk · ${trouble ?: "有一部分没加载"}", WhaleTone.WARN)
+            accelerated -> EnginePath("NPU", "硬件加速（$mode）", WhaleTone.ACCENT)
+            mode.contains("CPU", ignoreCase = true) && trouble != null -> EnginePath("CPU", "$trouble，这次用 CPU 运算", WhaleTone.DANGER)
+            mode.contains("CPU", ignoreCase = true) -> EnginePath("CPU", UserFacingLabels.executionPath(mode), WhaleTone.NEUTRAL)
+            else -> EnginePath("其他", UserFacingLabels.executionPath(mode), WhaleTone.NEUTRAL)
+        }
+    }
+
     data class InjectTile(
         val value: String,
         val on: Boolean,

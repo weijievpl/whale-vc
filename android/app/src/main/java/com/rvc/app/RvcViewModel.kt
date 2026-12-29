@@ -5498,7 +5498,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         _f0Backend.value = com.rvc.app.nativeengine.F0Choice.preferred(core.prefs)
                         _f0BackendReason.value = null
                         _engineCtxOk.value = null
-                        _engineFailReason.value = null
+                        _engineFailReason.value = BusStatusProjection.npuTrouble(rawInfo)
                     }
                 } else if (!AppAudioPreview.isRunning()) {
                     _engineDetail.value = "—"
