@@ -33,11 +33,14 @@ class SmartPlazaTest {
         root.deleteRecursively()
     }
 
-    /** 名字里带上是哪家、哪句、第几页来的，好认。每张各有各的作者，不会折起来。 */
+    /** 每张是谁传的。平时各有各的作者，不会折起来。 */
+    private var owner: (String) -> String = { it }
+
+    /** 名字里带上是第几家、哪句、第几页来的，好认。 */
     private fun page(ask: CommunityAsk, vararg names: String, last: Boolean = true) = ModelScopeCatalog.SearchResult(
         names.map { name ->
-            val full = "$name-${ask.lane.source.short}-${ask.lane.phrase.replace(' ', '.')}-${ask.page}"
-            ModelScopeCatalog.ModelCard("by.$full/$full", full, "by.$full", null, 1, null, null, emptyList(), null, "https://example.com/$full", source = ask.lane.source)
+            val id = "$name-${ask.lane.source.ordinal}-${ask.lane.phrase.hashCode().toUInt()}-${ask.page}"
+            ModelScopeCatalog.ModelCard("${owner(id)}/$id", id, owner(id), null, 1, null, null, emptyList(), null, "https://modelscope.cn/models/${owner(id)}/$id", source = ask.lane.source)
         },
         emptyList(), received = names.size, next = if (last) null else "to${ask.page + 1}", last = last,
     )
@@ -97,9 +100,10 @@ class SmartPlazaTest {
     }
 
     @Test fun loadingMoreTurnsOnePageAtATime() = app { plaza ->
-        answer = { ask -> page(ask, last = false) }
+        // 全是同一位作者的，后面来的都折起来了：点常用词搜的会替人接着翻，这里不会。
+        owner = { "same" }
+        answer = { ask -> page(ask, "a", "b", "c", last = false) }
         plaza.ask("御姐")
-        answer = { ask -> page(ask, "a", last = false) }
         asked.clear()
         plaza.more()
         plaza.settle()
@@ -148,6 +152,7 @@ class SmartPlazaTest {
     @Test fun oneConditionLessIsAnotherList() {
         val whole = SearchReader.shared.read("温柔的御姐")
         val without = WishEdits().without(whole.wishes.single { it.value == "御姐" })
+        answer = { ask -> if (ask.lane.source == CommunitySource.VOICE_MODELS) page(ask) else page(ask, "a") }
         app { plaza ->
             plaza.ask("温柔的御姐")
             val first = plaza.names
@@ -162,7 +167,7 @@ class SmartPlazaTest {
         app { plaza ->
             plaza.ask("温柔的御姐")
             assertEquals("重启以后也还在，十分钟内不用再问", 0, asked.size)
-            assertEquals(3, plaza.names.size)
+            assertEquals(2, plaza.names.size)
             clock += PlazaHeld.FRESH_MS
             plaza.freshen()
             assertTrue("放久了说一声", plaza.view.value.aged)

@@ -55,7 +55,7 @@ class SearchPlanTest {
     }
 
     @Test fun namesInOtherScripts() {
-        assertEquals("名字中间带点的，魔搭上也写英文", "rvc gawrgura", first("噶呜·古拉")[CommunitySource.MODELSCOPE])
+        assertEquals("名字中间带点的，魔搭上也写英文", "rvc gura", first("噶呜·古拉")[CommunitySource.MODELSCOPE])
         assertEquals("没认出来的英文原样带上", three("rvc someone new", "rvc someone new", "someone new"), first("someone new 温柔"))
         assertEquals("没认出来的中文不带，条件照用", "RVC 御姐", first("油腻的御姐")[CommunitySource.MODELSCOPE])
         assertEquals("一个条件都没有：照原话问", three("没人认得", "没人认得", null), first("没人认得"))

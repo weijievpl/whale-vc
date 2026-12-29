@@ -247,9 +247,10 @@ internal class SearchReader(
         }
         val tokens = ArrayList<Token>()
         var at = text.length
-        while (at > 0) last[at]!!.let {
-            tokens += it
-            at = it.from
+        while (at > 0) {
+            val token = checkNotNull(last[at])
+            tokens += token
+            at = token.from
         }
         tokens.reverse()
         return shy(text, tokens)
