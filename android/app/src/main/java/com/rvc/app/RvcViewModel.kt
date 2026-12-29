@@ -1602,7 +1602,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      * 社区里打包成 .zip 的音色：下载核对完，走和本地压缩包同一条路——拆包、配索引、挨个转换。
      * 下载和安装是同一个任务，随时能取消，离开页面也不断。调用前必须已经让用户确认过许可。
      */
-    fun importCommunityZip(card: ModelScopeCatalog.ModelCard, file: ModelHubNetwork.ModelScopeFile) {
+    internal fun importCommunityZip(order: ImportOrder) {
+        val file = order.main
         startImport("正在下载压缩包…") { task ->
             // 同一时刻只有一个导入，用固定的文件夹：上次中途被杀掉留下的，这次开头就清了。
             val dir = File(task.app.cacheDir, "modelzip")
@@ -1612,7 +1613,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     var percent = 0
                     val zip = try {
                         ModelHubNetwork.downloadModelScopeArchive(
-                            file, dir, ModelHubNetwork.partsDir(task.app.cacheDir),
+                            order, dir, ModelHubNetwork.partsDir(task.app.cacheDir),
                             checkActive = { if (task.isCancelled()) throw PthImportCancelled() },
                             say = { said -> note = said; said?.let { showProgress(it, percent) } },
                             onProgress = { done, total ->
@@ -1621,7 +1622,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                             },
                         )
                     } catch (e: Exception) {
-                        if (e !is PthImportCancelled) repos.forget(card)
+                        if (e !is PthImportCancelled) repos.forget(order.card)
                         throw e
                     }
                     installZip(task, Uri.fromFile(zip), file.metadata.name, { text, pct -> showProgress(text, ArchiveProgress.installing(pct)) }, local = zip)

@@ -123,7 +123,8 @@ internal fun GlassRealModelScreen(
     var showParams by remember { mutableStateOf(false) }
     var pthUri by remember { mutableStateOf<Uri?>(null) }
     var pthName by remember { mutableStateOf("") }
-    var confirmCommunity by remember { mutableStateOf(false) }
+    // 要下的那一份已经定下来，等用户点头。
+    var confirming by remember { mutableStateOf<ImportOrder?>(null) }
     var communityImportJob by remember { mutableStateOf<Job?>(null) }
     var communityImporting by remember { mutableStateOf(false) }
     var communityProgressText by remember { mutableStateOf("正在准备…") }
@@ -613,25 +614,22 @@ internal fun GlassRealModelScreen(
             primary = WhaleDialogAction("选择 .index") { indexPicker.launch(arrayOf("*/*")) },
         )
     }
-    if (confirmCommunity) {
-        val chosen = remember { vm.repos.view.value }
+    confirming?.let { order ->
         // 【第四波 7b】统一弹窗：「取消」在左，「我已核验，开始导入」在右。
         WhaleDialog(
             title = "下载前请确认",
-            message = "这是别人公开的模型。请确认它的来源、许可和你的用途都合规，包括训练用的声音。公开可见不等于可以转发或商用。" +
-                chosen?.picked?.doubt?.let { "\n\n另外，${it.note}。" }.orEmpty(),
-            onDismissRequest = { confirmCommunity = false },
-            secondary = WhaleDialogAction("取消") { confirmCommunity = false },
+            message = order.words(),
+            onDismissRequest = { confirming = null },
+            secondary = WhaleDialogAction("取消") { confirming = null },
             primary = WhaleDialogAction("我已核验，开始导入") {
-                confirmCommunity = false
-                val model = chosen?.card
-                val pth = chosen?.picked?.main
-                val index = chosen?.index
-                if (model != null && pth != null && !pth.sha256.isNullOrBlank()) {
+                confirming = null
+                if (!vm.repos.stands(order)) {
+                    vm.postNotice("仓库里的文件刚刚换过，请看一眼再确认")
+                } else {
                     // 进度在页面底部的任务条上，文件列表挡着就看不见了。
                     vm.repos.close()
-                    if (pth.metadata.kind == ModelScopeCatalog.FileKind.ZIP) {
-                        vm.importCommunityZip(model, pth)
+                    if (order.main.metadata.kind == ModelScopeCatalog.FileKind.ZIP) {
+                        vm.importCommunityZip(order)
                         return@WhaleDialogAction
                     }
                     communityImporting = true
@@ -642,9 +640,7 @@ internal fun GlassRealModelScreen(
                         try {
                             val result = ModelHubNetwork.importModelScopeFiles(
                                 context = context,
-                                card = model,
-                                pth = pth,
-                                index = index,
+                                order = order,
                                 licenseConfirmed = true,
                                 onProgress = { state ->
                                     val pct = state.percent?.coerceIn(0, 100) ?: 0
@@ -658,7 +654,7 @@ internal fun GlassRealModelScreen(
                                 },
                             )
                             val imported = result.imported
-                            if (imported == null) vm.repos.forget(model)
+                            if (imported == null) vm.repos.forget(order.card)
                             vm.postNotice(result.error ?: "已导入，在「我的音色」里")
                             if (imported != null) {
                                 vm.markCommunityVoices(listOf(imported.roleId))
@@ -780,7 +776,7 @@ internal fun GlassRealModelScreen(
     if (showParams && paramsRole != null) {
         VoiceParamsSheet(vm = vm, roleName = paramsRole.name, onDismiss = { showParams = false })
     }
-    RepoSheet(vm, onImport = { if (vm.repos.mayImport()) confirmCommunity = true })
+    RepoSheet(vm, onImport = { confirming = it })
 }
 
 /** 底部浮条自成一个重组范围：任务文字变了只重组这一条，上面的网格不动。 */

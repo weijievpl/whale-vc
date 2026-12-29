@@ -214,8 +214,8 @@ internal data class ImportOrder(
     val refusal: String? get() = CommunityFit.refusal(card, main, index)
 
     /** 确认窗里的字：下的是哪个文件、多大、什么许可、要留意什么。 */
-    fun words(size: String): String = buildString {
-        append("文件：").append(main.metadata.name).append("（").append(size).append("）\n")
+    fun words(): String = buildString {
+        append("文件：").append(main.metadata.name).append("（").append(RepoVoice.size(main, index)).append("）\n")
         append(CommunityCardText.license(card)).append("\n\n")
         doubts.forEach { append("留意：").append(it.note).append("。\n\n") }
         append("这是别人公开的模型。请确认它的来源、许可和你的用途都合规，包括训练用的声音。公开可见不等于可以转发或商用。")

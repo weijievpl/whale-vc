@@ -452,4 +452,10 @@ internal object CommunityCardText {
             else -> said
         }
     }
+
+    /** 仓库页标题下面那一行：来源 · 作者 · 许可。 */
+    fun origin(card: ModelScopeCatalog.ModelCard): String {
+        val said = card.license?.trim().orEmpty()
+        return listOf(card.source.label, card.by, if (said.isEmpty()) "许可未注明" else if (said.equals("other", ignoreCase = true)) "许可见原页" else said).joinToString(" · ")
+    }
 }

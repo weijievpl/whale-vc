@@ -151,7 +151,7 @@ class VoiceModelsPlazaTest {
         }
         browse(cards.first(), { tree("archive/KeqingEN.zip", "KeqingEN.zip") }) { repos ->
             assertEquals("main 里的那个照常打开、选好、下的就是它", main, repos.view.value!!.picked?.main?.metadata?.downloadUrl)
-            assertTrue(repos.mayImport())
+            assertTrue((repos.order() != null))
         }
     }
 
@@ -293,7 +293,7 @@ class VoiceModelsPlazaTest {
             assertEquals("就一个，替他选好", "EN/KeqingEN.pth", view.picked?.key)
             assertEquals("EN/added_KeqingEN_v2.index", view.index?.metadata?.path)
             assertNull(view.note)
-            assertTrue(repos.mayImport())
+            assertTrue((repos.order() != null))
             val file = view.picked!!.main.metadata
             assertEquals("真去下的是 HuggingFace，官网不通时照样能换镜像", listOf(HUGGINGFACE, "https://huggingface.co/Dolyfin/Keqing/resolve/main/EN/KeqingEN.pth"), listOf(file.source, file.downloadUrl))
         }
@@ -317,7 +317,7 @@ class VoiceModelsPlazaTest {
             root.deleteRecursively()
             browse(listed("1", "x", url), answer) { repos ->
                 said = repos.view.value!!.note
-                assertFalse(repos.mayImport())
+                assertFalse((repos.order() != null))
             }
             return said
         }

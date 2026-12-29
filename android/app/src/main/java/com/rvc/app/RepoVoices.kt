@@ -172,6 +172,10 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
             "kr" to "韩语", "kor" to "韩语", "korean" to "韩语", "韩语" to "韩语", "韩文" to "韩语",
         )
 
+        /** 标签上的这个字是不是语种。 */
+        fun isSpeech(label: String): Boolean = label in speeches
+        private val speeches = speech.values.toSet()
+
         /** 说明不了是谁的声音的词。 */
         private val noise = setOf("prezipped", "pretrained", "final", "latest", "infer", "inference", "rmvpe", "crepe", "harvest", "f0", "ov2", "model", "models", "weight", "weights", "模型", "音色")
         private val joints = setOf("and", "from", "by", "&", "+")
@@ -309,22 +313,33 @@ internal data class RepoVoice(
     val title: VoiceTitle,
     /** 在哪个文件夹胶囊下面；null 归「其他」。 */
     val folder: String?,
-    val doubt: CommunityFit.Doubt?,
+    /** 看得出来的毛病，要紧的在前，见 [CommunityFit.doubts]。 */
+    val doubts: List<CommunityFit.Doubt>,
 ) {
+    /** 一定用不了，不让下。 */
+    val blocked: Boolean get() = doubts.any { it.blocks }
+
+    /** 列表里这一行要写的提醒；[CommunityFit.Doubt.quiet] 的选中了才写。 */
+    fun warning(picked: Boolean): CommunityFit.Doubt? = doubts.firstOrNull { picked || !it.quiet }
+
     /** 完整路径，一个仓库里不会重。 */
     val key: String get() = main.metadata.path
 
     /** 一共要下多少、里面有什么。[index] 是真正要一起下的那个索引，可能手动换过。 */
-    fun size(index: ModelHubNetwork.ModelScopeFile? = this.index): String {
-        val mb = ((main.metadata.sizeBytes + (index?.metadata?.sizeBytes ?: 0L)) / MB).coerceAtLeast(1L)
-        return "$mb MB" + if (main.metadata.kind == ModelScopeCatalog.FileKind.ZIP) " · 压缩包" else if (index != null) " · 含索引" else ""
-    }
+    fun size(index: ModelHubNetwork.ModelScopeFile? = this.index): String = size(main, index)
 
     /** 搜的时候比对的字。 */
     val words: String = (listOf(key, title.text) + title.tags.map { it.text }).joinToString(" ").lowercase(Locale.ROOT)
 
-    private companion object {
-        const val MB = 1L shl 20
+    fun says(all: List<String>): Boolean = all.all { it in words }
+
+    companion object {
+        private const val MB = 1L shl 20
+
+        fun size(main: ModelHubNetwork.ModelScopeFile, index: ModelHubNetwork.ModelScopeFile?): String {
+            val mb = ((main.metadata.sizeBytes + (index?.metadata?.sizeBytes ?: 0L)) / MB).coerceAtLeast(1L)
+            return "$mb MB" + if (main.metadata.kind == ModelScopeCatalog.FileKind.ZIP) " · 压缩包" else if (index != null) " · 含索引" else ""
+        }
     }
 }
 
@@ -339,6 +354,10 @@ internal class RepoVoices private constructor(
     val indexes: List<ModelHubNetwork.ModelScopeFile>,
     /** 没列出来的运行环境压缩包有几个，见 [CommunityFit.runtime]。 */
     val runtimes: Int = 0,
+    /** 又大又平的仓库才有的三行胶囊，见 [RepoSift]。 */
+    val sift: RepoSift? = null,
+    /** 音色很多、列表却不全：不能拿看得见的这些当全部来分类。 */
+    val partial: Boolean = false,
 ) {
     /** 给 [voice] 手动挑索引时的先后：放在一起的在前，名字像的其次。显示的中文名也拿来比，`suxi.pth` 找得到别处「苏茜」文件夹里的。 */
     fun indexesFor(voice: RepoVoice): List<ModelHubNetwork.ModelScopeFile> =
@@ -346,13 +365,16 @@ internal class RepoVoices private constructor(
 
     /** [folder] 是点亮的那颗胶囊，null 是「全部」；[typed] 里的几个词都要有。 */
     fun shown(folder: RepoFolder?, typed: String): List<RepoVoice> {
-        val words = typed.lowercase(Locale.ROOT).split(' ').filter { it.isNotEmpty() }
+        val words = asked(typed)
         if (folder == null && words.isEmpty()) return all
-        return all.filter { voice -> (folder == null || voice.folder == folder.folder) && words.all { it in voice.words } }
+        return all.filter { voice -> (folder == null || voice.folder == folder.folder) && voice.says(words) }
     }
 
     companion object {
         val EMPTY = RepoVoices(emptyList(), emptyList(), emptyList())
+
+        /** 搜索框里的字分成几个词，几个都要有才算。 */
+        fun asked(typed: String): List<String> = typed.lowercase(Locale.ROOT).split(' ').filter { it.isNotEmpty() }
 
         /** 少于这么多条的一眼看得完，不用分组，也不用搜。 */
         const val MANY = 8
@@ -372,6 +394,7 @@ internal class RepoVoices private constructor(
             // 标题上写的第几代，和真要一起下的那个索引，看的是同一份。
             val pairs = ModelScopeSelectionPolicy.siblingIndexes(files, whole, holes).filterValues { !it.sha256.isNullOrBlank() }
             val titles = VoiceTitles(card)
+            val around = CommunityFit.Around(card, files.map { it.metadata }, whole)
             // 里面是同一个音色（几个轮次、几种情绪也算）的文件夹，上面的名字才是这个音色的。
             val personal = voices.map { it.metadata.path }.groupBy(ModelScopeSelectionPolicy::directory).filterValues { VoiceTitles.samePerson(it) }.keys
             val places = places(voices.map { it.metadata.path })
@@ -389,12 +412,16 @@ internal class RepoVoices private constructor(
                         alone = ModelScopeSelectionPolicy.directory(file.metadata.path) in personal, only = voices.size == 1 && whole && root.isEmpty(),
                     ),
                     folder = places[i]?.takeIf { it in named },
-                    doubt = CommunityFit.doubt(file.metadata, card),
+                    doubts = CommunityFit.doubts(file.metadata, card, around),
                 )
             }
             if (only != null) return RepoVoices(all.filter { it.key == only }, emptyList(), sound)
-            // 看不出是谁的往后放，用不了的训练存档放到最后，别挡在前面。
-            return RepoVoices(all.sortedBy { if (it.doubt?.blocks == true) 2 else if (it.title.unnamed) 1 else 0 }, folders, sound, runtimes.size)
+            // 看不出是谁的往后放，用不了的放到最后，别挡在前面。
+            val sorted = all.sortedBy { if (it.blocked) 2 else if (it.title.unnamed) 1 else 0 }
+            return RepoVoices(
+                sorted, folders, sound, runtimes.size,
+                sift = RepoSift.of(sorted, whole, flat = places.all { it == null }), partial = !whole && sorted.size > RepoSift.MORE_THAN,
+            )
         }
 
         /** 每个文件在哪个顶层文件夹里。大家都在同一个文件夹下面的，往里走一层再分。 */

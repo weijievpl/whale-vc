@@ -90,6 +90,22 @@ class VoicePackageTest {
         open(zip("G_233.pth" to model("g"), "D_233.pth" to model("d"))) { assertEquals("只有存档时留一个去说明原因", setOf("G_233"), it.table().keys) }
     }
 
+    /** T-197：包里的每一个都照自己的名字再认一遍；说不通的不装，也说一声。 */
+    @Test fun aMixedPackageKeepsOnlyWhatLooksRight() {
+        open(zip("so-vits-svc/胡桃.pth" to model("胡桃"), "demo-vits.pth" to model("v"), "加密_甘雨.pth" to model("l"), "G_9.pth" to model("g"))) { pack ->
+            assertEquals("文件夹叫什么不算", setOf("胡桃"), pack.table().keys)
+            assertEquals(
+                "训练存档常常一起打包，不提；别的说清楚为什么",
+                listOf("demo-vits" to FileRefusal.OTHER_ENGINE.note, "加密_甘雨" to FileRefusal.LOCKED.note),
+                pack.items.filterIsInstance<VoicePackage.Broken>().map { it.name to it.reason },
+            )
+        }
+        open(zip("a-vits.pth" to model("a"), "b-vits.pth" to model("b"))) { pack ->
+            assertEquals("一个名字干净的都没有，就让内容说话", setOf("a-vits", "b-vits"), pack.table().keys)
+            assertEquals(2, pack.items.size)
+        }
+    }
+
     // ---- 配对 ----
 
     private fun pairs(pack: String, models: List<String>, indexes: List<String>): List<List<String>> =

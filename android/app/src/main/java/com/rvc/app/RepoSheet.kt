@@ -23,15 +23,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,7 +60,7 @@ import top.yukonga.miuix.kmp.basic.Text
  * 自己读状态：在里面打字、挑选，后面的整页不跟着重组。
  */
 @Composable
-internal fun RepoSheet(vm: RvcViewModel, onImport: () -> Unit) {
+internal fun RepoSheet(vm: RvcViewModel, onImport: (ImportOrder) -> Unit) {
     val repos = vm.repos
     val view = repos.view.collectAsStateWithLifecycle().value ?: return
     val plaza by vm.plaza.view.collectAsStateWithLifecycle()
@@ -67,7 +70,8 @@ internal fun RepoSheet(vm: RvcViewModel, onImport: () -> Unit) {
     DisposableEffect(Unit) { onDispose { SamplePlayer.stop() } }
     WhaleSheet(
         title = title,
-        subtitle = "${card.source.label} · ${card.by}",
+        subtitle = CommunityCardText.origin(card),
+        subtitleLines = 1,
         onDismiss = repos::close,
         doneLabel = "返回",
         grouped = true,
@@ -97,15 +101,27 @@ internal fun RepoSheet(vm: RvcViewModel, onImport: () -> Unit) {
                 onClickLabel = { "只看$it" },
             ) { repos.light(voices.folders.getOrNull(it - 1)) }
         }
-        val shown = remember(voices, view.folder, view.typed) { voices.shown(view.folder, view.typed) }
+        val sifted = view.sifted
+        val shown = sifted?.voices ?: remember(voices, view.folder, view.typed) { voices.shown(view.folder, view.typed) }
+        val list = key(card.key, view.at) { rememberLazyListState() }
+        DisposableEffect(list) { onDispose { repos.scrolled(card, view.at, list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset) } }
+        LaunchedEffect(view.spot) {
+            view.spot?.let { (index, offset) ->
+                list.scrollToItem(index, offset)
+                repos.arrived()
+            }
+        }
         Box(Modifier.fillMaxWidth().weight(1f)) {
             LazyColumn(
                 Modifier.fillMaxSize(),
+                state = list,
                 // 最后一条也能从浮着的按钮上面完整露出来。
                 contentPadding = PaddingValues(bottom = (ModelLibraryGeometry.MINI_BAR_HEIGHT_DP + BusHomeGeometry.CARD_PADDING_DP).dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item(key = "about", contentType = "about") { AboutRepo(view) { vm.listen(card) } }
+                if (voices.sift != null && sifted != null) item(key = "sift", contentType = "sift") { SiftLines(view.lit, sifted.lines, voices.sift.blank, repos::tap) }
+                if (voices.partial) item(key = "partial", contentType = "none") { Text("仅显示已加载文件，不按作品分类。", color = GlassPalette.Ink2, fontSize = WhaleType.Micro) }
                 items(shown, key = { it.key }, contentType = { "voice" }) { voice ->
                     val picked = view.picked?.key == voice.key
                     VoiceRow(voice, picked, if (picked) view.index else voice.index, onPick = { repos.pick(voice) }) {
@@ -113,7 +129,12 @@ internal fun RepoSheet(vm: RvcViewModel, onImport: () -> Unit) {
                     }
                 }
                 if (shown.isEmpty() && voices.all.isNotEmpty()) {
-                    item(key = "none", contentType = "none") { Text("没有对得上的，换个词试试。", color = GlassPalette.Ink2, fontSize = WhaleType.Caption) }
+                    item(key = "none", contentType = "none") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(if (sifted == null) "没有对得上的，换个词试试。" else "没有对得上的。", color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
+                            if (sifted != null) WhaleButton("一键清空", repos::clear)
+                        }
+                    }
                 }
             }
             if (voices.all.isNotEmpty()) ImportBar(view, onImport, Modifier.align(Alignment.BottomCenter))
@@ -121,7 +142,33 @@ internal fun RepoSheet(vm: RvcViewModel, onImport: () -> Unit) {
     }
 }
 
-/** 作者怎么介绍的、多少人下过、什么许可，和下载前要知道的。 */
+/** 又大又平的仓库上面的三行胶囊，见 [RepoSift]。跟着列表一起滚走，不一直占着半个屏幕。 */
+@Composable
+private fun SiftLines(lit: RepoSift.Pick, lines: List<RepoSift.Line>, blank: Boolean, onTap: (RepoSift.Row, String?) -> Unit) {
+    if (blank) {
+        Text("暂无可用分类", color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
+        return
+    }
+    var allWorks by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        for (line in lines) {
+            val on = lit.lit[line.row]
+            val folded = line.row == RepoSift.Row.WORK && !allWorks && line.chips.size > RepoSift.FEW_WORKS
+            // 点亮的那颗排在后面，收起来以后也要看得见。
+            val chips = if (folded) line.chips.filterIndexed { i, chip -> i < RepoSift.FEW_WORKS || chip.value == on } else line.chips
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(line.row.label, Modifier.width(36.dp), color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
+                ChoiceChips(
+                    listOf("全部 ${line.all}") + chips.map { "${it.value} ${it.count}" } + listOfNotNull("更多".takeIf { folded }),
+                    selected = chips.indexOfFirst { it.value == on } + 1,
+                    onClickLabel = { if (it == "更多") "列出全部作品" else "只看$it" },
+                ) { i -> if (i > chips.size) allWorks = true else onTap(line.row, chips.getOrNull(i - 1)?.value) }
+            }
+        }
+    }
+}
+
+/** 作者怎么介绍的、多少人下过。这里只说整个仓库的事，某个文件有什么毛病写在它自己那一行。 */
 @Composable
 private fun AboutRepo(view: RepoView, onListen: () -> Unit) {
     val card = view.card
@@ -131,7 +178,6 @@ private fun AboutRepo(view: RepoView, onListen: () -> Unit) {
         intro?.let { Text(it, color = GlassPalette.Ink2, fontSize = WhaleType.Callout, maxLines = 3, overflow = TextOverflow.Ellipsis) }
         SampleBar(card, onListen)
         remember(card) { IntroHints.line(card) }?.let { Text(it, color = GlassPalette.Ink2, fontSize = WhaleType.Micro) }
-        Text("这是 ${card.source.label} 上别人公开的模型，下载前请确认可以使用。${CommunityCardText.license(card)}", color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
         if (card.needsAccount) Text(CommunityFit.NEEDS_ACCOUNT, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
         val said = if (view.loading) "正在读取文件列表…" else view.note
         said?.let {
@@ -173,12 +219,22 @@ private fun VoiceRow(voice: RepoVoice, picked: Boolean, index: ModelHubNetwork.M
                         maxLines = if (picked) 6 else 1, overflow = if (picked) TextOverflow.Ellipsis else TextOverflow.StartEllipsis,
                     )
                 }
-                voice.doubt?.let { Text(it.note, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro) }
+                voice.warning(picked)?.let { AlertLine(it.note, if (it.blocks) "不能下载" else "留意") }
             }
             Spacer(Modifier.width(12.dp))
             PickMark(picked, Modifier.padding(top = 2.dp))
         }
         if (picked) more()
+    }
+}
+
+/** 图标加一句话。[says] 是读屏念的图标：不能只靠颜色。 */
+@Composable
+private fun AlertLine(text: String, says: String, maxLines: Int = Int.MAX_VALUE) {
+    Row(Modifier.semantics(mergeDescendants = true) { }, verticalAlignment = Alignment.CenterVertically) {
+        WhaleGlyphIcon(WhaleGlyph.ALERT, tint = GlassPalette.WarnInk, size = 12.dp, contentDescription = says)
+        Spacer(Modifier.width(4.dp))
+        Text(text, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -234,9 +290,9 @@ private fun IndexChoice(text: String, on: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** 浮在列表上面的一条：选了谁、多大，右边就是「下载并导入」。 */
+/** 浮在列表上面的一条：选了谁、多大、要留意什么，右边就是「下载并导入」；不能下的写明为什么，按钮是灰的。 */
 @Composable
-private fun ImportBar(view: RepoView, onImport: () -> Unit, modifier: Modifier) {
+private fun ImportBar(view: RepoView, onImport: (ImportOrder) -> Unit, modifier: Modifier) {
     val shape = WhaleRadius.Large
     val picked = view.picked
     Row(
@@ -249,17 +305,16 @@ private fun ImportBar(view: RepoView, onImport: () -> Unit, modifier: Modifier) 
             .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(picked?.title?.text ?: "还没有选音色", color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                view.refusal ?: picked?.size(view.index) ?: "在上面点一个",
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                color = if (view.refusal != null) GlassPalette.WarnInk else GlassPalette.Ink2, fontSize = WhaleType.Micro, style = WhaleType.Tabular,
-                maxLines = 3, overflow = TextOverflow.Ellipsis,
-            )
+            val refusal = view.refusal
+            if (refusal == null) {
+                Text(picked?.size(view.index) ?: "在上面点一个", color = GlassPalette.Ink2, fontSize = WhaleType.Micro, style = WhaleType.Tabular, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            (refusal ?: picked?.warning(picked = true)?.note)?.let { AlertLine(it, if (refusal != null) "不能下载" else "留意", maxLines = 3) }
         }
         Spacer(Modifier.width(8.dp))
-        WhaleButton("下载并导入", onImport, style = WhaleButtonStyle.PRIMARY, enabled = picked != null)
+        WhaleButton("下载并导入", { view.order?.let(onImport) }, style = WhaleButtonStyle.PRIMARY, enabled = view.order != null)
     }
 }
 

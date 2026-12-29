@@ -137,8 +137,12 @@ internal data class RepoView(
     val folder: RepoFolder? = null,
     val picked: RepoVoice? = null,
     val wish: IndexWish = IndexWish.Auto,
-    /** 点了「下载并导入」却不能下，为什么。 */
-    val refusal: String? = null,
+    /** 三行胶囊各点亮了哪一颗；仓库够大够平（[RepoVoices.sift]）才有。 */
+    val lit: RepoSift.Pick = RepoSift.Pick(),
+    /** 照着胶囊和搜的词算好的一份。又改了主意、新的还没算完时，先留着上一份。 */
+    val sifted: RepoSift.Shown? = null,
+    /** 上次看到哪一条、露出来多少，列表摆好就滚回去。 */
+    val spot: Pair<Int, Int>? = null,
 ) {
     /** 和 [picked] 一起下的索引，由 [wish] 定。 */
     val index: ModelHubNetwork.ModelScopeFile? = when (wish) {
@@ -150,16 +154,32 @@ internal data class RepoView(
     /** 自己挑的那个索引，作者已经从仓库里拿掉了。 */
     val indexGone: Boolean get() = wish is IndexWish.Manual && index == null
 
+    /** 选中的这个为什么不能下，写在按钮旁边；能下、还没选的为 null。人指定要的索引没了，也不能一声不响地少装一样。 */
+    val refusal: String? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (picked == null) null else if (indexGone) RepoBrowser.INDEX_GONE else CommunityFit.refusal(card, picked.main, index)
+    }
+
+    /** 现在点「下载并导入」要下的那一份；不能下的为 null，按钮也是灰的。 */
+    val order: ImportOrder? get() = picked?.takeIf { !loading && refusal == null }?.let { ImportOrder(card, it.main, index, it.doubts) }
+
     /** 换上新问来的列表。人已经选好的不动，没碰过的索引按新列表重新配；选的音色不在了，才取消。 */
     fun renewed(next: RepoVoices, note: String?): RepoView {
         val still = picked?.let { mine -> next.all.firstOrNull { it.key == mine.key } }
         // 仓库里就一个音色，不用再点一下。
-        val only = next.all.singleOrNull()?.takeIf { picked == null && it.doubt?.blocks != true }
+        val only = next.all.singleOrNull()?.takeIf { picked == null && !it.blocked }
         return copy(
             voices = next, loading = false, note = note, picked = still ?: only,
             wish = if (still != null) wish else IndexWish.Auto,
             folder = folder?.let { lit -> next.folders.firstOrNull { it.folder == lit.folder } },
+            // 换了一份列表，分类也变了，胶囊从头点。
+            lit = RepoSift.Pick(), sifted = next.sift?.first,
         )
+    }
+
+    /** 筛完了。选着的那个已经看不见了，就不能还算选着它，连它的索引一起放下。 */
+    fun sifted(got: RepoSift.Shown): RepoView {
+        val still = picked == null || got.voices.any { it.key == picked.key }
+        return copy(sifted = got, picked = if (still) picked else null, wish = if (still) wish else IndexWish.Auto)
     }
 }
 
@@ -178,13 +198,20 @@ internal class RepoBrowser(
     private val disk: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
     private val sorting: CoroutineDispatcher = Dispatchers.Default,
 ) {
-    private class Sorted(val held: RepoHeld, val voices: RepoVoices)
+    private class Sorted(val held: RepoHeld, val voices: RepoVoices) {
+        /** 上次离开时筛成什么样、看到哪里。跟着这一份列表走：列表换了，就从头看。 */
+        var left: RepoView? = null
+        var spot: Pair<Int, Int>? = null
+    }
 
     private val _view = MutableStateFlow<RepoView?>(null)
     val view: StateFlow<RepoView?> = _view.asStateFlow()
 
     /** 正在读的那一个。打开别的、关掉，都先取消它：迟到的列表不会摆到别的仓库里。 */
     private var job: Job? = null
+
+    /** 正在筛的那一遍。 */
+    private var sifting: Job? = null
 
     /** 按仓库和里面的文件夹记。 */
     private val recent: MutableMap<Pair<String, String>, Sorted> = object : LinkedHashMap<Pair<String, String>, Sorted>(8, .75f, true) {
@@ -202,7 +229,7 @@ internal class RepoBrowser(
     fun up() = enter(_view.value?.at.orEmpty().substringBeforeLast('/', ""))
 
     private fun go(card: ModelScopeCatalog.ModelCard, at: String) {
-        job?.cancel()
+        leave()
         _view.value = RepoView(card, at)
         job = scope.launch {
             val kept = recent[card.key to at] ?: withContext(disk) { shelf.read(card, at) }?.let { sort(card, at, it) }
@@ -212,7 +239,7 @@ internal class RepoBrowser(
             when {
                 kept == null -> show(card, at, sort(card, at, got))
                 got.result.issues.isNotEmpty() -> _view.update { it?.copy(note = if (PlainWords.theirFault(got.result.issues.first())) THEIR_FAULT else "这次没连上，先看上次的列表。") }
-                got.result == kept.held.result -> recent[card.key to at] = Sorted(got, kept.voices)
+                got.result == kept.held.result -> recent[card.key to at] = Sorted(got, kept.voices).also { it.left = kept.left; it.spot = kept.spot }
                 else -> show(card, at, sort(card, at, got))
             }
             if (got.result.issues.isEmpty()) withContext(disk) { shelf.keep(card, got, at) }
@@ -220,33 +247,72 @@ internal class RepoBrowser(
     }
 
     fun close() {
-        job?.cancel()
+        leave()
         _view.value = null
     }
 
-    fun type(text: String) = change { copy(typed = text) }
+    /** 不看这一份了：正在问的、正在筛的都停下，筛成什么样先记着。 */
+    private fun leave() {
+        job?.cancel()
+        sifting?.cancel()
+        _view.value?.let { here -> recent[here.card.key to here.at]?.takeIf { it.voices === here.voices && here.voices.sift != null }?.left = here }
+    }
+
+    /** 列表收起来的时候停在第几条、露出多少。这时可能已经打开了别的仓库，所以写明是谁的。 */
+    fun scrolled(card: ModelScopeCatalog.ModelCard, at: String, spot: Pair<Int, Int>) {
+        recent[card.key to at]?.takeIf { it.voices.sift != null }?.spot = spot
+    }
+
+    /** 已经滚回上次的地方。 */
+    fun arrived() = change { copy(spot = null) }
+
+    fun type(text: String) {
+        change { copy(typed = text) }
+        sift()
+    }
+
+    /** 点三行胶囊里的一颗，[value] 为 null 是「全部」。 */
+    fun tap(row: RepoSift.Row, value: String?) {
+        change { copy(lit = lit.tap(row, value)) }
+        sift()
+    }
+
+    /** 搜的词和胶囊一次全放开。 */
+    fun clear() {
+        change { copy(typed = "", lit = RepoSift.Pick()) }
+        sift()
+    }
+
+    /** 几千条在后台过一遍。又打了一个字，上一遍就不算了；迟到的结果对不上现在的词，也不会摆上来。 */
+    private fun sift() {
+        sifting?.cancel()
+        val here = _view.value ?: return
+        val sift = here.voices.sift ?: return
+        sifting = scope.launch {
+            val got = withContext(sorting) { sift.sift(here.lit, here.typed) { ensureActive() } }
+            change { if (voices === here.voices && lit == got.pick && typed == got.typed) sifted(got) else this }
+        }
+    }
+
     fun light(folder: RepoFolder?) = change { copy(folder = folder) }
 
     /** 选中，连它配好的索引一起；再点一下是取消。 */
     fun pick(voice: RepoVoice) = change {
         val next = voice.takeIf { picked?.key != it.key }
-        copy(picked = next, wish = IndexWish.Auto, refusal = null)
+        copy(picked = next, wish = IndexWish.Auto)
     }
 
     /** 手动换一个索引，null 是不用。压缩包里的索引装的时候自己配，外面的不掺和。 */
     fun useIndex(file: ModelHubNetwork.ModelScopeFile?) = change {
         if (picked?.main?.metadata?.kind != ModelScopeCatalog.FileKind.PTH) this
-        else copy(wish = file?.let { IndexWish.Manual(it.metadata.path) } ?: IndexWish.None, refusal = null)
+        else copy(wish = file?.let { IndexWish.Manual(it.metadata.path) } ?: IndexWish.None)
     }
 
-    /** 点了「下载并导入」。能下返回 true；不能下，把原因写在按钮旁边。 */
-    fun mayImport(): Boolean {
-        val at = _view.value ?: return false
-        // 人指定要的索引没了，不能一声不响地少装一样。
-        val why = if (at.indexGone) INDEX_GONE else CommunityFit.refusal(at.card, at.picked?.main, at.index)
-        change { copy(refusal = why) }
-        return why == null
-    }
+    /** 现在点「下载并导入」要下的那一份，见 [RepoView.order]。 */
+    fun order(): ImportOrder? = _view.value?.order
+
+    /** 确认窗开着的时候，列表可能换过新的：现在要下的，还是不是刚才给人看的那一份。 */
+    fun stands(order: ImportOrder): Boolean = order() == order
 
     /** 没导成的，可能是作者换过文件：记着的列表不要了，下次重新问。 */
     fun forget(card: ModelScopeCatalog.ModelCard) {
@@ -277,7 +343,14 @@ internal class RepoBrowser(
         val result = sorted.held.result
         if (result.issues.isEmpty()) recent[card.key to at] = sorted
         val doors = if (result.truncated) result.doors.orEmpty() else emptyList()
-        _view.update { it?.renewed(sorted.voices, CommunityFit.listNote(result, sorted.voices.runtimes, card.link))?.copy(doors = doors) }
+        // 刚打开、还什么都没动，又是上次那一份列表：照上次筛的样子摆回来。
+        val back = sorted.left?.takeIf { _view.value?.let { now -> now.voices === RepoVoices.EMPTY && now.typed.isEmpty() } == true }
+        _view.update { view ->
+            val next = view?.renewed(sorted.voices, CommunityFit.listNote(result, sorted.voices.runtimes, card.link))?.copy(doors = doors)
+            if (back == null) next else next?.copy(typed = back.typed, lit = back.lit, sifted = back.sifted, spot = sorted.spot)
+        }
+        // 还在打字的时候换了新列表，照新的再筛一遍；上次离开时没筛完的也补上。
+        if (_view.value?.let { it.sifted != null && (it.sifted.typed != it.typed || it.sifted.pick != it.lit) } == true) sift()
     }
 
     companion object {

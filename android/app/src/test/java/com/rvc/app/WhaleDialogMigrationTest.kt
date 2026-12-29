@@ -38,10 +38,10 @@ class WhaleDialogMigrationTest {
     @Test
     fun communityImportAndOfflineWorkshopFollowTheSameRules() {
         val screen = source("GlassRealModelScreen.kt")
-        val community = screen.substringAfter("if (confirmCommunity) {").substringBefore("manageTarget?.let { role ->")
+        val community = screen.substringAfter("confirming?.let { order ->").substringBefore("manageTarget?.let { role ->")
         assertTrue(community.contains("WhaleDialog("))
         assertTrue(before(community, "secondary = WhaleDialogAction(\"取消\")", "primary = WhaleDialogAction(\"我已核验，开始导入\")"))
-        assertTrue("仍需核验 SHA-256 才导入", community.contains("!pth.sha256.isNullOrBlank()"))
+        assertTrue("点头以后还要对一遍是不是同一份", before(community, "if (!vm.repos.stands(order)) {", "vm.importCommunityZip(order)"))
         val offline = source("GlassOfflineConvert.kt")
         val bottom = offline.substringAfter("// 底部主按钮（选文件 / 取消）").substringBefore("private fun OfflineActionPill(")
         assertTrue("取消转换为危险红色", bottom.contains("style = WhaleButtonStyle.DANGER"))

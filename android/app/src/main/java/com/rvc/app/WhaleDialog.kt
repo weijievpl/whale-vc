@@ -221,6 +221,7 @@ internal fun WhaleSheet(
     title: String,
     onDismiss: () -> Unit,
     subtitle: String? = null,
+    subtitleLines: Int = Int.MAX_VALUE,
     doneLabel: String = "完成",
     scrollable: Boolean = false,
     /** 正文是一组组卡片：抽屉铺页面底色，卡片才浮得出来。直接放滑杆这类控件的抽屉传 false，仍用卡片底色。 */
@@ -296,7 +297,7 @@ internal fun WhaleSheet(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            subtitle?.let { Text(it, color = GlassPalette.Ink3, fontSize = WhaleType.Caption) }
+                            subtitle?.let { Text(it, color = GlassPalette.Ink3, fontSize = WhaleType.Caption, maxLines = subtitleLines, overflow = TextOverflow.Ellipsis) }
                         }
                         actions()
                         WhaleButton(doneLabel, onDismiss, tier = WhaleButtonTier.SMALL, style = WhaleButtonStyle.PLAIN)
