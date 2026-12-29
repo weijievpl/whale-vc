@@ -44,20 +44,41 @@ internal object FastDecoder {
     private fun note(roleDir: File): String? = File(roleDir, NOTE).takeIf { it.isFile && it.length() < 4096 }?.let { runCatching { it.readText().trim() }.getOrNull() }?.ifEmpty { null }
 
     /**
-     * 又导入了一次已经装过的同一份音色：新做的模型丢掉，快速声码器的权重留给装好的那份。
-     * 装好的那份已经有能用的就不动。返回有没有放进去。
+     * 又导入了一次已经装过的音色：新做的模型丢掉，快速声码器的权重留给装好的那份，别的文件一个都不动。
+     * 装好的那份已经有能用的就不重写。[voice] 是装好的模型里认音色的摘要，对不上就不放；两份模型已经逐字节比过的不用给。
+     * 返回 null = 这次根本没做这个文件，没什么可说的。
      */
-    fun adopt(staged: File, installed: File): Boolean {
-        if (find(installed).pack != null) return false
+    fun adopt(staged: File, installed: File, voice: String? = null): FastPatch? {
+        if (find(installed).pack != null) return FastPatch(FastPatch.Outcome.ALREADY)
         val made = File(staged, FILE)
-        if (find(staged).pack == null) {
-            File(staged, NOTE).takeIf { it.isFile }?.copyTo(File(installed, NOTE), overwrite = true)
-            return false
+        val pack = find(staged).let { it.pack ?: return notMade(staged, installed, it.reason) }
+        if (voice != null && pack.voice != voice) return FastPatch(FastPatch.Outcome.OTHER_VOICE)
+        val target = File(installed, FILE)
+        return try {
+            Files.move(made.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+            intact.remove(target.absolutePath)
+            // 放进去以后再读一遍，读得出来才算补上了。
+            find(installed).let {
+                if (it.pack == null) return FastPatch(FastPatch.Outcome.FAILED, it.reason)
+            }
+            File(installed, NOTE).delete()
+            FastPatch(FastPatch.Outcome.ADDED)
+        } catch (e: java.io.IOException) {
+            FastPatch(FastPatch.Outcome.FAILED, "文件没能写进手机")
         }
-        Files.move(made.toPath(), File(installed, FILE).toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-        File(installed, NOTE).delete()
-        return true
     }
+
+    private fun notMade(staged: File, installed: File, reason: String?): FastPatch? {
+        val why = File(staged, NOTE)
+        if (!why.isFile && !File(staged, FILE).isFile) return null
+        if (why.isFile) runCatching { why.copyTo(File(installed, NOTE), overwrite = true) }
+        return FastPatch(FastPatch.Outcome.FAILED, reason)
+    }
+}
+
+/** T-196：给装好的音色补快速声码器，结果是什么就说什么。 */
+data class FastPatch(val outcome: Outcome, val reason: String? = null) {
+    enum class Outcome { ADDED, ALREADY, OTHER_VOICE, FAILED }
 }
 
 /**
@@ -70,6 +91,12 @@ internal class DecoderImport private constructor(private val dir: File, private 
         attempt { it.offer(name, data, dims) }
         sink.onWeight(name, data, dims)
     }
+
+    /** 到现在为止没做成的原因，还好好的就是 null。 */
+    val problem: String? get() = reason
+
+    /** 已经从 .pth 里认出是哪个音色了没有。 */
+    val voice: String? get() = pack?.voiceSoFar
 
     /**
      * 校准语料上每个激活的范围。半精度最大 65504，32 点变换里最多会把 32 个数加在一起；

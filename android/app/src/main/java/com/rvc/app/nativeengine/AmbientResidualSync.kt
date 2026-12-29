@@ -84,6 +84,8 @@ class AmbientResidualSync(private val sampleRate: Int = 48_000, ringSeconds: Int
             playBuf[i]+=residual*amount
         }
     }
+    /** T-196，播放线程调：现在没有变声可垫，环境音不加，忘掉正在换延迟的那一小段过渡；再出声时重新对齐。 */
+    fun restPlayback(){activeDelay=0;targetDelay=0;oldDelay=0;xfadeRemaining=0}
     fun reset(){clearCapture();activeDelay=0;targetDelay=0;oldDelay=0;xfadeRemaining=0}
     private fun clearCapture(){voice.fill(0f);voiceAt=0;denoisedAt=0;ring.fill(0f);writePos=0}
     /** 还没等到降噪结果的原声样本数。 */

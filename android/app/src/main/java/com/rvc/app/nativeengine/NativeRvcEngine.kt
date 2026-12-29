@@ -1196,7 +1196,7 @@ class NativeRvcEngine(
     /** 手机里有没有 FCPE；启动时看一次，合成线程不翻文件。 */
     @Volatile private var fcpeOnHand = false
     /** T-187：跟不上时一步一步让（合成线程独占）。 */
-    private val relief = if (strain == null) null else OverloadRelief(config.tier.blockMs, reliefLog) { step ->
+    private val relief = if (strain == null) null else OverloadRelief(config.tier.blockMs, reliefLog, ask = { giveWay(it) }) { step ->
         when (step) {
             Relief.LIGHT_DENOISE -> com.rvc.app.AiDenoiseHeatLever.applies() && !com.rvc.app.AudioMixBus.aiDenoiserRest.resting
             Relief.FCPE -> f0KindInUse == 0 && fcpeOnHand
@@ -1356,18 +1356,20 @@ class NativeRvcEngine(
     private fun watchHeat(doneNs: Long, workMs: Long) {
         thermal?.onBlock(doneNs / 1_000_000L, workMs)?.let { Log.i(TAG, "发热调度：$it") }
         val due = fastDueNs
-        relief?.onBlock(workMs, dropped, waiting = due != 0L && doneNs < due)?.let(::giveWay)
+        relief?.onBlock(workMs, dropped, waiting = due != 0L && doneNs < due)
     }
 
-    /** 合成线程：让出一步。降噪只改标志，音高在后台线程换好、在块与块之间接上；换档和暂停交给外面。 */
-    private fun giveWay(step: Relief) {
+    /** 合成线程：让出一步。降噪只改标志，音高在后台线程换好、在块与块之间接上；换档和暂停交给外面，外面可能说现在不行。 */
+    private fun giveWay(step: Relief): ReliefReply {
+        val reply = strain?.take(step) ?: ReliefReply.TAKEN
+        if (reply != ReliefReply.TAKEN) return reply
         Log.w(TAG, "跟不上，退让：${step.label}")
         when (step) {
             Relief.LIGHT_DENOISE -> com.rvc.app.AudioMixBus.abandonAiDenoiser()
             Relief.FCPE -> swapF0Async(1)
             Relief.POWER_SAVE, Relief.PAUSE -> Unit
         }
-        strain?.eased(step)
+        return reply
     }
 
     /** 换引擎时带过去的：现在是哪个音色、什么参数。 */

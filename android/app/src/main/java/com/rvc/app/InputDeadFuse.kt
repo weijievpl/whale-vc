@@ -9,6 +9,7 @@ package com.rvc.app
  *     否则新会话连 shell 并发麦都来不及起来就被关掉。
  *   · 读到非零 → 清零并允许下次再熔断。
  *   · 同一代会话至多熔断一次（异步释放在途时不重复触发）。
+ *   · T-196：变声暂停着（[held]）时不计数。用户要的就是安静，麦克风读到什么都不能把通道关掉；恢复以后从头数满 5 秒。
  */
 internal class InputDeadFuse(private val limitBlocks: Int) {
     init {
@@ -18,6 +19,9 @@ internal class InputDeadFuse(private val limitBlocks: Int) {
     private var gen = 0
     private var silentBlocks = 0
     private var fired = false
+
+    /** 变声是不是暂停着；每块之前由采集线程填。 */
+    var held = false
 
     /** 当前连续全零块数（封顶 [limitBlocks]，诊断日志用）。 */
     val consecutiveSilentBlocks: Int get() = silentBlocks
@@ -33,7 +37,7 @@ internal class InputDeadFuse(private val limitBlocks: Int) {
             silentBlocks = 0
             fired = false
         }
-        if (!silent || injectGen == 0) {
+        if (!silent || injectGen == 0 || held) {
             silentBlocks = 0
             fired = false
             return false

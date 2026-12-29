@@ -30,6 +30,10 @@ class RealtimeCopyTest {
         for (line in lines) assertTrue(line, PlainWords.isPlain(line))
         assertTrue("送往别的应用时要说清对方听到什么", "不是你的原声" in RealtimeCopy.eased(Relief.PAUSE, connected = true))
         assertFalse("只有自己听，就不提对方", "对方" in RealtimeCopy.eased(Relief.PAUSE, connected = false))
+        for (line in listOf(RealtimeCopy.stuck(true), RealtimeCopy.stuck(false))) {
+            assertTrue(line, PlainWords.isPlain(line) && "停止变声" in line)
+            assertEquals("要用户动手的，不能一闪而过", NoticeTone.ERROR, NoticePolicy.classify(line))
+        }
         assertEquals("没换成不能报喜", false, NoticePolicy.classify(RealtimeCopy.switched(false)) == NoticeTone.SUCCESS)
     }
 }

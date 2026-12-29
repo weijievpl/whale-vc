@@ -13,9 +13,9 @@ import org.junit.Test
 class OverloadReliefTest {
     private val block = 300
 
-    private class Run(budget: Int, applies: (Relief) -> Boolean = { true }) {
+    private class Run(budget: Int, ask: (Relief) -> ReliefReply = { ReliefReply.TAKEN }, applies: (Relief) -> Boolean = { true }) {
         val log = ReliefLog()
-        val relief = OverloadRelief(budget, log, applies)
+        val relief = OverloadRelief(budget, log, ask, applies)
         val steps = ArrayList<Pair<Int, Relief>>()
         var fed = 0
         var lost = 0L
@@ -97,6 +97,70 @@ class OverloadReliefTest {
         val talked = run.steps.first().first
         assertTrue("没说话的段落不计数，也不清掉前面看到的", talked in 57..180)
         assertNull("一直没人说话就一直不动", Run(block).also { it.feed(500, 0L) }.steps.firstOrNull())
+    }
+
+    /** T-196：说「现在不行」的那一步不算用掉，下一轮还慢就再问；说「这次都不行」的跳过，去看下一步。 */
+    @Test fun onlyAStepThatWasReallyTakenIsSpent() {
+        var busy = true
+        val asked = ArrayList<Relief>()
+        val run = Run(block, ask = {
+            asked += it
+            when {
+                it == Relief.POWER_SAVE -> ReliefReply.NEVER
+                it == Relief.PAUSE && busy -> ReliefReply.LATER
+                else -> ReliefReply.TAKEN
+            }
+        }) { it >= Relief.POWER_SAVE }
+        run.feed(200, 390L)
+        assertTrue("一步都没让出去", run.steps.isEmpty())
+        assertEquals("做不到的只问一次", 1, asked.count { it == Relief.POWER_SAVE })
+        assertTrue("现在不行的一直记着", asked.count { it == Relief.PAUSE } > 5)
+        assertTrue("没做的不写进报告", run.log.describe().endsWith("没有退让"))
+        busy = false
+        run.feed(OverloadRelief.WINDOW, 390L)
+        assertEquals("腾出手来马上就做", listOf(Relief.PAUSE), run.steps.map { it.second })
+    }
+
+    /** T-191 的反例原样重放：第 8 段答应换省电档，还在备料时要暂停，随后没换成。以后一直跟不上，最后要停得下来。 */
+    @Test fun aFailedSwitchDoesNotUseUpThePause() {
+        val work = ArrayDeque<() -> Unit>()
+        val log = ReliefLog()
+        val told = ArrayList<String>()
+        val seat = EngineHandover("旧的", object : EngineHandover.Ops<String> {
+            override fun prepare() = false
+            override fun retire(engine: String) = true.also { told += "停" }
+            override fun create(lighter: Boolean) = throw AssertionError("备料都没成，不该开")
+            override fun start(engine: String) = Unit
+            override fun abort(engine: String) = Unit
+            override fun onAir(engine: String?) = Unit
+            override fun adopted(engine: String, lighter: Boolean) = Unit
+            override fun kept() { told += "没换成"; log.undone(Relief.POWER_SAVE) }
+            override fun stuck() = Unit
+            override fun failed(error: Throwable) = Unit
+        }) { work += it }
+        val relief = OverloadRelief(block, log, ask = { if (it == Relief.PAUSE) seat.pause() else seat.switchToLighter() }) { it >= Relief.POWER_SAVE }
+        val taken = ArrayList<Pair<Int, Relief>>()
+        fun feed(range: IntRange) { for (i in range) relief.onBlock(480L, 0L)?.let { taken += i to it } }
+        feed(1..60)
+        assertEquals("还在备料，暂停没有被当成做过了", listOf(8 to Relief.POWER_SAVE), taken)
+        while (work.isNotEmpty()) work.removeFirst()()
+        assertEquals("旧的", seat.current)
+        feed(61..160)
+        assertEquals(listOf(Relief.POWER_SAVE, Relief.PAUSE), taken.map { it.second })
+        assertTrue("在下一轮就停下来", taken.last().first <= 60 + 2 * OverloadRelief.WINDOW)
+        assertTrue(seat.paused)
+        while (work.isNotEmpty()) work.removeFirst()()
+        assertEquals(listOf("没换成", "停"), told)
+        val report = log.describe()
+        assertTrue(report, "「换 0.5 秒省电档」（160%，刚丢 0 段，没做成）" in report && report.count { it == '「' } == 2 && report.split("没做成").size == 2)
+    }
+
+    /** 「没做成」在另一条线程上，可能比「答应了」记得还早。 */
+    @Test fun aFailureThatArrivesFirstIsStillWrittenDown() {
+        val log = ReliefLog()
+        val quick = OverloadRelief(block, log, ask = { log.undone(it); ReliefReply.TAKEN }) { it == Relief.POWER_SAVE }
+        repeat(8) { quick.onBlock(480L, 0L) }
+        assertTrue(log.describe(), log.describe().endsWith("没做成）"))
     }
 
     @Test fun theReportTellsWhatWasGivenUpAcrossEngines() {

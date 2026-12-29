@@ -6,6 +6,7 @@ import android.net.Uri
 import android.util.Log
 import org.json.JSONObject
 import java.io.File
+import com.rvc.app.pthimport.FastPatch
 import com.rvc.app.pthimport.IndexConvert
 import com.rvc.app.pthimport.MiniZip
 import com.rvc.app.pthimport.ModelPassport
@@ -753,6 +754,7 @@ object RoleManager {
      *
      * 手机里已经有同一个 ID 的音色时抛 [VoiceKept]，那个音色的目录一个字节都不动：旧权重、自选图都是用户的，
      * 不能因为别人的包恰好同 ID 就换掉。检查和安装在同一把锁里，不会有人插进来。
+     * 那个 ID 的文件夹在、却读不出是谁的，也不动它：新的另起名字，返回的是新名字。
      */
     fun importZipFile(zip: File, filesDir: File, expectedModelId: String? = null): String = synchronized(recoveryLock) {
         require(zip.isFile && zip.length() in 1..SafeZipInstaller.MAX_ARCHIVE_BYTES) { "ZIP 文件为空或超过 2 GiB 导入上限" }
@@ -771,8 +773,10 @@ object RoleManager {
             val root = rolesDir(filesDir).canonicalFile
             val dest = ArchivePathSafety.resolveContained(root, modelId)
             if (isValidInstalledRole(dest, modelId)) throw VoiceKept(modelId, displayName(dest, modelId))
+            // T-196：那个名字的文件夹在、记录却丢了或坏了：里面的模型和图还是用户的，原样留着，新的另起名字。
+            val targetId = if (PthInstall.occupied(root, modelId)) PthInstall.freeId(root, modelId) else modelId
             val staging = SafeZipInstaller.newScratchDir(root, ".import")
-            val backupRoot = File(root, ".backup-$modelId-${System.currentTimeMillis()}")
+            val backupRoot = File(root, ".backup-$targetId-${System.currentTimeMillis()}")
             require(backupRoot.name.toByteArray(Charsets.UTF_8).size <= 200) { "角色备份目录名超过 200 字节" }
             try {
                 SafeZipInstaller.extractAndVerify(
@@ -785,12 +789,16 @@ object RoleManager {
                 require(ArchivePathSafety.validateModelId(installedManifest.getString("model_id")) == modelId) {
                     "音色包内 manifest 与导入目录不一致"
                 }
+                if (targetId != modelId) {
+                    PthInstall.renameTo(File(staging, "manifest.json"), targetId)
+                    android.util.Log.w("RoleManager", "\"$modelId\" exists without a readable manifest; kept, installing as \"$targetId\"")
+                }
                 SafeZipInstaller.promoteDirectoryTransactionally(
                     staging = staging,
-                    destination = dest,
+                    destination = ArchivePathSafety.resolveContained(root, targetId),
                     backup = backupRoot,
                 )
-                modelId
+                targetId
             } finally {
                 if (staging.exists()) staging.deleteRecursively()
                 // Never delete a remaining backup here: promotion may have failed to restore it.
@@ -834,6 +842,7 @@ object RoleManager {
      * 复审 #9：注册并说明结果——新建 / 同一份权重复用 / 重名冲突另起新 ID（见 [RoleRegistrationPolicy]）。
      * 手机里已有的同 ID 音色，不管什么格式、缺没缺文件，一个字节都不动：证明得了是同一份权重才复用（清掉本次暂存），
      * 其余一律另存。检查和安装在同一把锁里；先收拾上次没装完的，免得把还在备份里的旧音色当成没有。
+     * 文件夹在、记录却坏了的同样留着，见 [RoleRegistrationPolicy.Registration.damaged]。
      */
     fun registerImportedRoleDetailed(
         filesDir: File,
@@ -859,21 +868,21 @@ object RoleManager {
         val staging = generators.first().parentFile ?: throw IllegalArgumentException("生成器文件无父目录：${generators.first().name}")
         var targetId = vid
         var outcome = RoleRegistrationPolicy.Outcome.CREATED
-        if (isValidInstalledRole(existing, vid)) {
-            if (holdsSameWeights(existing, generators)) {
+        val healthy = isValidInstalledRole(existing, vid)
+        // T-196：文件夹在，和读不读得出是谁的，是两回事。读不出来的也不能盖上去。
+        val damaged = !healthy && PthInstall.occupied(root, vid)
+        if (healthy || damaged) {
+            if (healthy && holdsSameWeights(existing, generators)) {
                 // T-189：以前装的没有快速声码器的权重，这次做出来的补给它；别的文件不动。
-                runCatching { com.rvc.app.pthimport.FastDecoder.adopt(staging, existing) }
+                val patch = com.rvc.app.pthimport.FastDecoder.adopt(staging, existing)
                 if (staging.name.startsWith(".pth-stage-") && staging.canonicalFile.parentFile == root) {
                     runCatching { staging.deleteRecursively() }
                 }
-                return@synchronized RoleRegistrationPolicy.Registration(vid, RoleRegistrationPolicy.Outcome.REUSED_SAME)
+                return@synchronized RoleRegistrationPolicy.Registration(vid, RoleRegistrationPolicy.Outcome.REUSED_SAME, patch = patch)
             }
-            targetId = RoleRegistrationPolicy.uniqueId(vid) { candidate ->
-                runCatching { ArchivePathSafety.validateModelId(candidate) }.isFailure ||
-                    ArchivePathSafety.resolveContained(root, candidate).exists()
-            }
+            targetId = PthInstall.freeId(root, vid)
             outcome = RoleRegistrationPolicy.Outcome.RENAMED_CONFLICT
-            android.util.Log.i("RoleManager", "same-name role \"$vid\" has different weights; registering as \"$targetId\"")
+            android.util.Log.i("RoleManager", "same-name role \"$vid\" ${if (damaged) "has no readable manifest" else "has different weights"}; registering as \"$targetId\"")
         }
         require(staging.canonicalFile.parentFile == root) { "暂存目录必须直接位于 roles 目录内" }
         require(staging.name.startsWith(".pth-stage-")) { "暂存目录名无效：${staging.name}" }
@@ -930,11 +939,51 @@ object RoleManager {
             require(manifestText.toByteArray(Charsets.UTF_8).size <= MAX_MANIFEST_BYTES) { "manifest.json 超过 256 KiB 上限" }
             File(staging, "manifest.json").writeText(manifestText)
             verifyFiles(staging, readExpected(readBoundedManifest(File(staging, "manifest.json"))))
-            PthInstall.publish(root, staging, targetId)
-            RoleRegistrationPolicy.Registration(targetId, outcome)
+            RoleRegistrationPolicy.Registration(PthInstall.publish(root, staging, targetId), outcome, damaged)
         } catch (e: Exception) {
             runCatching { if (staging.exists()) staging.deleteRecursively() }
             throw e
+        }
+    }
+
+    /** T-196：手机里的同名音色好好的，只差快速声码器的权重。[tier] 是它现有的档位，[voice] 用来核对是不是同一个音色。 */
+    internal class DecoderGap(val id: String, val name: String, val tier: String, val voice: String)
+
+    /** [vid] 能不能只补一个文件。没有这个音色、它缺文件、格式太旧、或者已经有了，都返回 null。要读完整个模型，只在 IO 线程调用。 */
+    internal fun decoderGap(filesDir: File, vid: String): DecoderGap? {
+        val dir = resolveRoleDir(filesDir, vid) ?: return null
+        if (!ModelIntegrity.isStreamQdqRole(dir) || !ModelIntegrity.isComplete(dir)) return null
+        if (com.rvc.app.pthimport.FastDecoder.find(dir).pack != null) return null
+        val (tier, voice) = voiceMark(dir) ?: return null
+        return DecoderGap(vid, displayName(dir, vid), tier, voice)
+    }
+
+    /** 装好的模型是哪一档、里面认音色的那张权重的摘要。 */
+    private fun voiceMark(dir: File): Pair<String, String>? = runCatching {
+        val manifest = readBoundedManifest(File(dir, "manifest.json"))
+        val (tier, name) = listOf("std" to "generator", "b50" to "generator_b50")
+            .firstNotNullOf { (label, key) -> manifest.optString(key).takeIf { it.isNotBlank() }?.let { label to it } }
+        val weight = "n.${com.rvc.app.pthimport.DecoderPack.VOICE_WEIGHT}"
+        val generator = ArchivePathSafety.resolveContained(dir, ArchivePathSafety.validateRelativePath(name))
+        com.rvc.app.pthimport.InitializerDigests.read(generator, setOf(weight))[weight]?.let { tier to it }
+    }.getOrNull()
+
+    /**
+     * T-196：同一份 .pth 又导入一次，只把快速声码器的权重补给装好的那个音色，模型、索引、封面、名字和当前选择都不动。
+     * 放进去之前在锁里重新核对一遍：转换的这一两分钟里，那个音色可能已经被删了或换了。暂存不管成不成都清掉。
+     */
+    internal fun patchDecoder(filesDir: File, gap: DecoderGap, staging: File): FastPatch? = synchronized(recoveryLock) {
+        val root = rolesDir(filesDir).canonicalFile
+        require(staging.canonicalFile.parentFile == root && staging.name.startsWith(".pth-stage-")) { "暂存目录名无效：${staging.name}" }
+        try {
+            recoverAndCleanupImportsLocked(filesDir)
+            val dir = resolveRoleDir(filesDir, gap.id)?.takeIf(ModelIntegrity::isComplete)
+                ?: return@synchronized FastPatch(FastPatch.Outcome.FAILED, "原来的音色刚刚被删掉或改动过")
+            val voice = voiceMark(dir)?.second
+            if (voice != gap.voice) return@synchronized FastPatch(FastPatch.Outcome.OTHER_VOICE)
+            com.rvc.app.pthimport.FastDecoder.adopt(staging, dir, voice)
+        } finally {
+            runCatching { staging.deleteRecursively() }
         }
     }
 

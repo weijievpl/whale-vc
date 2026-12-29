@@ -40,6 +40,17 @@ class InputDeadFuseTest {
         assertTrue(fuse.onBlock(silent = true, injectGen = 4))
     }
 
+    /** T-196：变声暂停着，用户要的就是安静。麦克风这时读到全零，不能把通道关掉让对方听到原声。 */
+    @Test fun aPausedVoiceNeverTripsItAndTheCountStartsOverAfterwards() {
+        val fuse = InputDeadFuse(250)
+        repeat(249) { assertFalse(fuse.onBlock(silent = true, injectGen = 3)) }
+        fuse.held = true
+        repeat(10_000) { assertFalse(fuse.onBlock(silent = true, injectGen = 3)) }
+        fuse.held = false
+        repeat(249) { assertFalse("恢复以后重新数满 5 秒", fuse.onBlock(silent = true, injectGen = 3)) }
+        assertTrue("真的坏了照样管", fuse.onBlock(silent = true, injectGen = 3))
+    }
+
     @Test fun limitMustBePositive() {
         assertThrows(IllegalArgumentException::class.java) { InputDeadFuse(0) }
     }

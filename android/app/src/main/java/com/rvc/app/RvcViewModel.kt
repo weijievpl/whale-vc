@@ -129,6 +129,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             onVoiceParamsChanged()
         }
 
+        override fun stuck() = whileRunning {
+            _strain.value = StrainStep.PAUSED
+            _fitHint.value = null
+            _notice.value = RealtimeCopy.stuck(connected = _injectRunning.value)
+        }
+
         private fun whileRunning(work: () -> Unit) {
             viewModelScope.launch { if (AppAudioPreview.isRunning()) work() }
         }
@@ -1195,8 +1201,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (result != null) {
                     refreshRoles().join()
-                    showImported(result.first)
-                    _importResult.value = "音色已导入：${result.first}" + (result.second?.let { "；$it" } ?: "")
+                    if (result.patched) {
+                        _importResult.value = result.note
+                    } else {
+                        showImported(result.id)
+                        _importResult.value = "音色已导入：${result.id}" + (result.note?.let { "；$it" } ?: "")
+                    }
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 _importResult.value = "导入已取消"
@@ -1250,9 +1260,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         indexNote = voice.indexNote,
     )
 
+    /** 一个 .pth 装完了：[note] 是要提醒用户的话。[patched] = 本来就有这个音色，这次只给它补了快速声码器。 */
+    private class VoiceDone(val id: String, val note: String?, val patched: Boolean = false)
+
     /**
      * 单个 .pth：转换 → （可选）关联索引 → 注册角色。必须在 IO 线程调用。
      * 转换失败时经 [onFail] 给出原因并返回 null；取消时抛 CancellationException（PthImportCancelled）。
+     * T-196：手机里的同名音色好好的、只差快速声码器，又是同一份 .pth 时，只补那一个文件。
      */
     private fun convertAndRegisterPth(
         app: Application,
@@ -1261,19 +1275,28 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         onFail: (String) -> Unit,
         isCancelled: () -> Boolean,
         onRegistering: () -> Unit,
-    ): Pair<String, String?>? {
+    ): VoiceDone? {
         // 转换要一两分钟：重名的一开始就说，不等转完才发现。
-        check(RoleManager.resolveRoleDir(core.filesDir, PthConvert.cleanVoiceId(source.displayName)) == null) { PthImportErrors.ERR_VOICE_EXISTS }
+        val wanted = PthConvert.cleanVoiceId(source.displayName)
+        val gap = if (com.rvc.app.nativeengine.DecoderNative.ready) RoleManager.decoderGap(core.filesDir, wanted) else null
+        check(gap != null || RoleManager.resolveRoleDir(core.filesDir, wanted) == null) { PthImportErrors.ERR_VOICE_EXISTS }
         val converted = PthConvert.run(
             app, source,
             progress = stage,
             onFail = onFail,
-            preferredTier = if (com.rvc.app.nativeengine.NativeEngineConfig.Tier.fromPref(_nativeTierSetting.value).len >
+            preferredTier = gap?.tier ?: if (com.rvc.app.nativeengine.NativeEngineConfig.Tier.fromPref(_nativeTierSetting.value).len >
                 com.rvc.app.nativeengine.GeneratorOutputRate.STD_FRAMES) "b50" else "std",
             buildBothTiers = false,
             isCancelled = isCancelled,
+            patchVoice = gap?.voice,
         ) ?: return null
         onRegistering()
+        if (gap != null) {
+            stage("正在补上快速声码器…", 98)
+            val patch = converted.primaryGenerator.parentFile?.let { RoleManager.patchDecoder(core.filesDir, gap, it) }
+            RvcDiagnostics.record("补快速声码器：${gap.id} → ${patch?.outcome}${patch?.reason?.let { "（$it）" } ?: ""}")
+            return VoiceDone(gap.id, RoleRegistrationPolicy.patchNotice(gap.name, patch), patched = true)
+        }
         val existingRole = RoleManager.resolveRoleDir(core.filesDir, converted.vid)
         if (existingRole != null) {
             runCatching {
@@ -1297,12 +1320,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess { index = it }
                 .onFailure { indexNote = PlainWords.why(it) }
         }
-        val finalId = RoleManager.registerImportedRole(core.filesDir, converted.vid, converted.generatorStd, converted.generatorB50, index, converted.sr, converted.version, true, converted.outputSampleRates, converted.info, indexNote)
+        val done = RoleManager.registerImportedRoleDetailed(core.filesDir, converted.vid, converted.generatorStd, converted.generatorB50, index, converted.sr, converted.version, true, converted.outputSampleRates, converted.info, indexNote)
+        val finalId = done.id
         // T-107 F1：缓存只认注册事务确认的最终角色（复用 / 重名另存后的 ID）。
         converted.buildKey?.let { PthInstall.bindFinal(it, finalId) }
-        val warning = indexNote?.let { "索引没用上：$it" }
+        val warnings = listOfNotNull(
+            if (done.damaged) RoleRegistrationPolicy.damagedKept(converted.vid) else null,
+            indexNote?.let { "索引没用上：$it" },
+        )
         stage("导入完成", 100)
-        return finalId to warning
+        return VoiceDone(finalId, warnings.joinToString("；").ifEmpty { null })
     }
 
     @Volatile private var batchCancel: java.util.concurrent.atomic.AtomicBoolean? = null
@@ -1335,15 +1362,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         installZip(task, uri, item.name, stage).plan.foldInto(plan, i)
                         null
                     }
-                    BatchImportPlan.Kind.PTH -> installVoice(task, pickedVoice(task.app, uri, indexOf[queue[i]]?.let { uris[it] }, item.name), stage).second
+                    BatchImportPlan.Kind.PTH -> installVoice(task, pickedVoice(task.app, uri, indexOf[queue[i]]?.let { uris[it] }, item.name), stage).note
                 }
             }
             ImportEnd(plan.summary())
         }
     }
 
-    /** 转换并注册一个音色，返回角色 ID 和要提醒用户的话；不成功时抛出原因。 */
-    private fun installVoice(task: ImportTask, source: VoiceSource, stage: (String, Int) -> Unit): Pair<String, String?> {
+    /** 转换并注册一个音色；不成功时抛出原因。 */
+    private fun installVoice(task: ImportTask, source: VoiceSource, stage: (String, Int) -> Unit): VoiceDone {
         var reason: String? = null
         try {
             return convertAndRegisterPth(
@@ -1450,6 +1477,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         when {
             result.plan.size > 1 -> ImportEnd(result.plan.summary())
             only == null && result.plan.outcome(0) == BatchImportPlan.Outcome.SKIPPED -> ImportEnd("没有导入：${result.plan.reason(0)}")
+            // 没有新装的，但事情办成了：只给已有的音色补了一个文件。
+            only == null && result.plan.outcome(0) == BatchImportPlan.Outcome.OK -> ImportEnd(result.plan.reason(0).orEmpty())
             only == null -> error(result.plan.reason(0) ?: "没能装上")
             only == "shared" -> ImportEnd("公共文件已导入")
             else -> ImportEnd("音色已导入：$only" + (result.plan.reason(0)?.let { "；$it" } ?: ""), voice = only.takeIf { open })
@@ -1546,10 +1575,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     null
                 }
                 is VoicePackage.Voice -> {
-                    val (id, note) = installVoice(task, packedVoice(task.app, uri, item), report)
-                    ids += id
-                    item.picture?.let { useAuthorsPicture(id, it) }
-                    note
+                    val done = installVoice(task, packedVoice(task.app, uri, item), report)
+                    // 只补了一个文件的那个本来就是用户的：不算新装的，封面也不换。
+                    if (!done.patched) {
+                        ids += done.id
+                        item.picture?.let { useAuthorsPicture(done.id, it) }
+                    }
+                    done.note
                 }
             }
         }

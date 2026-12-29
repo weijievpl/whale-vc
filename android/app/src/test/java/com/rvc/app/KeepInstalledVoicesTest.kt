@@ -203,6 +203,89 @@ class KeepInstalledVoicesTest {
         assertEquals(before, snapshot(dir))
     }
 
+    /** T-196：文件夹在、里面的记录却丢了或坏了：模型、封面、索引都还是用户的。每一种坏法、两条安装的路，一个字节都不能动。 */
+    @Test fun aFolderWhoseRecordIsLostOrBrokenIsNeverOverwritten() {
+        val table = listOf<Pair<String, (File) -> Unit>>(
+            "记录丢了" to { assertTrue(File(it, "manifest.json").delete()) },
+            "记录只写了一半" to { File(it, "manifest.json").writeText("{\"model_id\": \"wal") },
+            "记录写着别的音色" to { File(it, "manifest.json").run { writeText(readText().replace("\"walnut\"", "\"ganyu\"")) } },
+            "记录大得读不了" to { File(it, "manifest.json").appendText(" ".repeat(300 * 1024)) },
+            "记录和模型都丢了，只剩封面" to { assertTrue(File(it, "manifest.json").delete() && File(it, "walnut.onnx").delete()) },
+        )
+        for ((case, hurt) in table) for (asPackage in listOf(true, false)) {
+            val label = "$case，${if (asPackage) "装压缩包" else "装转换好的"}"
+            roles.deleteRecursively()
+            import(pack("one.zip", "walnut", "old weights", name = "胡桃"))
+            val dir = File(roles, "walnut")
+            File(dir, CustomCoverPolicy.FILE_NAME).writeText("my picture")
+            File(dir, "walnut_stream_index.bin").writeText("my index")
+            hurt(dir)
+            val prefs = FakePrefs(mapOf(RoleManager.PREF_ROLE to "walnut"))
+            val before = snapshot(dir)
+
+            val id = if (asPackage) {
+                import(pack("two.zip", "walnut", "new weights", name = "新来的"))
+            } else {
+                val done = register("walnut", "new weights")
+                assertEquals(label, RoleRegistrationPolicy.Registration("walnut_2", RoleRegistrationPolicy.Outcome.RENAMED_CONFLICT, damaged = true), done)
+                val said = RoleRegistrationPolicy.installedNotice("胡桃", wanted = "walnut", done = done, usedExisting = false)
+                assertEquals("已安装「胡桃」，另存为「walnut_2」；原来那个「walnut」的文件坏了，先原样留着", said)
+                assertTrue(PlainWords.isPlain(said))
+                done.id
+            }
+            assertEquals(label, "walnut_2", id)
+            repeat(2) { RoleManager.recoverPendingImports(files) }
+            assertEquals("$label：原来的一个字节都没动", before, snapshot(dir))
+            assertEquals("$label：选着谁还是谁", "walnut", RoleManager.currentRoleId(prefs))
+            val added = RoleManager.resolveRoleDir(files, id) ?: throw AssertionError("$label：新的那个要能用")
+            assertTrue(label, ModelIntegrity.isComplete(added))
+            assertEquals(label, "new weights", File(added, if (asPackage) "walnut.onnx" else "walnut_2_stream_qdq.onnx").readText())
+            assertEquals(label, if (asPackage) "新来的" else "walnut_2", JSONObject(File(added, "manifest.json").readText()).getString("name"))
+            assertFalse("$label：图不跟着走", RoleManager.hasCustomCover(added))
+            assertEquals("$label：不留暂存和备份", setOf("walnut", "walnut_2"), roles.list()!!.toSet())
+        }
+    }
+
+    @Test fun anEmptyFolderIsNobodys() {
+        assertTrue(File(roles, "walnut").mkdirs() && File(roles, "ganyu").mkdirs())
+        assertEquals(RoleRegistrationPolicy.Registration("walnut", RoleRegistrationPolicy.Outcome.CREATED), register("walnut", "weights"))
+        assertEquals("ganyu", import(pack("one.zip", "ganyu", "weights")))
+        assertEquals(setOf("walnut", "ganyu"), roles.list()!!.toSet())
+    }
+
+    /** 已经提交、还没换上去就被杀掉的包。[renamed] = 名字已经改过，改完才被杀的。 */
+    private fun committed(id: String, weights: String, renamed: String = id) {
+        val ready = File(roles, ".pth-ready").apply { mkdirs() }
+        File(ready, "voice").writeText(id)
+        File(ready, "${id}_stream_qdq.onnx").writeText(weights)
+        val manifest = JSONObject().put("model_id", renamed).put("name", renamed).put("runtime", "stream-qdq").put("generator", "${id}_stream_qdq.onnx")
+        File(ready, "manifest.json").writeText(manifest.toString())
+    }
+
+    /** 上次装到一半被杀掉，重启接着装：那个名字底下已经有东西，就另起名字；旧音色还在备份里的，先回到原来的名字。 */
+    @Test fun finishingAnInterruptedInstallNeverTakesANameThatIsInUse() {
+        val table = listOf<Pair<String, (File) -> Unit>>(
+            "旧的还在备份里" to { assertTrue(it.renameTo(File(roles, ".backup-walnut-1766800000000"))) },
+            "旧的记录坏了" to { File(it, "manifest.json").writeText("坏的") },
+            "旧的好好的" to { },
+        )
+        for ((case, state) in table) for (renamed in listOf("walnut", "walnut_2")) {
+            roles.deleteRecursively()
+            import(oldFormat("walnut"))
+            val dir = File(roles, "walnut")
+            File(dir, CustomCoverPolicy.FILE_NAME).writeText("my picture")
+            state(dir)
+            val before = snapshot(if (dir.exists()) dir else File(roles, ".backup-walnut-1766800000000"))
+            committed("walnut", "new weights", renamed)
+            repeat(2) { RoleManager.recoverPendingImports(files) }
+            assertEquals(case, before, snapshot(dir))
+            val added = RoleManager.resolveRoleDir(files, "walnut_2") ?: throw AssertionError("$case：新的也没丢")
+            assertTrue(case, ModelIntegrity.isComplete(added))
+            assertEquals(case, "new weights", File(added, "walnut_stream_qdq.onnx").readText())
+            assertEquals("$case：装好就收拾干净", setOf("walnut", "walnut_2"), roles.list()!!.toSet())
+        }
+    }
+
     /** 多选导入时，一个压缩包只占一行：里面有失败的才算失败，只是跳过了已有的不算。 */
     @Test fun aWholeArchiveIsOneLineInTheOuterList() {
         fun line(vararg inner: (BatchImportPlan, Int) -> Unit): Pair<BatchImportPlan.Outcome, String?> {

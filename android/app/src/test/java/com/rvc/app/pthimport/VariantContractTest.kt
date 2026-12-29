@@ -244,7 +244,7 @@ class VariantContractTest {
         assertFalse("文件入口不再按路径 / 时间戳拼键", convert.contains("lastModified()}"))
         val vm = src("RvcViewModel.kt")
         assertTrue(vm.contains("converted.buildKey?.let { PthInstall.bindFinal(it, finalId) }"))
-        assertTrue("提示用最终 ID", vm.contains("return finalId to warning"))
+        assertTrue("提示用最终 ID", vm.contains("return VoiceDone(finalId, "))
         assertTrue(src("ModelHubNetwork.kt").contains("converted.buildKey?.let { com.rvc.app.pthimport.PthInstall.bindFinal(it, finalId) }"))
     }
 }

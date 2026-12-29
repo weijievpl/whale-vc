@@ -87,6 +87,15 @@ class OutputSpscRing(val capacitySamples:Int=65_536,val fadeSamples:Int=480) {
         if(dropped>0){readIndex.lazySet(r+dropped);lastSample=0f;needsFadeIn=true}
         return dropped
     }
+    /** 一共写进来过多少，见 [dropTo]。 */
+    fun written():Long=writeIndex.get()
+    /** T-196，只由读的那条线程调：[position] 以前写的都不要了，之后接着播的从静音淡入。 */
+    fun dropTo(position:Long) {
+        val to=minOf(position,writeIndex.get());if(to>readIndex.get())readIndex.lazySet(to)
+        hush()
+    }
+    /** T-196，只由读的那条线程调：忘掉最后一个样本，不再淡出它；下一段从静音淡入。 */
+    fun hush(){lastSample=0f;needsFadeIn=true}
     fun bufferedSamples():Int=(writeIndex.get()-readIndex.get()).coerceAtLeast(0L).toInt().coerceAtMost(capacitySamples)
     fun bufferedMs(sampleRate:Int=48_000):Int=(bufferedSamples().toLong()*1000/sampleRate).toInt()
     fun peakBufferedMs(sampleRate:Int=48_000):Int=(peak.get()*1000/sampleRate).toInt()
