@@ -1538,16 +1538,19 @@ object AppAudioPreview {
                 return true
             }
 
+            /** T-198：整个进程刚被系统放开。冻住的那几秒不算远端没回话，也不接着数全零；录音也确实缺了一截。 */
+            fun noticeThaw(nowMs: Long) {
+                if (freeze.onBeat(nowMs * 1_000_000L) == 0L) return
+                shellReader.thawed()
+                shellPendingSinceMs = nowMs
+                inputDeadFuse.thawed()
+                sess.input.tear()
+            }
+
             try {
                 while (!sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
                     val nowMs = SystemClock.elapsedRealtime()
-                    // T-198：整个进程刚被系统放开。冻住的那几秒不算远端没回话，也不接着数全零；录音也确实缺了一截。
-                    if (freeze.onBeat(nowMs * 1_000_000L) > 0L) {
-                        shellReader.thawed()
-                        shellPendingSinceMs = nowMs
-                        inputDeadFuse.thawed()
-                        sess.input.tear()
-                    }
+                    noticeThaw(nowMs)
                     if (ShellMicHandoffPolicy.shouldAttemptShellMic(
                             injectMode = VirtualMicEngine.currentMode,
                             injectRunning = VirtualMicEngine.isRunning(),
@@ -1667,6 +1670,8 @@ object AppAudioPreview {
                             if (m > 0) for (i in 0 until m) captureBuf[i] = pcm16[i] / 32768.0f
                             m
                         }
+                        // 多半就是在上面等声音时被冻住的：先认出来，再去数这一块是不是全零。
+                        noticeThaw(SystemClock.elapsedRealtime())
                         if (r == AudioRecord.ERROR_DEAD_OBJECT && !sess.stopping) {
                             // 采集服务端对象已死（常见于蓝牙 / USB 麦拔出）：立即受控重建，不当作致命读错误。
                             runCatching { core.logNative("[route-recover] AudioRecord.read=ERROR_DEAD_OBJECT，立即重建采集") }

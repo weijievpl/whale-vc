@@ -82,6 +82,8 @@ class ImportDetailsTest {
         File(dir, "a.onnx").writeText("模型")
         File(dir, FastDecoder.NOTE).writeText("没有音高的模型只能用原来的引擎")
         assertEquals("导入时记下的原因照原样说，缺的文件点名", Checked("没有音高的模型只能用原来的引擎", listOf("索引文件")), ImportDetails.check(dir, half = true))
+        File(dir, FastDecoder.NOTE).writeText("java.lang.IllegalStateException: rc=-2")
+        assertTrue("程序的原话不摆给人看", PlainWords.isPlain(ImportDetails.check(dir, half = true).slow.orEmpty()))
         File(dir, "a.bin").writeText("索引")
         assertEquals("芯片算不了，就不劝人重新导入", Checked(FastDecoder.NO_HALF), ImportDetails.check(dir, half = false))
         assertFalse(File(dir, FastDecoder.FILE).exists())

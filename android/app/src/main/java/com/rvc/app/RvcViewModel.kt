@@ -1081,9 +1081,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val powerHintVisited: StateFlow<Boolean> = _powerHintVisited.asStateFlow()
 
     fun openPowerSettings(context: android.content.Context) {
+        if (!AppPermissions.openDetails(context)) return
         core.prefs.edit().putBoolean("power_hint_visited", true).apply()
         _powerHintVisited.value = true
-        AppPermissions.openDetails(context)
     }
 
     fun closeOtherAppsGuide() {

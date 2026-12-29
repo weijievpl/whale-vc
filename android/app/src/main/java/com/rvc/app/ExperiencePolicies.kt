@@ -62,13 +62,14 @@ internal object AppPermissions {
 
     fun openDetails(context: android.content.Context) = open(context, android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
 
-    /** 有些系统删掉了单独的设置页，打不开就退到应用信息。 */
-    private fun open(context: android.content.Context, action: String) {
+    /** 有些系统删掉了单独的设置页，打不开就退到应用信息。返回真的打开了没有。 */
+    private fun open(context: android.content.Context, action: String): Boolean {
         for (each in listOf(action, android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)) {
             val intent = android.content.Intent(each, android.net.Uri.parse("package:${context.packageName}"))
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (runCatching { context.startActivity(intent) }.isSuccess) return
+            if (runCatching { context.startActivity(intent) }.isSuccess) return true
         }
+        return false
     }
 }
 

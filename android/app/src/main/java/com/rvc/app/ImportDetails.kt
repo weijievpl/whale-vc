@@ -22,7 +22,7 @@ internal object ImportDetails {
     fun check(dir: File, half: Boolean): Checked {
         // 芯片算不了的，权重好不好都一样，也不劝人重新导入。
         val slow = if (!half) FastDecoder.NO_HALF else FastDecoder.find(dir).let { if (it.pack != null) null else it.reason ?: FastDecoder.OLD_VOICE }
-        return Checked(slow, ModelIntegrity.missing(dir))
+        return Checked(slow?.let(PlainWords::reason), ModelIntegrity.missing(dir))
     }
 
     /** [checked] 为 null 就是还没翻完。没有体检记录、也不缺文件的，返回空的。 */
