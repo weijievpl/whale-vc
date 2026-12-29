@@ -273,8 +273,10 @@ class LocalPlazaTest {
 
     @Test fun aRealPersonGetsNothingFromHere() = runBlocking {
         val local = voices()
-        assertEquals(LocalHits.NONE, local.find("周杰伦", null, CommunitySource.entries))
-        assertEquals(0, local.find("周杰伦 女声", SearchOrder(SearchReader.shared.read("周杰伦")), CommunitySource.entries).cards.size)
+        val named = SearchReader.shared.read("爱莉安娜·格兰德")
+        assertTrue("认得出是真人", named.real)
+        assertEquals("连「去掉哪个就有」都不说", LocalHits.NONE, local.find(named.text, null, CommunitySource.entries))
+        for (name in listOf("爱莉安娜·格兰德", "周杰伦")) assertEquals(name, 0, local.find(name, SearchOrder(SearchReader.shared.read(name)), CommunitySource.entries).cards.size)
     }
 
     @Test fun withoutASourceOfUpdatesNothingHappens() = runBlocking {
