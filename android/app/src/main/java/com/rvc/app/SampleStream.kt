@@ -32,7 +32,10 @@ internal class SampleTank(val size: Int) {
     private val more = lock.newCondition()
     private var data = ByteArray(size)
     private var broken: IOException? = null
-    private var closed = false
+
+    /** 已经不放了：播放器自己收了场，或者人停下的。 */
+    @Volatile var closed = false
+        private set
 
     /** 收到了多少。 */
     @Volatile var got = 0
@@ -111,6 +114,7 @@ internal class SampleFetch(private val open: (url: String, range: String?, cord:
     /**
      * 开头像样就把 [SampleTank] 交给 [onTank]，那时后面的还在路上；整段收完才返回。
      * 半路出错：已经交出去的 [SampleTank] 先放走等着的人，再抛出。
+     * 那头已经不放了，剩下的就不收了，也不算出错：为什么停的，由那头去说。
      */
     fun run(url: String, cord: PartCord, still: () -> Unit, onTank: (SampleTank) -> Unit) {
         val probe = open(url, "bytes=0-0", cord)
@@ -170,6 +174,7 @@ internal class SampleFetch(private val open: (url: String, range: String?, cord:
                     val before = tank.got
                     if (before < head.size) buffer.copyInto(head, before, 0, minOf(count, head.size - before))
                     tank.put(buffer, count)
+                    if (tank.closed) return
                     if (!handed) {
                         val fits = Mp3Head.fits(head, minOf(head.size, tank.got), size) ?: continue
                         if (!fits) throw SampleRefused(UNFIT)
@@ -181,6 +186,7 @@ internal class SampleFetch(private val open: (url: String, range: String?, cord:
             if (tank.got != size) throw SampleRefused(CUT)
         } catch (t: Throwable) {
             tank.fail(t as? IOException ?: IOException(CUT, t))
+            if (t is IOException && tank.closed) return
             throw t
         }
     }

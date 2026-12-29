@@ -324,6 +324,38 @@ class SampleAuditionTest {
         assertNothingLeft("断了")
     }
 
+    /** 播放器先收了场，后面的还在路上：说播放器的原因，不能说成网络不好。 */
+    @Test fun whatThePlayerSaysIsNotBlamedOnTheNetwork() {
+        val ends = listOf<Triple<String, String?, (ClipPlayer.Signals) -> Unit>>(
+            Triple("a", null) { it.finished() },
+            Triple("b", SampleFetch.UNFIT) { it.failed(null) },
+            Triple("c", SampleFetch.UNFIT) { it.failed(null) },
+        )
+        for ((id, why, say) in ends) {
+            val rest = CountDownLatch(1)
+            gate = { _, at ->
+                if (at == "正文") {
+                    rest.await(10, TimeUnit.SECONDS)
+                    if (id == "c") throw IOException("Connection reset")
+                }
+            }
+            audition.toggle(card(id))
+            playing(id)
+            // 播放器的回报还排在主线程后面，剩下的字节这时候到。
+            val busy = CountDownLatch(1)
+            main.execute { busy.await(10, TimeUnit.SECONDS) }
+            say(signals.last())
+            lane.submit(Runnable {}).get(10, TimeUnit.SECONDS)
+            rest.countDown()
+            val end = System.nanoTime() + 10_000_000_000L
+            while (lines.get() != 0 && System.nanoTime() < end) Thread.sleep(2)
+            Thread.sleep(30)
+            busy.countDown()
+            assertNothingLeft(id)
+            assertEquals(id, why, audition.view.value.note)
+        }
+    }
+
     /** 系统的报错里常带着完整地址，那是临时的，不能给人看，也不能记下来。 */
     @Test fun addressesNeverReachTheScreen() {
         gate = { wire, _ -> throw FileNotFoundException(wire.url) }
