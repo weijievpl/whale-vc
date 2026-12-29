@@ -61,13 +61,16 @@ class CommunityWordsTest {
 
     @Test fun whatIsBeingLookedForIsReadFromTheWords() {
         val full = CommunityWords.aim("全音域")
-        assertEquals("全音域", full.rare)
+        assertEquals(CommunityAim.Scene.FULL_RANGE, full.scene)
         assertTrue(full.weights.getValue("全音域") > 0 && full.weights.getValue("唱歌") < 0 && full.weights.getValue("虚拟歌姬") < 0)
         val song = CommunityWords.aim("唱歌")
-        assertTrue("搜唱歌，歌姬和歌手都往前", song.weights.getValue("唱歌") > 0 && song.weights.getValue("虚拟歌姬") > 0 && song.rare == null)
+        assertTrue("搜唱歌，歌姬和歌手都往前", song.weights.getValue("唱歌") > 0 && song.weights.getValue("虚拟歌姬") > 0 && song.scene == CommunityAim.Scene.SINGING)
         val diva = CommunityWords.aim("RVC 歌姬").weights
         assertTrue(diva.getValue("虚拟歌姬") > diva.getValue("唱歌") && diva.getValue("全音域") < 0)
         assertEquals("夹着别的字也看得出来", full, CommunityWords.aim("原神 全音域"))
+        val talk = CommunityWords.aim(" 通用对话 ")
+        assertEquals("找平时聊天用的，和找全音域的排法一样", full.weights to CommunityAim.Scene.TALK, talk.weights to talk.scene)
+        assertEquals(CommunityAim.Scene.DIVA, CommunityWords.aim("虚拟歌姬").scene)
         for (plain in listOf("原神", "女声", "刻晴", "keqing", "隔壁老王", "", "RVC")) assertEquals(plain, CommunityAim.NONE, CommunityWords.aim(plain))
     }
 

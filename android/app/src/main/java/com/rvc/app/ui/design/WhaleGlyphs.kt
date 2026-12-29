@@ -65,6 +65,7 @@ enum class WhaleGlyph(
     COLLAPSE("⌃", listOf(floatArrayOf(5.5f, 15f, 12f, 8.5f, 18.5f, 15f))),
     STAR("☆", listOf(floatArrayOf(12.0f, 3.4f, 14.5f, 9.2f, 20.7f, 9.8f, 16.0f, 13.9f, 17.4f, 20.0f, 12.0f, 16.8f, 6.6f, 20.0f, 8.0f, 13.9f, 3.3f, 9.8f, 9.5f, 9.2f, 12.0f, 3.4f))),
     STARRED("★", listOf(floatArrayOf(12.0f, 3.4f, 14.5f, 9.2f, 20.7f, 9.8f, 16.0f, 13.9f, 17.4f, 20.0f, 12.0f, 16.8f, 6.6f, 20.0f, 8.0f, 13.9f, 3.3f, 9.8f, 9.5f, 9.2f, 12.0f, 3.4f)), filled = true),
+    ALERT("⚠", listOf(floatArrayOf(12f, 4.5f, 12f, 14f)), listOf(floatArrayOf(12f, 19f, 1.1f))),
     MIC(
         "🎤",
         listOf(

@@ -4,6 +4,7 @@
  */
 package com.rvc.app
 
+import com.rvc.app.CommunityFit.Doubt
 import com.rvc.app.ModelScopeCatalog.FileKind
 import org.json.JSONArray
 import org.json.JSONObject
@@ -31,8 +32,13 @@ class CommunityFitTest {
         tags = tags.toList(), license = null, modelUrl = "https://modelscope.cn/models/alice/$name", displayName = title,
     )
 
-    private fun doubt(path: String, card: ModelScopeCatalog.ModelCard = card("voices"), size: Long = 55_192_782L) =
-        CommunityFit.doubt(list(listOf(entry(path, size))).files.single().metadata, card)
+    /** [path] 的毛病，要紧的在前；[beside] 是同一个仓库里别的文件。 */
+    private fun doubts(path: String, card: ModelScopeCatalog.ModelCard = card("voices"), size: Long = 55_192_782L, beside: List<String> = emptyList(), whole: Boolean = true): List<Doubt> {
+        val files = list(listOf(entry(path, size)) + beside.map { entry(it) }).files.map { it.metadata }
+        return CommunityFit.doubts(files.first { it.path == path }, card, CommunityFit.Around(card, files, whole))
+    }
+
+    private fun doubt(path: String, card: ModelScopeCatalog.ModelCard = card("voices"), size: Long = 55_192_782L) = doubts(path, card, size).firstOrNull()
 
     // ---- 列表不全时配索引（T-159 P2-1 的反例，走真的解析器） ----
 
@@ -165,7 +171,7 @@ class CommunityFitTest {
         try {
             var asked = false
             for (bad in listOf(unknown, list("a.pth").files.single())) {
-                assertTrue(runCatching { ModelHubNetwork.downloadModelScopeArchive(bad, dir, dir, { asked = true }, { }, { _, _ -> }) }.isFailure)
+                assertTrue(runCatching { ModelHubNetwork.downloadModelScopeArchive(ImportOrder(card("voices"), bad, null), dir, dir, { asked = true }, { }, { _, _ -> }) }.isFailure)
             }
             assertFalse("还没联网就拒绝了", asked)
         } finally {
@@ -198,7 +204,83 @@ class CommunityFitTest {
     // ---- 下载前的提醒 ----
 
     @Test fun checkpointsAreStoppedBeforeDownloading() {
-        for (path in listOf("ASOUL-SVC/G_65600.pth", "logs/D_2333333.pth", "pretrained/f0G40k.pth")) assertTrue(path, doubt(path)!!.blocks)
+        for (path in listOf("ASOUL-SVC/G_65600.pth", "logs/D_2333333.pth", "pretrained/f0G40k.pth", "G_2333333.pth", "d_latest.PTH", "Ｇ_100.pth")) {
+            assertEquals(path, listOf(Doubt.CHECKPOINT), doubts(path))
+        }
+    }
+
+    /** T-197：只看文件自己的名字，写成单独一个词才算。 */
+    @Test fun otherEnginesAreStoppedByTheirOwnNameOnly() {
+        for (name in listOf(
+            "demo-gpt_sovits.zip", "so-vits-svc-4.1.zip", "sovits.pth", "alice_diff-svc.pth", "fish_speech.pth", "Seed-VC.zip", "ddsp-svc 6.pth", "alice_vits.pth", "派蒙vits模型.pth", "ＶＩＴＳ.pth",
+        )) assertEquals(name, Doubt.OTHER_ENGINE, doubt(name))
+        for (name in listOf("invitsong.pth", "vits2.pth", "Levitsky.pth", "seedvc.pth", "évits.pth", "vits/alice.pth")) assertFalse(name, doubts(name).any { it.blocks })
+    }
+
+    @Test fun lockedArchivesAreStopped() {
+        for (name in listOf("密码.zip", "解压密码123.zip", "加密版.zip", "alice_password_1.zip", "passwd.zip", "Encrypted-Alice.pth", "密码无名.zip", "未加密说明 密码123.zip")) assertEquals(name, Doubt.LOCKED, doubt(name))
+        for (name in listOf(
+            "无密码.zip", "未加密.pth", "alice (no password).zip", "passwords2.zip", "密码/alice.zip", "无解压密码.zip", "免解压密码.zip", "没有设置密码.zip", "解压密码：无.zip", "已去除密码.zip",
+            "password-free.zip", "alice (not encrypted).pth", "no zip password.zip", "alice_password_none.zip",
+        )) assertFalse(name, doubts(name).any { it.blocks })
+        val said = card("voices").copy(description = "解压密码：1234")
+        assertEquals("作者说了有解压密码", Doubt.ZIP_PASSWORD, doubt("a.zip", said))
+        assertNull("单个的 .pth 用不着解压", doubt("a.pth", said))
+        for (none in listOf("无解压密码", "解压密码：无。直接解压", "不需要解压密码", "ZIP password: none", "ZIP password is not required", "No zip password")) assertNull(none, doubt("a.zip", said.copy(description = none)))
+        for (has in listOf("解压密码：无名", "Zip Password: 1234", "本体未加密，压缩包密码 666")) assertEquals(has, Doubt.ZIP_PASSWORD, doubt("a.zip", said.copy(description = has)))
+    }
+
+    /** 拦下的一个请求都不发；压缩包和单个文件走的是同一份规矩。 */
+    @Test fun aStoppedFileNeverReachesTheNetwork() {
+        val dir = java.nio.file.Files.createTempDirectory("blocked").toFile()
+        try {
+            var asked = 0
+            for (path in listOf("demo-gpt_sovits.zip", "密码.zip", "so-vits.zip")) {
+                val order = ImportOrder(card("voices"), list(path).files.single(), null)
+                val why = runCatching { ModelHubNetwork.downloadModelScopeArchive(order, dir, dir, { asked++ }, { }, { _, _ -> }) }.exceptionOrNull()?.message
+                assertEquals("说的就是为什么", doubt(path)!!.note, why)
+            }
+            assertEquals(0, asked)
+            for (path in listOf("G_2333333.pth", "d_latest.PTH")) assertEquals(Doubt.CHECKPOINT.note, ImportOrder(card("voices"), list(path).files.single(), null).refusal)
+            assertEquals("索引不能当音色下", Doubt.WRONG_KIND.note, ImportOrder(card("voices"), list("a.index").files.single(), null).refusal)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    /** 文件夹、仓库、旁边的文件说明不了这一个文件：只提醒。说不到它头上的，选中了才说。 */
+    @Test fun whatSurroundsAFileOnlyWarns() {
+        assertEquals(listOf(Doubt.NEAR_ENGINE), doubts("so-vits-svc-rvc-models/RVC_v2_Public_Models/voice.zip"))
+        assertEquals(listOf(Doubt.NEAR_CHECKPOINT), doubts("G_123/voice.pth"))
+        assertEquals("歌手的名字不是训练存档", emptyList<Doubt>(), doubts("G_Dragon/voice.pth"))
+        assertEquals(listOf(Doubt.BESIDE_CHECKPOINT), doubts("logs/alice.pth", beside = listOf("logs/G_100.pth")))
+        assertEquals("不在一个文件夹里的不相干", emptyList<Doubt>(), doubts("alice.pth", beside = listOf("logs/G_100.pth")))
+        for (words in listOf("进群领口令", "加群获取", "完整版付费")) assertEquals(words, listOf(Doubt.CONDITIONS), doubts("alice.pth", card("voices").copy(description = words)))
+        assertEquals(emptyList<Doubt>(), doubts("alice.pth", card("voices").copy(description = "免费，无需付费")))
+        assertTrue("说的是整个仓库，不在每一行都写", listOf(Doubt.REPO_ENGINE, Doubt.BESIDE_CHECKPOINT, Doubt.CONDITIONS, Doubt.NO_GENERATION).all { it.quiet })
+        assertTrue("拦下的一定写在那一行上", Doubt.entries.none { it.blocks && it.quiet })
+    }
+
+    @Test fun roundsWithoutAGenerationAreMentionedQuietly() {
+        for (path in listOf("Denia_100e_21100s.pth", "qiqi_e200_s3000.pth", "qiqi_e200.pth", "qiqi 300 epochs.pth")) assertEquals(path, listOf(Doubt.NO_GENERATION), doubts(path))
+        for (path in listOf("qiqi_e200_s3000_v2.pth", "RVC2/qiqi_e200.pth", "v2/qiqi_e200.pth", "Alice_e200.zip", "Elle200.pth")) assertEquals(path, emptyList<Doubt>(), doubts(path))
+        assertEquals("仓库名里写了", emptyList<Doubt>(), doubts("qiqi_e200.pth", card("qiqi-rvc-v2")))
+    }
+
+    @Test fun aHugeFileIsJudgedTogetherWithItsList() {
+        val big = 300_000_001L
+        assertEquals(listOf(Doubt.BIG_ALONE), doubts("a.pth", size = big))
+        assertEquals("没列全的不说没有", listOf(Doubt.BIG_UNSEEN), doubts("a.pth", size = big, whole = false))
+        assertEquals(listOf(Doubt.BIG), doubts("a.pth", size = big, beside = listOf("a.index")))
+        assertEquals("刚好三亿字节的不算", emptyList<Doubt>(), doubts("a.pth", size = 300_000_000L))
+    }
+
+    @Test fun theConfirmationShowsWhatIsAboutToBeDownloaded() {
+        val files = list(listOf(entry("歌手/a.pth", 300_000_001L), entry("歌手/a.index"))).files
+        val words = ImportOrder(card("voices").copy(license = "mit"), files[0], files[1], listOf(Doubt.BIG, Doubt.CONDITIONS)).words()
+        for (part in listOf("文件：a.pth（338 MB · 含索引）", "许可：mit", Doubt.BIG.note, Doubt.CONDITIONS.note, "公开可见不等于可以转发或商用")) assertTrue("$part\n$words", part in words)
+        assertEquals("魔搭 · alice · 许可未注明", CommunityCardText.origin(card("voices")))
+        assertEquals("魔搭 · alice · mit", CommunityCardText.origin(card("voices").copy(license = " mit ")))
     }
 
     @Test fun otherKindsOfVoiceModelsAreOnlyWarnedAbout() {
@@ -207,14 +289,14 @@ class CommunityFitTest {
         assertFalse("名字说了不算，还是让人下", speech.blocks)
         assertEquals("v3 以后的名字多一段", speech, doubt("yu_kaiyuan3_e5_s690_l32.pth"))
         assertTrue(doubt("歌手/a.zip", card("so-vits-svc-4.1"))!!.note.contains("So-VITS"))
-        assertNull("一个仓库两种都有，没写在文件上的不乱说", doubt("a.pth", card("RVC-and-GPT-SoVITS")))
+        assertTrue("一个仓库两种都有，只轻轻提一句", doubt("a.pth", card("RVC-and-GPT-SoVITS"))!!.quiet)
         assertTrue(doubt("a.pth", size = 627_905_309L)!!.note.contains("训练存档"))
     }
 
     @Test fun ordinaryRvcFilesRaiseNoDoubt() {
-        for (path in listOf("Denia_100e_21100s.pth", "FeiyuVoice-RVC-v1.pth", "qiqi_e200_s3000.pth", "CN/Alice-ZH-v1.zip", "G大调.pth")) assertNull(path, doubt(path))
+        for (path in listOf("Denia.pth", "FeiyuVoice-RVC-v1.pth", "qiqi_e200_s3000_v2.pth", "CN/Alice-ZH-v1.zip", "G大调.pth", "Gura.pth")) assertNull(path, doubt(path))
         assertNull("压缩包里可能有好几个，大一点正常", doubt("合集.zip", size = 900L * 1024 * 1024))
-        assertNull(doubt("sovits.index"))
+        assertEquals(emptyList<Doubt>(), doubts("sovits.index"))
     }
 
     @Test fun nothingUnverifiableOrUndownloadableGetsPastTheButton() {

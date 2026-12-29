@@ -1,5 +1,6 @@
 package com.rvc.app
 
+import com.rvc.app.pthimport.PthImportErrors
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -17,6 +18,14 @@ class BatchImportPlan(val items: List<Item>) {
 
     private val outcomes = Array(items.size) { if (it < MAX_ITEMS) Outcome.PENDING else Outcome.SKIPPED }
     private val reasons = Array<String?>(items.size) { if (it < MAX_ITEMS) null else "超出单次 $MAX_ITEMS 个上限" }
+
+    /** 新装成了哪个音色；只补了文件的、装的是公共文件的没有。 */
+    private val made = arrayOfNulls<String>(items.size)
+    private val patched = BooleanArray(items.size)
+    private val kept = BooleanArray(items.size)
+
+    /** 这一行是个压缩包的话，里面那一份。 */
+    private val inside = arrayOfNulls<BatchImportPlan>(items.size)
 
     val size: Int get() = items.size
 
@@ -50,8 +59,8 @@ class BatchImportPlan(val items: List<Item>) {
             } catch (c: CancellationException) {
                 if (!cancel.get()) throw c
                 cancelFrom(i)
-            } catch (kept: VoiceKept) {
-                skip(i, kept.message.orEmpty())
+            } catch (already: VoiceKept) {
+                keep(i, already.message.orEmpty())
             } catch (e: Throwable) {
                 fail(i, PlainWords.why(e))
             }
@@ -61,6 +70,7 @@ class BatchImportPlan(val items: List<Item>) {
 
     /** 一整个压缩包在外层清单 [outer] 里只占第 [index] 行：有没装上的算失败，全都跳过才算跳过，其余算成功并带上要说的话。 */
     internal fun foldInto(outer: BatchImportPlan, index: Int) {
+        outer.inside[index] = this
         val said = if (size == 1) reasons[0] else remarks().joinToString("，").ifEmpty { null }
         val done = count(Outcome.OK)
         when {
@@ -75,6 +85,36 @@ class BatchImportPlan(val items: List<Item>) {
     fun ok(index: Int, note: String? = null) = settle(index, Outcome.OK, note)
     fun fail(index: Int, reason: String) = settle(index, Outcome.FAILED, reason)
     fun skip(index: Int, reason: String) = settle(index, Outcome.SKIPPED, reason)
+
+    /** 手机里已经有了，原来的没动。 */
+    fun keep(index: Int, reason: String) {
+        kept[index] = true
+        skip(index, reason)
+    }
+
+    /** 这一行新装成了 [id]。 */
+    fun made(index: Int, id: String) {
+        made[index] = id
+    }
+
+    /** 这一行只给已有的音色补了文件。 */
+    fun patched(index: Int) {
+        patched[index] = true
+    }
+
+    /** 一个个数清楚，压缩包里的也拆开数。 */
+    internal fun tally(): ImportTally = items.indices.fold(ImportTally()) { sum, i -> sum + (inside[i]?.tally() ?: row(i)) }
+
+    private fun row(i: Int): ImportTally {
+        val missed = listOf(ImportTally.Miss(shortName(items[i].name), reasons[i].orEmpty()))
+        return when (outcomes[i]) {
+            Outcome.OK -> made[i]?.let { ImportTally(made = listOf(ImportTally.Made(it, reasons[i]))) } ?: ImportTally(patched = if (patched[i]) 1 else 0)
+            Outcome.SKIPPED -> if (kept[i]) ImportTally(kept = 1) else ImportTally(skipped = 1, misses = missed)
+            Outcome.FAILED -> if (reasons[i] == PthImportErrors.ERR_VOICE_EXISTS) ImportTally(kept = 1) else ImportTally(failed = 1, misses = missed)
+            Outcome.CANCELLED, Outcome.PENDING -> ImportTally(cancelled = 1)
+        }
+    }
+
     fun cancelFrom(index: Int) = settle(index, Outcome.CANCELLED, null)
 
     fun cancelRemaining() {

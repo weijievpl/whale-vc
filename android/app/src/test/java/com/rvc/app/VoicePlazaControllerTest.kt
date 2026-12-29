@@ -118,6 +118,33 @@ class VoicePlazaControllerTest {
         assertNull(VoicePlazaController.state.value.lastInstalledRoleId)
     }
 
+    /** 前一个还没来得及取，后一个又装好了：一个都不丢，按装好的先后取。 */
+    @Test
+    fun finishingTwoInARowLosesNeither() = runBlocking {
+        for (id in listOf("role-1", "role-2")) VoicePlazaController.runExclusiveImport("voice-$id", onBusy = {}) { id }
+        assertEquals(listOf("role-1", "role-2"), VoicePlazaController.state.value.installed.map { it.roleId })
+        VoicePlazaController.consumeLastInstalledRole("role-1")
+        assertEquals(listOf("role-2"), VoicePlazaController.state.value.installed.map { it.roleId })
+        VoicePlazaController.consumeLastInstalledRole("role-2")
+        assertNull(VoicePlazaController.state.value.lastInstalled)
+    }
+
+    /** T-197：装好以后是出卡片、轻轻说一句，还是按「下载并使用」直接用上，都看这份记录。 */
+    @Test
+    fun theFinishedVoiceSaysWhetherItIsNewAndWhetherToUseIt() = runBlocking {
+        val said = VoicePlazaController.Installed("", fresh = false, said = "已经有了", use = true)
+        suspend fun install() = VoicePlazaController.runExclusiveImport("voice-u", onBusy = {}, describe = { said.copy(roleId = it) }) { "role-u" }
+        assertEquals("role-u", install())
+        val first = VoicePlazaController.state.value.lastInstalled!!
+        assertEquals(said.copy(roleId = "role-u", token = first.token), first)
+        VoicePlazaController.consumeLastInstalledRole("role-u")
+        assertNull("取走了就没有了", VoicePlazaController.state.value.lastInstalled)
+        install()
+        val second = VoicePlazaController.state.value.lastInstalled!!
+        assertNotEquals("同一个音色再装一次，算新的一次", first.token, second.token)
+        VoicePlazaController.consumeLastInstalledRole("role-u")
+    }
+
     @Test
     fun exclusiveImportPropagatesCancellationAndReleasesMutexForNextInstall() = runBlocking {
         val started = CompletableDeferred<Unit>()

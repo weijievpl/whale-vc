@@ -193,7 +193,7 @@ class CommunitySearchTest {
     private val broken = ModelScopeCatalog.SearchResult(emptyList(), listOf("ModelScope请求失败（HTTP 500）"))
 
     @Test fun everyTopicAsksForRvcVoicesNotSpeechModels() {
-        assertEquals(listOf("全部 RVC", "女声", "男声", "动漫", "游戏", "唱歌"), CommunityTopic.entries.map { it.label })
+        assertEquals(listOf("全部 RVC", "通用对话", "唱歌翻唱", "虚拟歌姬", "女声", "男声", "动漫", "游戏"), CommunityTopic.entries.map { it.label })
         for (topic in CommunityTopic.entries) {
             for (source in CommunitySource.entries) {
                 val asked = topic.asked(source)

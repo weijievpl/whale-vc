@@ -56,12 +56,14 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.toMutableStateList
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -663,6 +665,20 @@ fun GlassAppShell(
         if (otherApps) OtherAppsSheet(vm, onDismiss = vm::closeOtherAppsGuide)
         MissingModelDialog(vm)
         UpdatePromptHost(vm)
+        ImportCardHost(vm) { words ->
+            // 底下开着的都收起来，去音色页的搜索框；字填好就停，搜不搜由人点。
+            showVmicDrawer = false
+            vm.closeListening()
+            vm.repos.close()
+            vm.libraryPlace.draft(words)
+            openTab(GlassTab.MODEL)
+            seatScope.launch {
+                withFrameNanos { }
+                turn.settled()
+                snapshotFlow { flow.busy }.first { !it }
+                vm.libraryPlace.aiming = true
+            }
+        }
     }
         // 换外观时盖在所有东西上面的旧画面；平时没有这一层，过渡的 300ms 里只有它自己在变淡，外壳不逐帧重组。
         OldLookCover(looks, Modifier.matchParentSize())

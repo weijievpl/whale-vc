@@ -167,7 +167,7 @@ internal object CommunityWords {
      * 里面有不认得的中文，就返回 null，原样去搜。
      *
      * 「全音域」这种 [Term.rare] 的，三家的名字里一个也没有（2026-12-29 实测过）：原话照问，再把别的字单独问一遍；
-     * 一个别的字都没有，就把 RVC 音色都摆出来。没有谁这么写这件事，由 [CommunityResults.unsaid] 说清楚。
+     * 一个别的字都没有，就把 RVC 音色都摆出来。
      */
     fun phrases(words: String, source: CommunitySource): List<String>? {
         val parts = read(words) ?: return null
@@ -182,17 +182,41 @@ internal object CommunityWords {
     /** 搜这几个字的人要的是哪一类；看不出来的为 [CommunityAim.NONE]。 */
     fun aim(words: String): CommunityAim {
         val terms = read(words).orEmpty().mapNotNull { it.term }
+        if (CommunityTopic.of(words) == CommunityTopic.TALK) return TALK
         val weights = LinkedHashMap<String, Int>()
         for (term in terms) for ((label, weight) in term.weights) weights[label] = (weights[label] ?: 0) + weight
-        return if (weights.isEmpty()) CommunityAim.NONE else CommunityAim(weights, rare = terms.firstOrNull { it.rare }?.label)
+        return if (weights.isEmpty()) CommunityAim.NONE else CommunityAim(weights, CommunityAim.Scene.entries.firstOrNull { scene -> terms.any { it.label == scene.label } })
     }
+
+    /** 找平时聊天用的。两样都写着的（全音域、又能唱）不算只管唱歌，不往后放。 */
+    private val TALK = CommunityAim(mapOf(FULL_RANGE to 3, SINGING to -2, DIVA to -2), CommunityAim.Scene.TALK)
+
+    /** 整句就是一部作品的名字，搜的时候中英文都问得到它。「Hololive 虚拟主播」只认得出是虚拟主播，不算。 */
+    fun isTitle(words: String): Boolean = read(words)?.let { parts -> parts.isNotEmpty() && parts.all { it.term?.title == true } } == true
+
+    private val voices = setOf("女声", "男声", "童声")
+
+    /** 写着是什么声线：原话写着「少女」就是「少女」；只写了英文的，说是哪一类。没写着，或者男女都写着，为 null。 */
+    fun voiceIn(text: String): String? {
+        val kind = labels(text).filter { it in voices }.singleOrNull() ?: return null
+        val said = TERMS.filter { it.tag && it.label == kind }.sortedBy { it.wider.isEmpty() }
+        return said.firstNotNullOfOrNull { term -> term.zh.filter { it in text }.maxByOrNull { it.length } } ?: kind
+    }
+
+    /** 写着的是什么风格，照写的先后。英文写法只是拿去搜的近似，不往回认；「翻唱」说的是用途，「高音」分不清是不是「高音质」。 */
+    fun stylesIn(text: String): List<String> =
+        STYLES.mapNotNull { term -> term.zh.mapNotNull { word -> text.indexOf(word).takeIf { it >= 0 }?.let { it to word } }.minByOrNull { it.first } }
+            .sortedBy { it.first }.map { it.second }.distinct()
+
+    private val STYLES = TERMS.filter { it.wider.isNotEmpty() && !(it.tag && it.label in voices) && it.label != "中文" && it.label != DIVA && it.zh.none { word -> word == "翻唱" || word == "高音" } }
 
     private fun asked(parts: List<Part>, source: CommunitySource): List<String> {
         val terms = parts.mapNotNull { it.term }
         val chinese = listOf(parts.joinToString(" ") { part -> if (part.term == null || part.chinese) part.said else part.term.zh.first() }) + (parts.singleOrNull()?.term?.wider.orEmpty())
         val english = if (parts.size == 1) listOfNotNull(parts.single().said.takeIf { !parts.single().chinese }) + terms.singleOrNull()?.en.orEmpty()
         // 单独再问一次的：先问是谁，再问出自哪里。
-        else listOf(parts.joinToString(" ") { it.term?.en?.first() ?: it.said }) + terms.filter { it.title }.sortedBy { it.tag }.map { it.en.first() }
+        // 自己打的英文原样留着：hololive 不换成更宽的 vtuber。
+        else listOf(parts.joinToString(" ", transform = ::inEnglish)) + terms.filter { it.title }.sortedBy { it.tag }.map { it.en.first() }
         return when (source) {
             CommunitySource.MODELSCOPE -> chinese.map { "RVC $it" } + english.map { "rvc $it" }
             CommunitySource.HUGGINGFACE -> english.map { "rvc $it" }
@@ -210,11 +234,13 @@ internal object CommunityWords {
         val asked = when {
             typed.isNotEmpty() -> listOf(typed)
             else -> (terms.firstOrNull { it.title && !it.tag } ?: terms.firstOrNull { it.title })?.en
-                ?: (listOf(terms.joinToString(" ") { it.en.first() }) + terms.first().en)
+                ?: (listOf(parts.joinToString(" ", transform = ::inEnglish)) + inEnglish(parts.first()) + terms.first().en)
         }
         // raiden 搜得到的已经包括 raiden shogun，不用再问一遍。
         return asked.filterIndexed { i, long -> asked.withIndex().none { (j, short) -> j != i && short != long && long.startsWith(short) } }.distinct().take(MAX_PLAIN)
     }
+
+    private fun inEnglish(part: Part): String = if (part.term == null || !part.chinese) part.said else part.term.en.first()
 
     private const val MAX_PLAIN = 2
     private val RVC_WORD = Regex("(?<![A-Za-z0-9])rvc(?![A-Za-z0-9])", RegexOption.IGNORE_CASE)
@@ -287,9 +313,12 @@ internal object CommunityWords {
 
 /**
  * 搜的人要的是哪一类。[weights] 是卡片上写着哪个小标签就加多少、减多少；没写着的都是 0。
- * [rare] 是几乎没有作者会写的那个说法：一张卡上都没写着时，要照实说。
+ * [scene] 是拿来做什么用的，列表上面照它说一句什么在前、什么在后。
  */
-data class CommunityAim(val weights: Map<String, Int> = emptyMap(), val rare: String? = null) {
+data class CommunityAim(val weights: Map<String, Int> = emptyMap(), val scene: Scene? = null) {
+    /** [label] 是卡片上写着这一类的小标签；没有作者会写「通用对话」。一起打了几样时，排在前面的说了算。 */
+    enum class Scene(val label: String) { TALK("通用对话"), FULL_RANGE("全音域"), DIVA(CommunityWords.DIVA), SINGING("唱歌") }
+
     fun of(card: ModelScopeCatalog.ModelCard): Int = if (weights.isEmpty()) 0 else CommunityWords.labels(card).sumOf { weights[it] ?: 0 }
 
     companion object {

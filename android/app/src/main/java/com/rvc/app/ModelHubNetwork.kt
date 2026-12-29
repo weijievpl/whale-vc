@@ -292,17 +292,16 @@ object ModelHubNetwork {
      * converts them on device, and registers the resulting role. No file is auto-downloaded.
      * The caller must require explicit license acknowledgement before calling this function.
      */
-    suspend fun importModelScopeFiles(
+    internal suspend fun importModelScopeFiles(
         context: Context,
-        card: ModelScopeCatalog.ModelCard,
-        pth: ModelScopeFile,
-        index: ModelScopeFile? = null,
+        order: ImportOrder,
         licenseConfirmed: Boolean,
         preferredTier: String = "std",
         buildBothTiers: Boolean = false,
         onProgress: (Progress) -> Unit = {},
     ): ImportResult = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
+        val (card, pth, index) = order
         val job = currentCoroutineContext()[Job]
         var downloadStage: File? = null
         var conversionStage: File? = null
@@ -318,6 +317,7 @@ object ModelHubNetwork {
             if (preferredTier !in setOf("std", "b50")) {
                 return@withContext ImportResult(null, "转换档位无效")
             }
+            order.refusal?.let { return@withContext ImportResult(null, it) }
             // 一个仓库常常装着几十个人的声音：名字跟着文件走，重名的也在下载前就说。
             val voiceName = ModelScopeSelectionPolicy.voiceName(pth.metadata.path, card)
             if (RoleManager.resolveRoleDir(appContext.filesDir, PthConvert.cleanVoiceId("$voiceName.pth")) != null) {
@@ -436,8 +436,8 @@ object ModelHubNetwork {
      * 把一个 .zip 下载到 [dir]（先清空），大小和内容都对才返回；怎么拆、怎么配对交给本地压缩包那条路。
      * 在 IO 线程上调用。[checkActive] 抛出就停，[dir] 由调用方删除；没下完的那部分在 [parts] 里。
      */
-    fun downloadModelScopeArchive(
-        file: ModelScopeFile,
+    internal fun downloadModelScopeArchive(
+        order: ImportOrder,
         dir: File,
         parts: File,
         checkActive: () -> Unit,
@@ -445,7 +445,10 @@ object ModelHubNetwork {
         say: (String?) -> Unit,
         onProgress: (Long, Long?) -> Unit,
     ): File {
+        val file = order.main
         require(file.metadata.kind == ModelScopeCatalog.FileKind.ZIP) { "请选择 .zip 文件" }
+        // 和确认窗上是同一份规矩，真要发请求之前再过一遍。
+        order.refusal?.let { error(it) }
         validateDownloadFile(file)?.let { error(it) }
         dir.deleteRecursively()
         check(dir.isDirectory || dir.mkdirs()) { "没能创建临时文件夹" }

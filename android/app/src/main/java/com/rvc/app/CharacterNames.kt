@@ -344,6 +344,15 @@ internal object CharacterNames {
 
     private val labels: Set<String> = WORKS.mapTo(HashSet()) { it.label }
 
+    /**
+     * 拿这部作品去搜时打什么字：词表认得的写中文，不认得的写英文名，不然英文站上一个也搜不到。
+     * 真人、说不清是哪一部的（[Work.asks] 为 false）不给。
+     */
+    fun asWords(label: String): String? {
+        val work = WORKS.firstOrNull { it.label == label && it.asks } ?: return null
+        return label.takeIf(CommunityWords::isTitle) ?: work.names.first()
+    }
+
     /** 只留字母、数字和汉字，小写。`Ch'en`、`D.Va` 这种照样认。 */
     private fun key(text: String): String = text.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)
 

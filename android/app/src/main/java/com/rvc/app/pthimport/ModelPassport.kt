@@ -43,11 +43,21 @@ data class ModelPassport(
     }
 
     /** 用的人该知道的问题，一句一条；没有就是空的。结构参数在 [rows] 里，平时不摆出来。 */
-    fun caveats(): List<String> = listOfNotNull(
-        indexNote?.takeIf { indexVectors == 0 }?.let { "索引文件没用上：$it" },
-        "索引文件读不出来，删除后重新导入可以修复".takeIf { indexVectors < 0 },
-        "没有索引文件，导入时选上 .index 才有音色度可调".takeIf { indexVectors == 0 && indexNote == null },
+    fun caveats(): List<String> =
+        listOfNotNull("没有索引文件，导入时选上 .index 才有音色度可调".takeIf { indexVectors == 0 && indexNote == null }) + problems()
+
+    /** 真出了问题的那几条。[index] 为 false：索引的事已经说过了。 */
+    fun problems(index: Boolean = true): List<String> = listOfNotNull(
+        indexNote?.takeIf { index && indexVectors == 0 }?.let { "索引文件没用上：$it" },
+        "索引文件读不出来，删除后重新导入可以修复".takeIf { index && indexVectors < 0 },
         "训练时用的不是常见的特征模型，咬字可能不清楚".takeIf { recorded && embedder != null && !usesContentVec() },
+    )
+
+    /** 一眼要看到的几样：版本、采样率、有没有索引、能不能移调。 */
+    fun facts(): List<String> = listOf(
+        "RVC $version", rate(),
+        if (indexVectors > 0) "有索引" else if (indexVectors < 0) "索引读不出来" else if (indexNote != null) "索引没用上" else "没有索引",
+        if (pitched) "可以移调" else "不能移调",
     )
 
     fun rows(): List<Row> = buildList {

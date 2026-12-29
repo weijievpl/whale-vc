@@ -162,7 +162,7 @@ class LibraryHotPathTest {
         val screen = src("GlassRealModelScreen.kt")
         assertFalse(screen.contains("ModelIntegrity."))
         assertTrue(screen.contains("val missing = roleIssues[role.modelId]"))
-        val refresh = src("RvcViewModel.kt").substringAfter("fun refreshRoles()").substringBefore("\n    }\n")
+        val refresh = src("RvcViewModel.kt").substringAfter("fun refreshRoles(").substringBefore("\n    }\n")
         assertTrue("缺文件清单先到，角色列表后到：不会先写「已检测」再改口",
             refresh.indexOf("_roleIssues.value = issues") in 0 until refresh.indexOf("_roles.value = list"))
         assertTrue("清单在后台那一趟里算", refresh.indexOf("ModelIntegrity.reason(r.dir)") in 0 until refresh.indexOf("withContext(Dispatchers.Main)"))

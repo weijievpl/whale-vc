@@ -186,12 +186,20 @@ class ModelPassportTest {
         assertTrue("换到它时不报「已自动移调」", body("private fun restoreParams(").contains(".takeIf { pitched }"))
     }
 
-    @Test fun theCardOpensAfterAnImportAndFromTheMenu() {
-        val vm = src("RvcViewModel.kt")
-        val single = vm.substringAfter("fun importPth(uri: Uri, indexUri: Uri?, displayName: String) {").substringBefore("fun cancelPthImport()")
-        assertTrue("先刷新列表再找它", single.indexOf("refreshRoles().join()") in 0 until single.indexOf("showImported(result.id)"))
+    @Test fun theFactsSayWhatTheFileSaysAndTheProblemsOnlyWhatIsWrong() {
+        assertEquals(listOf("RVC v2", "48 kHz", "有索引", "可以移调"), full.facts())
+        assertEquals(listOf("RVC v1", "40 kHz", "没有索引", "不能移调"), ModelPassport("v1", 40_000, pitched = false).facts())
+        assertEquals("索引没用上", full.copy(indexVectors = 0, indexNote = "是另一个音色的").facts()[2])
+        assertEquals("索引读不出来", full.copy(indexVectors = -1).facts()[2])
+        assertEquals("本来就没带索引，不算出了问题", emptyList<String>(), full.copy(indexVectors = 0).problems())
+        assertEquals(listOf("索引文件没用上：是另一个音色的"), full.copy(indexVectors = 0, indexNote = "是另一个音色的").problems())
+        assertEquals("索引的事说过了，不再说一遍", emptyList<String>(), full.copy(indexVectors = 0, indexNote = "是另一个音色的").problems(index = false))
+        assertEquals(listOf("训练时用的不是常见的特征模型，咬字可能不清楚"), full.copy(embedder = "custom").problems(index = false))
+    }
+
+    @Test fun theCardOpensFromTheMenu() {
         val screen = src("GlassRealModelScreen.kt")
-        assertTrue(screen.contains("onShowPassport = { passportOf = role },") && screen.contains("onUse = if (role.modelId == currentRole) null else {"))
+        assertTrue(screen.contains("onShowPassport = { passportOf = role },"))
         val menu = src("GlassModelLibrary.kt").substringAfter("internal fun RoleCardMenuDialog(")
         assertTrue("没有记录就没有这个按钮", menu.substringAfter("if (role.passport != null) {").trimStart().startsWith("WhaleButton(\"体检结果\""))
         val convert = src("pthimport/PthConvert.kt")

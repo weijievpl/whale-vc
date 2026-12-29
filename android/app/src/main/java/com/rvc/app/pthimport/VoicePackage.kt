@@ -159,8 +159,12 @@ internal class VoicePackage private constructor(
         }
 
         fun result(packageName: String): VoicePackage {
-            // 训练存档跟着模型一起打包很常见；只有存档时留一个，让转换那边说明它为什么不能用。
-            val usable = models.filterNot { VoiceNames.checkpoint(it.path) }.ifEmpty { models.take(1) }
+            // 训练存档跟着模型一起打包很常见，不提它；只有存档时留一个，让转换那边说明它为什么不能用。
+            val exported = models.filterNot { VoiceNames.checkpoint(it.path) }.ifEmpty { models.take(1) }
+            // T-197：每一个都照自己的名字再认一遍。有名字干净的就只装它们，另外那些说一声；一个干净的都没有，就让内容说话。
+            val clean = exported.filter { model -> FileRefusal.of(model.path).let { it == null || it == FileRefusal.WRONG_KIND } }
+            val usable = clean.ifEmpty { exported }
+            for (left in exported) if (left !in usable) broken += Broken(VoiceNames.base(left.path), left.path, requireNotNull(FileRefusal.of(left.path)).note)
             require(usable.isNotEmpty() || packs.isNotEmpty()) { nothingFound() }
             val paths = usable.map { it.path }
             val plain = VoiceNames.plain(paths, packageName)

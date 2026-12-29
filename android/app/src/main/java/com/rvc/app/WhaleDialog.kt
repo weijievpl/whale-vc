@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -57,9 +59,12 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rvc.app.ui.design.PressRebound
+import com.rvc.app.ui.design.WhaleGlyph
+import com.rvc.app.ui.design.WhaleGlyphIcon
 import com.rvc.app.ui.design.WhaleHaptic
 import com.rvc.app.ui.design.pressRebound
 import com.rvc.app.ui.design.rememberWhaleHaptics
@@ -210,6 +215,12 @@ internal fun WhaleDialog(
     }
 }
 
+/** 弹层的边框：平时铺满屏宽；[Card] 是一张卡片，屏幕再宽也只有这么宽，留白也多一点。 */
+internal enum class SheetFrame(val widest: Dp, val padding: Dp) {
+    Full(Dp.Unspecified, BusHomeGeometry.CARD_PADDING_DP.dp),
+    Card(480.dp, 20.dp),
+}
+
 /**
  * 【第四波 7a】统一底部弹层：顶部拖动把手（下拉关闭）+ 标题 +「完成」，内容不嵌套滚动。
  * 只用系统 Dialog 自带的背景暗化，零模糊；进场与拖动位移只在 graphicsLayer 里读取，不触发重组。
@@ -221,10 +232,14 @@ internal fun WhaleSheet(
     title: String,
     onDismiss: () -> Unit,
     subtitle: String? = null,
+    subtitleLines: Int = Int.MAX_VALUE,
     doneLabel: String = "完成",
     scrollable: Boolean = false,
     /** 正文是一组组卡片：抽屉铺页面底色，卡片才浮得出来。直接放滑杆这类控件的抽屉传 false，仍用卡片底色。 */
     grouped: Boolean = scrollable,
+    /** 标题左边的单色小图标。 */
+    mark: WhaleGlyph? = null,
+    frame: SheetFrame = SheetFrame.Full,
     /** 标题右边、「完成」左边的小按钮。 */
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
@@ -254,7 +269,7 @@ internal fun WhaleSheet(
             val corner = GlassPalette.cardRadius().dp
             val shape = RoundedCornerShape(topStart = corner, topEnd = corner)
             Column(
-                Modifier.fillMaxWidth()
+                Modifier.align(Alignment.CenterHorizontally).widthIn(max = frame.widest).fillMaxWidth()
                     .heightIn(max = maxSheetHeight)
                     .onSizeChanged { sheetHeightPx = it.height }
                     .graphicsLayer {
@@ -266,7 +281,7 @@ internal fun WhaleSheet(
                     .border(1.dp, GlassPalette.sheetRim(), shape)
                     .semantics { paneTitle = title }
                     .navigationBarsPadding()
-                    .padding(start = BusHomeGeometry.CARD_PADDING_DP.dp, end = BusHomeGeometry.CARD_PADDING_DP.dp, bottom = 16.dp),
+                    .padding(start = frame.padding, end = frame.padding, bottom = maxOf(16.dp, frame.padding)),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Column(
@@ -286,6 +301,10 @@ internal fun WhaleSheet(
                         Box(Modifier.size(width = 40.dp, height = 4.dp).clip(GlassPalette.PillShape).background(GlassPalette.sheetHandle()))
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        mark?.let {
+                            WhaleGlyphIcon(it, tint = GlassPalette.Ink, size = 20.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
                         Column(Modifier.weight(1f)) {
                             Text(
                                 title,
@@ -296,7 +315,7 @@ internal fun WhaleSheet(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            subtitle?.let { Text(it, color = GlassPalette.Ink3, fontSize = WhaleType.Caption) }
+                            subtitle?.let { Text(it, color = GlassPalette.Ink3, fontSize = WhaleType.Caption, maxLines = subtitleLines, overflow = TextOverflow.Ellipsis) }
                         }
                         actions()
                         WhaleButton(doneLabel, onDismiss, tier = WhaleButtonTier.SMALL, style = WhaleButtonStyle.PLAIN)

@@ -42,6 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -107,13 +109,15 @@ internal fun ModelSearchField(
     onSearch: (() -> Unit)? = null,
     /** 打了新词还没搜：框里右边露出「搜索」。 */
     unsent: Boolean = false,
+    /** 替人填好了字，光标也放进来。 */
+    focus: FocusRequester? = null,
 ) {
     val shape = WhaleRadius.Medium
     BasicTextField(
         value = value,
         onValueChange = onValue,
         // 与右侧筛选胶囊等高（48dp），同一行上下边缘对齐；文字由 decorationBox 的 Row 竖直居中。
-        modifier = modifier.fillMaxWidth().holdsSwipe().heightIn(min = G.FILTER_BUTTON_HEIGHT_DP.dp).clip(shape).background(GlassPalette.searchFieldBg())
+        modifier = modifier.then(if (focus != null) Modifier.focusRequester(focus) else Modifier).fillMaxWidth().holdsSwipe().heightIn(min = G.FILTER_BUTTON_HEIGHT_DP.dp).clip(shape).background(GlassPalette.searchFieldBg())
             .border(1.dp, GlassPalette.searchFieldRim(), shape)
             .padding(horizontal = 16.dp)
             .semantics { contentDescription = hint },

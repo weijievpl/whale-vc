@@ -64,7 +64,7 @@ class PlazaShelfTest {
         val full = query.copy(words = "全音域")
         shelf.keep(full, PlazaHeld(results(), clock))
         assertEquals(CommunityWords.aim("全音域"), shelf.list(full)!!.results.aim)
-        assertEquals("全音域", shelf.list(full)!!.results.unsaid)
+        assertEquals("上面那行也还在", "已优先展示", CommunityCardText.scene(shelf.list(full)!!.results)?.take(5))
     }
 
     @Test fun starsKeepTheirOrder() {

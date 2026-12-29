@@ -77,7 +77,7 @@ class WhaleDialogTest {
         assertTrue("删除为红色危险按钮", menu.contains("style = WhaleButtonStyle.DANGER"))
         assertTrue("标签热区 ≥48dp", menu.contains("Modifier.heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)"))
         val screen = source("GlassRealModelScreen.kt")
-        val pth = screen.substringAfter("pthUri?.let { source ->").substringBefore("if (confirmCommunity)")
+        val pth = screen.substringAfter("pthUri?.let { source ->").substringBefore("confirming?.let { order ->")
         assertTrue(pth.contains("secondary = WhaleDialogAction(\"跳过\")") && pth.contains("primary = WhaleDialogAction(\"选择 .index\")"))
         val pill = source("GlassModelHub.kt").substringAfter("internal fun ModelActionPill(").substringBefore("/** 广场筛选胶囊栏")
         assertTrue("紧凑胶囊走 36dp 档 + 48dp 热区", pill.contains("tier = WhaleButtonTier.SMALL"))

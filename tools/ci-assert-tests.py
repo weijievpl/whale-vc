@@ -270,7 +270,8 @@ import xml.etree.ElementTree as ET
 # T-196 PR 3：300 个新名字逐个认得出、真人不帮着搜、全音域 / 唱歌 / 虚拟歌姬分开搜分开排、From 和 250Epoth 清洗
 # T-197 PR 1：页面和胶囊同一个位置、一次触摸归谁、松手落到哪一席、换席只报停稳的那一次、图标矢量不出安全圆（换下旧的胶囊拖动策略单测）
 # T-197 PR 2：分四段下载的记账 / 续传 / 退回整份、样音页解析、样音只进内存、试听的先后和抢占（换下旧的单路续传单测）
-DEFAULT_MIN_TESTS = 3348
+# T-197 PR 3：选中的文件能不能导入、大仓库本地筛选、按场景排先后、导入成功卡片只出一次、换音色真换成才算、点搜索词不联网
+DEFAULT_MIN_TESTS = 3407
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

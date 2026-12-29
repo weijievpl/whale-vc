@@ -70,6 +70,9 @@ class RepoBrowserTest {
 
     private fun RepoBrowser.pick(key: String) = pick(seen.voices.all.single { it.key == key })
 
+    /** 「下载并导入」现在是不是亮的。 */
+    private fun RepoBrowser.mayImport() = order() != null
+
     @Test fun aLateListNeverLandsInAnotherRepo() = app { repos ->
         val gates = mapOf("one" to CompletableDeferred<Unit>(), "two" to CompletableDeferred<Unit>())
         // 对方不理会取消，照样把结果送回来。
@@ -139,18 +142,49 @@ class RepoBrowserTest {
         answer = { ModelHubNetwork.ModelScopeFilesResult(listOf(file("a.pth", sha = null), file("G_100.pth"), file("b.pth")), emptyList(), emptyList()) }
         repos.opened(one)
         assertFalse(repos.mayImport())
-        assertEquals("请先选一个 .pth 或 .zip 文件", repos.seen.refusal)
+        assertNull("还没选，没什么可说的", repos.seen.refusal)
         repos.pick("a.pth")
-        assertNull("换了一个，上次的话就收起来", repos.seen.refusal)
         assertFalse(repos.mayImport())
         assertEquals("这个文件无法确认是不是原版，不能下载", repos.seen.refusal)
         repos.pick("G_100.pth")
         assertFalse("训练存档不用下载了", repos.mayImport())
+        assertEquals("一选中就说为什么", CommunityFit.Doubt.CHECKPOINT.note, repos.seen.refusal)
         repos.pick("b.pth")
         assertTrue(repos.mayImport())
         assertNull(repos.seen.refusal)
         repos.close()
         assertFalse("已经关掉了", repos.mayImport())
+    }
+
+    /** T-197：确认窗开着的时候，作者换了文件：给人看过的那一份已经不是现在这一份了。 */
+    @Test fun aFileSwappedDuringTheConfirmationMustBeConfirmedAgain() {
+        for ((what, swapped) in mapOf(
+            "内容换了" to listOf(file("a.pth", sha = "b".repeat(64)), file("a.index")),
+            "索引换了" to listOf(file("a.pth"), file("a.index", sha = "b".repeat(64))),
+            "索引没了" to listOf(file("a.pth")),
+            "文件没了" to listOf(file("b.pth"), file("a.index")),
+            "什么都没换" to listOf(file("a.pth"), file("a.index"), file("b.pth")),
+        )) {
+            root.listFiles().orEmpty().forEach { it.delete() }
+            answer = { list("a.pth", "a.index") }
+            app { repos ->
+                repos.opened(one)
+                repos.close()
+                clock += PlazaHeld.FRESH_MS
+                val gate = CompletableDeferred<Unit>()
+                answer = { gate.await(); ModelHubNetwork.ModelScopeFilesResult(swapped, emptyList(), emptyList()) }
+                repos.opened(one)
+                if (repos.seen.picked == null) repos.pick("a.pth")
+                val order = requireNotNull(repos.order())
+                assertTrue(repos.stands(order))
+                val before = repos.seen.voices
+                gate.complete(Unit)
+                until("新的列表到了") { repos.seen.voices !== before }
+                assertEquals(what, what == "什么都没换", repos.stands(order))
+                repos.close()
+                assertFalse("仓库都关掉了", repos.stands(order))
+            }
+        }
     }
 
     @Test fun aRepoSeenBeforeOpensWithoutAsking() {

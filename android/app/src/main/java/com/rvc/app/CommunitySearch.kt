@@ -45,6 +45,14 @@ enum class CommunityTopic(
         "全部 RVC", ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY,
         listOf(ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY), listOf(ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY), listOf(ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY),
     ),
+
+    // 三种用途。平时聊天用的音色，作者不会特意写明，所以把 RVC 都问来，写着只管唱歌的往后放，见 [CommunityAim]。
+    TALK(
+        "通用对话", "通用对话",
+        listOf(ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY), listOf(ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY), listOf(ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY),
+    ),
+    SINGING("唱歌翻唱", "唱歌", listOf("RVC 唱歌", "RVC 演唱", "RVC 歌手", "rvc sing"), listOf("rvc sing", "rvc song", "rvc vocal", "rvc utau", "rvc music"), listOf("singer", "vocal")),
+    DIVA("虚拟歌姬", CommunityWords.DIVA, listOf("RVC 歌姬", "RVC 唱歌", "rvc vocaloid", "rvc utau", "rvc sing"), listOf("rvc vocaloid", "rvc utau", "rvc sing"), listOf("vocaloid", "utau")),
     FEMALE("女声", "女声", listOf("RVC 女声", "rvc female", "rvc girl"), listOf("rvc female", "rvc girl"), listOf("female", "girl")),
     MALE("男声", "男声", listOf("RVC 男声", "RVC 男", "rvc male", "rvc boy"), listOf("rvc male", "rvc boy", "rvc guy"), listOf("male", "boy")),
     ANIME(
@@ -59,7 +67,6 @@ enum class CommunityTopic(
         listOf("rvc game", "rvc character", "rvc genshin", "rvc sonic", "rvc arknights", "rvc valorant"),
         listOf("game", "genshin"),
     ),
-    SINGING("唱歌", "唱歌", listOf("RVC 唱歌", "RVC 演唱", "RVC 歌手", "rvc sing"), listOf("rvc sing", "rvc song", "rvc vocal", "rvc utau", "rvc music"), listOf("singer", "vocal")),
     ;
 
     /** 向这一家真正去问的几句。 */
@@ -106,9 +113,6 @@ data class CommunityResults(
     /** 搜的人要的是哪一类，新来的每一批照它调先后。 */
     val aim: CommunityAim = CommunityAim.NONE,
 ) {
-    /** 搜的说法几乎没有作者会写，摆出来的这些里也确实一个没写：是哪个说法。 */
-    val unsaid: String? by lazy(LazyThreadSafetyMode.PUBLICATION) { aim.rare?.takeIf { word -> cards.isNotEmpty() && cards.none { word in CommunityWords.labels(it) } } }
-
     /** 接下来该问哪几路的第几页：还没问过的、后面还有的、上次没答上来的。 */
     val due: List<CommunityAsk>
         get() = lanes.filter { (lane, got) -> got.page == 0 || got.more || lane in issues }.map { (lane, got) -> CommunityAsk(lane, got.page + 1, got.cursor) }
@@ -350,9 +354,21 @@ internal object CommunityCardText {
         .map { (source, said) -> "${names(setOf(source))}没搜成：${PlainWords.reason(said.first().value)}" }
         .joinToString("\n").ifEmpty { null }
 
-    /** 搜的说法一个作者也没写时，列表上面那行；写着的不说。 */
-    fun unsaid(results: CommunityResults): String? =
-        results.unsaid?.let { "没有作者在名字里写「$it」。下面是别的音色，写着唱歌、虚拟歌姬的放在后面；适不适合你，要自己试。" }
+    /**
+     * 按用途找的时候，列表上面那行：什么在前，什么在后。[shown] 是真摆出来的那些，藏起来的不算。
+     * 里面没有写着这一类的，就不说优先摆了它；几样一起打、唱歌的并没有往后放的（「全音域 唱歌」），也不说。
+     */
+    fun scene(results: CommunityResults, shown: List<ModelScopeCatalog.ModelCard> = results.cards): String? {
+        val scene = results.aim.scene?.takeIf { shown.isNotEmpty() } ?: return null
+        val hits = shown.any { scene.label in CommunityWords.labels(it) }
+        val singingLast = listOf(CommunityAim.Scene.SINGING, CommunityAim.Scene.DIVA).all { (results.aim.weights[it.label] ?: 0) < 0 }
+        return when (scene) {
+            CommunityAim.Scene.FULL_RANGE -> "${if (hits) "写着全音域的排在最前" else "已优先展示通用对话音色"}，纯歌唱、虚拟歌姬音色已后置。".takeIf { singingLast }
+            CommunityAim.Scene.TALK -> "已优先展示通用对话音色，纯歌唱、虚拟歌姬音色已后置。"
+            CommunityAim.Scene.SINGING -> "已优先展示唱歌翻唱音色。".takeIf { hits }
+            CommunityAim.Scene.DIVA -> "已优先展示虚拟歌姬音色。".takeIf { hits }
+        }
+    }
 
     /** 折起来的那一位作者，卡片底下那颗胶囊上写的。 */
     fun fold(fold: CommunityRanking.Fold): String = if (fold.open) "收起这位作者的另外 ${fold.count} 个" else "这位作者还有 ${fold.count} 个"
@@ -451,5 +467,11 @@ internal object CommunityCardText {
             said.equals("other", ignoreCase = true) -> "其他，见仓库说明"
             else -> said
         }
+    }
+
+    /** 仓库页标题下面那一行：来源 · 作者 · 许可。 */
+    fun origin(card: ModelScopeCatalog.ModelCard): String {
+        val said = card.license?.trim().orEmpty()
+        return listOf(card.source.label, card.by, if (said.isEmpty()) "许可未注明" else if (said.equals("other", ignoreCase = true)) "许可见原页" else said).joinToString(" · ")
     }
 }
