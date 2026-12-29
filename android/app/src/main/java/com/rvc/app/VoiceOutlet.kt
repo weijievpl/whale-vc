@@ -40,6 +40,7 @@ internal class VoiceOutlet(private val ring: OutputSpscRing) {
     /**
      * 播放线程：取一块。返回取到多少，不够的部分由环淡出补上。
      * [SILENT] = 没有引擎该出声，或者新引擎还没说第一句：整块是零，也不算断了一次。
+     * 正取着的时候被叫停，这一块也作废；已经交出去的收不回来，所以停下最多晚一块（约 20 毫秒）。
      */
     fun read(dst: FloatArray): Int {
         val from = fence
@@ -56,7 +57,11 @@ internal class VoiceOutlet(private val ring: OutputSpscRing) {
             }
             waiting = false
         }
-        return ring.read(dst)
+        val got = ring.read(dst)
+        if (fence == cut) return got
+        ring.hush()
+        dst.fill(0f)
+        return SILENT
     }
 
     companion object {

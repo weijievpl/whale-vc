@@ -182,6 +182,18 @@ class CoreSplitRealChipsTest {
         assertEquals((0..7).toList(), CpuTopology.bigCoreIds((0..7).map { CpuCore(it, if (it == 0) 1_958_400L else null) }))
     }
 
+    /** 大核的算力值没读到时，读到的里面最高的那个不是满分：小核不能互相比着比成大核。 */
+    @Test
+    fun halfReadCapacitiesNeverPromoteTheLittleCores() {
+        val cores = listOf(
+            CpuCore(0, 1_958_400L, "l2:0", null, 330), CpuCore(1, 1_958_400L, "l2:1", null, 380),
+            CpuCore(2, 2_304_000L, "l2:2", 0x41D41, null), CpuCore(3, 2_304_000L, "l2:3", 0x41D41, null),
+        )
+        assertEquals(listOf(2, 3), CpuTopology.bigCoreIds(cores))
+        assertEquals("大核的型号也没读到，靠频率", listOf(2, 3), CpuTopology.bigCoreIds(cores.map { it.copy(model = null) }))
+        assertEquals("读全了，照样是这两颗", listOf(2, 3), CpuTopology.bigCoreIds(cores.map { it.copy(model = null, capacity = it.capacity ?: 1024) }))
+    }
+
     @Test
     fun halfWrittenCpuInfoIsIgnoredPerCore() {
         val text = "processor : 0\nCPU implementer : 0x41\nCPU part : 0xd05\n\nprocessor : 1\nCPU part : 0xd41\n\n" +

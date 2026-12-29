@@ -64,9 +64,11 @@ internal object PthInstall {
      * 同一份内容（.pth / 索引摘要、角色 ID、配方、导出器修订完全一致）只转换一次。
      * [request] 只用来兼容旧的 `invalidate(uri, name)`，不参与判定：同 URI 换了权重 / 索引 / 档位就是新键。
      * 命中时重验文件与摘要（[resolveBuilt]），任何不符都当未命中重新转换。
+     * [reuse] = false：给已经装好的音色补东西，要的是新做出来的那一份；命中只会给回装好的那个文件夹，里面没有要补的。
      */
-    fun convertOnce(key: BuildKey, request: String, work: () -> PthImportResult?): PthImportResult? {
+    fun convertOnce(key: BuildKey, request: String, reuse: Boolean = true, work: () -> PthImportResult?): PthImportResult? {
         synchronized(conversion) {
+            if (!reuse) return work()
             byRequest[request] = key
             built[key]?.let { entry ->
                 resolveBuilt(entry)?.let { return it }
@@ -219,8 +221,16 @@ internal object PthInstall {
     }
 
     /** 占着 [base] 的东西不动，给新来的找一个空着的名字。 */
-    internal fun freeId(rolesDir: File, base: String): String = RoleRegistrationPolicy.uniqueId(base) { candidate ->
+    internal fun freeId(rolesDir: File, base: String): String = RoleRegistrationPolicy.uniqueId(roomForSuffix(base)) { candidate ->
         runCatching { ArchivePathSafety.validateModelId(candidate) }.isFailure || File(rolesDir, candidate).exists() || occupied(rolesDir, candidate)
+    }
+
+    /** 名字本来就顶到长度上限的，先让出「_99」的位置，按整个字往回收。 */
+    private fun roomForSuffix(base: String): String {
+        val limit = ArchivePathSafety.MAX_MODEL_ID_UTF8_BYTES - "_${RoleRegistrationPolicy.MAX_SUFFIX}".length
+        var end = base.length
+        while (end > 0 && base.substring(0, end).toByteArray(Charsets.UTF_8).size > limit) end = base.offsetByCodePoints(end, -1)
+        return base.substring(0, end)
     }
 
     /**

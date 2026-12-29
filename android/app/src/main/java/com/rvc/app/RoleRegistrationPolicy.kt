@@ -42,15 +42,19 @@ object RoleRegistrationPolicy {
     }
 
     /** 装完给用户看的话。[wanted] 是本来要用的 ID：被占了就说清新的叫什么、原来的还在。 */
-    fun installedNotice(name: String, wanted: String, done: Registration, usedExisting: Boolean): String = when {
-        usedExisting -> "手机里已经有这个音色了：${done.id}" + when (done.patch?.outcome) {
+    fun installedNotice(name: String, wanted: String, done: Registration, usedExisting: Boolean): String {
+        // 重装同一个目录里的音色，也是在原来那个上面补：补没补上照样要说，不能只说一句装好了。
+        val patched = when (done.patch?.outcome) {
             FastPatch.Outcome.ADDED -> "；这次给它补上了快速声码器，别的都没动"
             FastPatch.Outcome.FAILED -> "；快速声码器没补上：${PlainWords.reason(done.patch?.reason)}"
             else -> ""
         }
-        done.damaged -> "已安装「$name」，另存为「${done.id}」；${damagedKept(wanted)}"
-        done.outcome == Outcome.RENAMED_CONFLICT -> "已安装「$name」，另存为「${done.id}」；你原来的「$wanted」没动"
-        else -> "已安装「$name」，可以开始变声了"
+        return when {
+            usedExisting || patched.isNotEmpty() -> "手机里已经有这个音色了：${done.id}$patched"
+            done.damaged -> "已安装「$name」，另存为「${done.id}」；${damagedKept(wanted)}"
+            done.outcome == Outcome.RENAMED_CONFLICT -> "已安装「$name」，另存为「${done.id}」；你原来的「$wanted」没动"
+            else -> "已安装「$name」，可以开始变声了"
+        }
     }
 
     /** 同名的文件夹坏了、这次另存了一份时说的话。 */

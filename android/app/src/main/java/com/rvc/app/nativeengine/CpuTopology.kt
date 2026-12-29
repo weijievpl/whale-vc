@@ -61,6 +61,9 @@ internal object CpuTopology {
     /** 算力不到最强核一半的算小核；只在型号认不出时用。 */
     const val LITTLE_CORE_BELOW_PERCENT_OF_CAPACITY = 50
 
+    /** 内核给最强的那颗核打的分。有几颗没读到时，不能拿读到的里面最高的当满分。 */
+    const val FULL_CAPACITY = 1024
+
     /** 小核 [little] 和离最快核太远的能效核都不在 [big] 里。[unsure] 是什么线索都没有的，见 [split]。 */
     data class CoreSplit(val big: List<CpuCore>, val little: List<CpuCore>, val basis: CoreBasis, val unsure: List<CpuCore> = emptyList())
 
@@ -74,7 +77,7 @@ internal object CpuTopology {
      * 再看频率，再看和它同一簇的是什么；都没有就算说不准，不拿它跑重活。一颗大核都认不出来时，才用说不准的那些。
      */
     fun split(cores: List<CpuCore>): CoreSplit {
-        val strongest = cores.mapNotNull { it.capacity }.maxOrNull() ?: 0
+        val strongest = (cores.mapNotNull { it.capacity }.maxOrNull() ?: 0).let { if (cores.all { core -> core.capacity != null }) it else maxOf(it, FULL_CAPACITY) }
         val graded = cores.any { it.capacity != null && it.capacity != strongest }
         // 八颗都是小核的芯片，型号分不出快慢。
         val onlyLittle = cores.all { CoreModels.isLittle(it.model) }

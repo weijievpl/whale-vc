@@ -212,7 +212,7 @@ object PthConvert {
             }
             val key = buildKeyFor(pthSha, indexFile?.let(::sha256Of), displayName, preferredTier, buildBothTiers)
             // 请求标签与旧入口 invalidate(uri, name) 同口径，只用于清理，不参与判定。
-            result = PthInstall.convertOnce(key, "$request|$displayName") {
+            result = PthInstall.convertOnce(key, "$request|$displayName", reuse = patchVoice == null) {
                 try {
                     convert(appCtx, displayName, work, progress, onFail, preferredTier, buildBothTiers, indexFile, isCancelled, inPth, patchVoice) { staged = it }
                         ?.copy(buildKey = key)

@@ -5,6 +5,8 @@
 package com.rvc.app.pthimport
 
 import com.rvc.app.FakePrefs
+import com.rvc.app.NoticePolicy
+import com.rvc.app.NoticeTone
 import com.rvc.app.PlainWords
 import com.rvc.app.RoleManager
 import com.rvc.app.RoleRegistrationPolicy
@@ -235,6 +237,9 @@ class FastDecoderTest {
         assertNull("这次没做，也没什么可说", register { }.patch)
         val failed = register { import(it, pitch = false) }
         assertEquals("手机里已经有这个音色了：mira；快速声码器没补上：没有音高的模型只能用原来的引擎", said(failed))
+        val sameEntry = RoleRegistrationPolicy.installedNotice("米拉", "mira", failed, usedExisting = false)
+        assertEquals("从同一个目录条目重装，没补上也要说", said(failed), sameEntry)
+        assertFalse("没补上就不打勾", NoticePolicy.classify(sameEntry) == NoticeTone.SUCCESS)
         val added = register { import(it) }
         assertEquals("手机里已经有这个音色了：mira；这次给它补上了快速声码器，别的都没动", said(added))
         assertFalse("补上了，旧的那句原因就不留了", File(roles, "mira/${FastDecoder.NOTE}").exists())

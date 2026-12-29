@@ -4,6 +4,7 @@
  */
 package com.rvc.app
 
+import com.rvc.app.pthimport.PthInstall
 import com.rvc.app.pthimport.VoicePackage
 import java.io.File
 import java.security.MessageDigest
@@ -56,6 +57,22 @@ class KeepInstalledVoicesTest {
         dir.walkTopDown().filter { it.isFile }.associate { it.relativeTo(dir).path to sha(it.readBytes()) }
 
     private fun import(file: File): String = RoleManager.importZipFile(file, files)
+
+    /** 名字顶到长度上限时，「_2」接不上去；以前会说成副本太多、装不进来。 */
+    @Test fun theLongestNamesStillGetASecondCopy() {
+        for (base in listOf("a".repeat(178), "音".repeat(59) + "a", "音".repeat(59), "a" + "\uD842\uDFB7".repeat(44))) {
+            assertEquals(base, ArchivePathSafety.validateModelId(base))
+            File(roles, base).mkdirs()
+            val second = PthInstall.freeId(roles, base)
+            assertEquals(second, ArchivePathSafety.validateModelId(second))
+            assertTrue(second, second.endsWith("_2") && base.startsWith(second.removeSuffix("_2")))
+            assertTrue("只收掉放不下的那几个字", second.toByteArray().size > 178 - 8)
+            assertFalse("不留半个字", second.removeSuffix("_2").last().isHighSurrogate())
+            File(roles, second).mkdirs()
+            assertTrue(PthInstall.freeId(roles, base).endsWith("_3"))
+        }
+        assertEquals("短的不动", "walnut_2", PthInstall.freeId(roles, "walnut"))
+    }
 
     @Test fun aSecondPackageWithTheSameIdLeavesWeightsPictureAndChoiceAlone() {
         assertEquals("walnut", import(pack("one.zip", "walnut", "old weights", name = "胡桃")))
