@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面图标「鲸尾 × 声波」：只有纯白的实心形状。桌面会按自己的外框裁切，
+     所有笔画都落在以 (54,54) 为圆心、半径 33 的圆里。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 尾鳍和尾柄连成一体 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M26,39 C35,31 46,33 54,44 C62,33 73,31 82,39 C80,51 73,58 64,58 Q58,58 58,64 V79 A4,4 0 0 1 50,79 V64 Q50,58 44,58 C35,58 28,51 26,39 Z" />
+    <!-- 左右两条短声波，和尾柄凑成三段 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M37.5,67.5 A3.5,3.5 0 0 1 44.5,67.5 V72.5 A3.5,3.5 0 0 1 37.5,72.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M63.5,67.5 A3.5,3.5 0 0 1 70.5,67.5 V72.5 A3.5,3.5 0 0 1 63.5,72.5 Z" />
+</vector>

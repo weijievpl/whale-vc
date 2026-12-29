@@ -92,17 +92,13 @@ class PressReboundTest {
         assertTrue("点正在用的那一项不震", haptics.contains("if (!already) perform(WhaleHaptic.PICK)"))
     }
 
-    /** 单选与胶囊切页：换到另一项才震；拖着底栏胶囊走，每跨一席震一下，松手不再补。 */
+    /** 单选：换到另一项才震。切页是停稳在新的一席才震，见 SeatFlowTest。 */
     @Test fun choicesAndPagesTickOnlyWhenTheyChange() {
         val picks = mapOf(
             "ui/design/WhaleSegmentedControl.kt" to 1, "GlassVmicScreen.kt" to 1, "AudioExperiencePanel.kt" to 1, "ThemeSceneCards.kt" to 1,
-            "GlassRackScreen.kt" to 2, "GlassSettingsScreen.kt" to 2, "GlassBusScreen.kt" to 1, "island/IslandConsole.kt" to 1, "ui/liquid/WhaleSlidingBottomBar.kt" to 1,
+            "GlassRackScreen.kt" to 2, "GlassSettingsScreen.kt" to 2, "GlassBusScreen.kt" to 1, "island/IslandConsole.kt" to 1,
             "CalibrationRecorderSheet.kt" to 1, "FittingRoomSheet.kt" to 1, "BusHomeCards.kt" to 1,
         )
         assertEquals(picks, sources().mapValues { (_, text) -> text.split("haptics.picked(").size - 1 }.filterValues { it > 0 })
-        val bar = src("ui/liquid/WhaleSlidingBottomBar.kt")
-        assertTrue(bar.contains("previousSlot = slot\n                            haptics.perform(WhaleHaptic.PICK)"))
-        val tap = bar.indexOf("if (!dragging) haptics.picked(already = committed == settled)")
-        assertTrue("要赶在记下新席位之前比", tap in 0 until bar.indexOf("settled = committed"))
     }
 }

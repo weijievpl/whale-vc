@@ -371,6 +371,7 @@ private fun VoiceDialControl(
     Column(
         modifier
             .heightIn(min = BusHomeGeometry.DIAL_HEIGHT_DP.dp)
+            .holdsSwipe()
             .clickable(role = Role.Button, onClickLabel = openLabel, onClick = onOpen)
             .then(
                 if (!enabled) Modifier else Modifier.pointerInput(dial, rtl) {

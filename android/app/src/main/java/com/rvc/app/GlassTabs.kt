@@ -47,8 +47,18 @@ internal data class GlassTrail(val pages: List<GlassTab>) {
 
     fun back(): GlassTrail = if (canGoBack) GlassTrail(pages.dropLast(1)) else this
 
+    /** 收起上面盖着的工具页，露出底下那一席。 */
+    fun seated(): GlassTrail = if (canGoBack) GlassTrail(listOf(seat)) else this
+
+    /** 转屏、进程被回收以后还认得回来：只记名字，见 [restore]。 */
+    fun names(): List<String> = pages.map { it.name }
+
     companion object {
         val HOME = GlassTrail(listOf(GlassTab.BUS))
+
+        /** 照名字一步步走回去。名字对不上的（换过版本、那一页已经没有了）跳过，一个都不认得就回首页。 */
+        fun restore(names: List<String>, reachable: List<GlassTab> = GlassTab.reachable): GlassTrail =
+            names.mapNotNull { name -> GlassTab.entries.firstOrNull { it.name == name } }.fold(HOME) { trail, tab -> trail.open(tab, reachable) }
 
         /** 新页面从哪边滑进来：往里走、往右边的席位走是 1，返回、往左是 -1。 */
         fun direction(from: GlassTrail, to: GlassTrail): Int = when {

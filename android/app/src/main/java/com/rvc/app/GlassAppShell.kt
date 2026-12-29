@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -47,14 +48,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.toMutableStateList
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +78,7 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.core.view.WindowCompat
 import android.app.Activity
 import androidx.compose.ui.semantics.Role
@@ -79,6 +87,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
+import com.rvc.app.ui.design.WhaleHaptic
+import com.rvc.app.ui.design.rememberWhaleHaptics
 import com.rvc.app.ui.liquid.WhaleSlidingBottomBar
 import com.rvc.app.ui.liquid.rememberBarLens
 import com.rvc.app.ui.liquid.seenThroughBar
@@ -130,6 +140,50 @@ internal object GlassBottomNavGeometry {
     val IconSize: Dp = 20.dp
     val IconLabelGap: Dp = 2.dp
     val LabelSize = 11.sp
+}
+
+/** 画在第几层：三席合起来是第 0 层，工具页一页一层，彼此淡入淡出。 */
+private fun layerOf(tab: GlassTab): Int = (GlassTab.reachable - GlassTab.visible).indexOf(tab) + 1
+
+private val TrailSaver = Saver<GlassTrail, ArrayList<String>>(save = { ArrayList(it.names()) }, restore = { GlassTrail.restore(it) })
+
+/** 进场退场的那一层：淡入淡出，顺着 [side] 的方向挪一小段。进度只在图层里读，外壳不逐帧重组。 */
+private fun Modifier.turning(turn: PageTurn, layer: Int, side: () -> Int): Modifier = this.graphicsLayer {
+    val presence = turn.presence(layer)
+    fadeTo(PageFadePolicy.alpha(presence))
+    translationX = side() * PageFadePolicy.SHIFT_DP.dp.toPx() * (1f - presence)
+}
+
+/**
+ * 一页的住处。没打开着的（[active] 为 false）留在组合里，但是停住生命周期、收起键盘、不收触摸、读屏也看不见，
+ * 所以提前搭好的、正在滑进来的，都不联网也不出声。
+ */
+@Composable
+private fun PageHost(active: Boolean, hostLifecycleState: Lifecycle.State, content: @Composable () -> Unit) {
+    val pageOwner = remember { GlassTabLifecycleOwner() }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(active) {
+        if (!active) focusManager.clearFocus(force = true)
+    }
+    DisposableEffect(pageOwner, active, hostLifecycleState) {
+        pageOwner.registry.currentState = if (active) hostLifecycleState else Lifecycle.State.CREATED
+        onDispose { pageOwner.registry.currentState = Lifecycle.State.CREATED }
+    }
+    Box(
+        Modifier.fillMaxSize().isolateRedraw()
+            .pointerInput(active) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (!active) event.changes.forEach { it.consume() }
+                    }
+                }
+            }
+            .focusProperties { canFocus = active }
+            .then(if (active) Modifier else Modifier.clearAndSetSemantics { }),
+    ) {
+        CompositionLocalProvider(LocalLifecycleOwner provides pageOwner, content = content)
+    }
 }
 
 /** 键盘弹出时把页面抬到它上方。键盘升降时高度逐帧变，所以只在测量阶段读：每一帧重新测量，不重组外壳。 */
@@ -246,14 +300,22 @@ fun GlassAppShell(
         }
     }
 
-    var trail by remember { mutableStateOf(GlassTrail.HOME) }
+    var trail by rememberSaveable(stateSaver = TrailSaver) { mutableStateOf(GlassTrail.HOME) }
     var showVmicDrawer by remember { mutableStateOf(false) }
     val tabs = GlassTab.visible
     // 底栏的席位在前，没有席位的机架与工坊排在后面。
     val pages = GlassTab.reachable
     val current = pages.indexOf(trail.current)
-    val visitedTabs = remember { mutableStateListOf(0) }
-    val turn = remember { PageTurn(0) }
+    val visitedTabs = remember { trail.pages.map { pages.indexOf(it) }.toMutableStateList() }
+    // T-197：三席排成一条横轨，左右滑、点底栏、拖胶囊都是同一个位置在动；机架与工坊没有席位，照旧淡入盖在上面。
+    val reduceMotion by vm.glassReduceMotion.collectAsStateWithLifecycle()
+    val calm = rememberUpdatedState(reduceMotion)
+    val seatScope = rememberCoroutineScope()
+    val haptics = rememberWhaleHaptics()
+    val pager = remember { PagerState(currentPage = tabs.indexOf(trail.seat)) { tabs.size } }
+    val flow = remember { SeatFlow(tabs.indexOf(trail.seat), tabs.size, PagerRail(pager), seatScope) { calm.value } }
+    // 三席合起来算第 0 层，工具页一页一层。
+    val turn = remember { PageTurn(layerOf(trail.current)) }
     var pageDirection by remember { mutableIntStateOf(1) }
     val goTo: (GlassTrail) -> Unit = remember(visitedTabs) {
         { next ->
@@ -262,13 +324,40 @@ fun GlassAppShell(
                 trail = next
                 val index = pages.indexOf(next.current)
                 val fresh = index !in visitedTabs
-                turn.to(index, fresh)
+                turn.to(layerOf(next.current), fresh)
                 if (fresh) visitedTabs.add(index)
             }
         }
     }
-    val openTab: (GlassTab) -> Unit = remember(goTo) { { tab -> goTo(trail.open(tab)) } }
+    remember(flow) {
+        flow.onReach = { seats -> seats.filter { it !in visitedTabs }.forEach(visitedTabs::add) }
+        flow.onLeave = {
+            // 决定离开的那一刻就安静下来，不等页面滑到位。
+            BuiltinPreviewPlayer.stop()
+            goTo(trail.seated())
+        }
+        flow.onHome = { seat, byHand ->
+            trail = trail.open(tabs[seat])
+            if (byHand) haptics.perform(WhaleHaptic.PICK)
+        }
+        flow
+    }
+    val openTab: (GlassTab) -> Unit = remember(goTo) {
+        { tab ->
+            if (tab in tabs) {
+                goTo(trail.seated())
+                flow.go(tabs.indexOf(tab), byHand = false)
+            } else {
+                // 正在换席就先停回原来那一席，工具页盖在停稳的页面上。
+                flow.go(flow.home, byHand = false, snap = true)
+                goTo(trail.open(tab))
+            }
+        }
+    }
     val goBack: () -> Unit = remember(goTo) { { goTo(trail.back()) } }
+    // 弹层盖上来、切去别的应用：手上拖到一半的不算数。
+    val windowInfo = LocalWindowInfo.current
+    LaunchedEffect(flow, windowInfo) { snapshotFlow { windowInfo.isWindowFocused }.collect { focused -> if (!focused) flow.abandon() } }
     // 机架和工坊里按系统返回键，回到打开它的那一页，不是退出应用。
     BackHandler(enabled = trail.canGoBack, onBack = goBack)
     // 【P1】慢帧上下文：记录当前页面与打开虚拟麦通道，便于定位 400ms 级尖峰。
@@ -300,6 +389,7 @@ fun GlassAppShell(
             prepare = { visitedTabs.add(it) },
             quiet = {
                 turn.settled()
+                snapshotFlow { flow.busy }.first { !it }
                 awaitMainThreadIdle()
             },
         )
@@ -321,7 +411,6 @@ fun GlassAppShell(
     val photoVersion by com.rvc.app.theme.CustomThemeStore.photoChanges.collectAsState()
     val themeOverlay = com.rvc.app.theme.CustomThemeStore.overlayAlpha.collectAsState()
     var themePhoto by remember { mutableStateOf<ThemePhoto?>(null) }
-    val reduceMotion by vm.glassReduceMotion.collectAsStateWithLifecycle()
     // T-129：下面四样是「正画着的」外观。材质、深浅一变，先盖上旧画面，底下一次换齐，再淡出来；
     // T-173：只换强调色时不盖旧画面，颜色自己流过去，到位了这里才知道。
     val looks = rememberLookFader(wantedLook(vm, themeContext, themeStore, themeVersion, reduceMotion), reduceMotion)
@@ -408,88 +497,68 @@ fun GlassAppShell(
             modifier = Modifier.fillMaxSize().clipToBounds()
                 .padding(imeLift),
         ) {
-            pages.forEachIndexed { index, tab ->
-                if (index in visitedTabs) {
-                    val active = current == index
-                    val pageOwner = remember(index) { GlassTabLifecycleOwner() }
-                    val focusManager = LocalFocusManager.current
-                    LaunchedEffect(active) {
-                        if (!active) focusManager.clearFocus(force = true)
+            val pageAt: @Composable (GlassTab, Boolean) -> Unit = { tab, active ->
+                PageHost(active, hostLifecycleState) {
+                    when (tab) {
+                        GlassTab.BUS -> GlassBusScreen(
+                            contentPadding = pagePadding,
+                            onGoModel = { openTab(GlassTab.MODEL) },
+                            onGoRack = { openTab(GlassTab.RACK) },
+                            onGoSettings = { openTab(GlassTab.SETTINGS) },
+                            onGoVmic = { showVmicDrawer = true },
+                            vm = vm,
+                        )
+                        // 【第一波 2】各页页头的通道状态胶囊一律点按打开通道抽屉。
+                        GlassTab.MODEL -> GlassModelScreen(
+                            contentPadding = pagePadding,
+                            onGoBus = { openTab(GlassTab.BUS) },
+                            onGoVmic = { showVmicDrawer = true },
+                            vm = vm,
+                        )
+                        GlassTab.RACK -> GlassRackScreen(
+                            contentPadding = pagePadding,
+                            onBack = goBack,
+                            onGoBus = { openTab(GlassTab.BUS) },
+                            onGoVmic = { showVmicDrawer = true },
+                            vm = vm,
+                        )
+                        GlassTab.WORKSHOP -> GlassOfflineWorkshop(
+                            vm = vm,
+                            contentPadding = pagePadding,
+                            active = active,
+                            onBack = goBack,
+                            onGoBus = { openTab(GlassTab.BUS) },
+                            onGoModel = { openTab(GlassTab.MODEL) },
+                            onGoRack = { openTab(GlassTab.RACK) },
+                            onGoVmic = { showVmicDrawer = true },
+                        )
+                        GlassTab.SETTINGS -> GlassSettingsScreen(
+                            contentPadding = pagePadding,
+                            onOpenDebug = onOpenDebug,
+                            onGoRack = { openTab(GlassTab.RACK) },
+                            // 首页可能还在回听刚才那段，去工坊前先停掉，两边不同时出声。
+                            onGoWorkshop = {
+                                ReplayPlayer.stop()
+                                openTab(GlassTab.WORKSHOP)
+                            },
+                            onGoBus = { openTab(GlassTab.BUS) },
+                            onGoVmic = { showVmicDrawer = true },
+                            vm = vm,
+                        )
                     }
-                    androidx.compose.runtime.DisposableEffect(pageOwner, active, hostLifecycleState) {
-                        pageOwner.registry.currentState = if (active) hostLifecycleState else Lifecycle.State.CREATED
-                        onDispose { pageOwner.registry.currentState = Lifecycle.State.CREATED }
-                    }
-                    Box(
-                        modifier = Modifier.fillMaxSize()
-                            .zIndex(if (active) 1f else 0f)
-                            .graphicsLayer {
-                                val presence = turn.presence(index)
-                                fadeTo(PageFadePolicy.alpha(presence))
-                                val distance = PageFadePolicy.SHIFT_DP.dp.toPx() * (1f - presence)
-                                translationX = if (active) pageDirection * distance else -pageDirection * distance
-                            }
-                            .pointerInput(active) {
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                                        if (!active) event.changes.forEach { it.consume() }
-                                    }
-                                }
-                            }
-                            .focusProperties { canFocus = active }
-                            .then(if (active) Modifier else Modifier.clearAndSetSemantics { }),
-                    ) {
-                        CompositionLocalProvider(LocalLifecycleOwner provides pageOwner) {
-                            when (tab) {
-                                GlassTab.BUS -> GlassBusScreen(
-                                    contentPadding = pagePadding,
-                                    onGoModel = { openTab(GlassTab.MODEL) },
-                                    onGoRack = { openTab(GlassTab.RACK) },
-                                    onGoSettings = { openTab(GlassTab.SETTINGS) },
-                                    onGoVmic = { showVmicDrawer = true },
-                                    vm = vm,
-                                )
-                                // 【第一波 2】各页页头的通道状态胶囊一律点按打开通道抽屉。
-                                GlassTab.MODEL -> GlassModelScreen(
-                                    contentPadding = pagePadding,
-                                    onGoBus = { openTab(GlassTab.BUS) },
-                                    onGoVmic = { showVmicDrawer = true },
-                                    vm = vm,
-                                )
-                                GlassTab.RACK -> GlassRackScreen(
-                                    contentPadding = pagePadding,
-                                    onBack = goBack,
-                                    onGoBus = { openTab(GlassTab.BUS) },
-                                    onGoVmic = { showVmicDrawer = true },
-                                    vm = vm,
-                                )
-                                GlassTab.WORKSHOP -> GlassOfflineWorkshop(
-                                    vm = vm,
-                                    contentPadding = pagePadding,
-                                    active = active,
-                                    onBack = goBack,
-                                    onGoBus = { openTab(GlassTab.BUS) },
-                                    onGoModel = { openTab(GlassTab.MODEL) },
-                                    onGoRack = { openTab(GlassTab.RACK) },
-                                    onGoVmic = { showVmicDrawer = true },
-                                )
-                                GlassTab.SETTINGS -> GlassSettingsScreen(
-                                    contentPadding = pagePadding,
-                                    onOpenDebug = onOpenDebug,
-                                    onGoRack = { openTab(GlassTab.RACK) },
-                                    // 首页可能还在回听刚才那段，去工坊前先停掉，两边不同时出声。
-                                    onGoWorkshop = {
-                                        ReplayPlayer.stop()
-                                        openTab(GlassTab.WORKSHOP)
-                                    },
-                                    onGoBus = { openTab(GlassTab.BUS) },
-                                    onGoVmic = { showVmicDrawer = true },
-                                    vm = vm,
-                                )
-                            }
-                        }
-                    }
+                }
+            }
+            val covered = trail.canGoBack
+            SeatPager(
+                flow, pager, enabled = !covered,
+                Modifier.fillMaxSize().zIndex(if (covered) 0f else 1f).turning(turn, layer = 0) { if (covered) -pageDirection else pageDirection },
+            ) { seat ->
+                if (seat in visitedTabs) pageAt(tabs[seat], !covered && !flow.leaving && flow.home == seat)
+            }
+            for (tool in pages - tabs) if (pages.indexOf(tool) in visitedTabs) {
+                val active = trail.current == tool
+                Box(Modifier.fillMaxSize().zIndex(if (active) 1f else 0f).turning(turn, layerOf(tool)) { if (active) pageDirection else -pageDirection }) {
+                    pageAt(tool, active)
                 }
             }
         }
@@ -513,10 +582,13 @@ fun GlassAppShell(
                 .height(GlassBottomNavGeometry.BarHeight),
         ) {
             WhaleSlidingBottomBar(
+                flow = flow,
                 // 开着机架或工坊时，亮的是打开它的那一席；再点一下那一席就回去。
                 selectedIndex = tabs.indexOf(trail.seat),
-                onSelected = { openTab(tabs[it]) },
-                tabsCount = tabs.size,
+                onTap = { seat ->
+                    goTo(trail.seated())
+                    flow.go(seat, byHand = true)
+                },
                 modifier = Modifier.fillMaxSize(),
                 lens = lens,
             ) { index, selected ->

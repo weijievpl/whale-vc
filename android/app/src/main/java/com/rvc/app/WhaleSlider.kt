@@ -137,6 +137,7 @@ internal fun SlideBar(
         modifier
             .fillMaxWidth()
             .height(height)
+            .holdsSwipe()
             .semantics {
                 contentDescription = label
                 stateDescription = valueText

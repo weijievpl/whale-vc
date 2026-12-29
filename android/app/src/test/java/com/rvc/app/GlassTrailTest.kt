@@ -59,6 +59,21 @@ class GlassTrailTest {
         }
     }
 
+    /** 转屏、进程被回收以后回到原来那一页；名字对不上的跳过，绝不打开一个没有的页。 */
+    @Test fun theTrailSurvivesBeingRebuilt() {
+        for (trail in listOf(GlassTrail.HOME, walk(GlassTab.MODEL), walk(GlassTab.SETTINGS, GlassTab.WORKSHOP, GlassTab.RACK))) {
+            assertEquals(trail, GlassTrail.restore(trail.names()))
+        }
+        assertEquals(walk(GlassTab.SETTINGS), GlassTrail.restore(listOf("SETTINGS", "OLD_PAGE")))
+        assertEquals("工坊关掉了，就停在打开它的那一席", walk(GlassTab.SETTINGS), GlassTrail.restore(listOf("SETTINGS", "WORKSHOP"), GlassTab.visible))
+        assertEquals(GlassTrail.HOME, GlassTrail.restore(emptyList()))
+    }
+
+    @Test fun closingTheToolsShowsTheSeatUnderneath() {
+        assertEquals(walk(GlassTab.SETTINGS), walk(GlassTab.SETTINGS, GlassTab.WORKSHOP, GlassTab.RACK).seated())
+        assertEquals(walk(GlassTab.MODEL), walk(GlassTab.MODEL).seated())
+    }
+
     @Test fun pagesSlideTheWayYouWalk() {
         val settings = walk(GlassTab.SETTINGS)
         val rack = settings.open(GlassTab.RACK)
