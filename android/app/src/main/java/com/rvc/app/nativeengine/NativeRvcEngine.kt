@@ -824,6 +824,8 @@ class NativeRvcEngine(
             openCandidate(session, session.role.generatorFor(config.tier), ticket, accept = { running && activeGenerator === session }) { genFile ->
                 if (config.phaseLock) PhaseLock.prepare(genFile, session.role.generatorSha256(genFile)) ?: genFile else genFile
             }
+            // T-192：NPU 没用起来，就别再挡着快速声码器。
+            if (routes.isCurrent(ticket) && !session.candidate.present) openFast(session, ticket, accept = { running && activeGenerator === session })
         }
     }
 
@@ -951,15 +953,11 @@ class NativeRvcEngine(
         return Tail19Admission(reason, best)
     }
 
-    /** T-189：不开快速声码器的原因；都合适返回 null。和 NPU、末级 FP32 两个实验不叠加。 */
-    private fun fastBarred(session: GeneratorSession): String? = when {
-        config.purpose != GeneratorPurpose.LIVE -> "转换文件不用"
-        config.backend == NativeEngineConfig.BackendPreference.QNN -> "开着 NPU 加速"
-        tail19Requested -> "开着高精度实验"
-        !session.phaseLocked -> "这个音色的模型没有相位接口"
-        session.outputSampleRate != SR -> "这个音色的模型不是 48k 输出"
-        else -> appContext?.let { FastAdmission.crowded(freeMemoryBytes(it)) }
-    }
+    /** T-189：不开快速声码器的原因；都合适返回 null。 */
+    private fun fastBarred(session: GeneratorSession): String? = FastAdmission.barred(
+        live = config.purpose == GeneratorPurpose.LIVE, npuInUse = session.candidate.present, highPrecision = tail19Requested,
+        phaseLocked = session.phaseLocked, sampleRate = session.outputSampleRate,
+    ) ?: appContext?.let { FastAdmission.crowded(freeMemoryBytes(it)) }
 
     /**
      * T-189：快速声码器候选，走的是和 NPU、末级 FP32 同一条 [CandidateFlow] / [RouteSupervisor]：原来的 8 位模型一直留着，
@@ -1516,14 +1514,17 @@ class NativeRvcEngine(
         return s[idx]
     }
 
+    /** 声音由谁算；开了 NPU 的多带一句，首页才分得清「本来就用 CPU」和「NPU 没用上」。 */
+    private fun backendNote() = "backend:$backendInUse" + if (config.backend == NativeEngineConfig.BackendPreference.QNN) ";npu:1" else ""
+
     /** 给 UI 状态行：blk 块长 / feat syn lag 中位 / fp95 sp95 lp95 / over 超预算块 / n 推理块 / drop 丢块 / gated 静音块。 */
     @Synchronized
     fun perf(): String {
         val blockMs = config.tier.blockMs
-        if (wLag.isEmpty()) return "blk:$blockMs;n:0;gated:$gated;drop:$dropped;backend:$backendInUse"
+        if (wLag.isEmpty()) return "blk:$blockMs;n:0;gated:$gated;drop:$dropped;${backendNote()}"
         return "blk:$blockMs;feat:${pct(wFeat.toList(), .5)};syn:${pct(wSyn.toList(), .5)};lag:${pct(wLag.toList(), .5)};" +
             "fp95:${pct(wFeat.toList(), .95)};sp95:${pct(wSyn.toList(), .95)};lp95:${pct(wLag.toList(), .95)};" +
-            "work:${pct(wWork.toList(), .5)};over:$nOver;n:$nBlocks;drop:$dropped;gated:$gated;backend:$backendInUse"
+            "work:${pct(wWork.toList(), .5)};over:$nOver;n:$nBlocks;drop:$dropped;gated:$gated;${backendNote()}"
     }
 
     @Synchronized

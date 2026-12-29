@@ -168,4 +168,25 @@ class BusStatusProjectionTest {
             details.indexOf("title = \"延迟明细\"") < details.indexOf("if (open) {") && details.indexOf("if (open) {") < details.indexOf("WhaleMetric("))
         assertTrue("没开变声时图例旁不再写第三遍待命", bus.contains("!running || engineMode.isNullOrBlank() -> null"))
     }
+
+    /** T-192：没开 NPU 的人用 CPU 是正常的，不该看到红色的「回退」。 */
+    @Test
+    fun cpuIsOnlyAFallbackWhenTheNpuWasAskedFor() {
+        fun row(perf: String) = BusStatusProjection.enginePath(
+            perf.substringAfter("backend:").substringBefore(';'), ctxOk = null, trouble = BusStatusProjection.npuTrouble(perf),
+        )
+        val plain = row("blk:300;n:12;gated:0;drop:0;backend:CPU")
+        assertEquals(BusStatusProjection.EnginePath("CPU", "CPU 运算", WhaleTone.NEUTRAL), plain)
+        val fellBack = row("blk:300;n:12;gated:0;drop:0;backend:CPU;npu:1")
+        assertEquals(WhaleTone.DANGER, fellBack.tone)
+        assertEquals("NPU 没用上，这次用 CPU 运算", fellBack.text)
+        for (label in listOf("NPU", "NPU+CPU")) {
+            val row = row("blk:300;backend:$label;npu:1")
+            assertEquals("$label 是用上了", WhaleTone.ACCENT, row.tone)
+            assertEquals("NPU", row.badge)
+        }
+        assertEquals("待命", BusStatusProjection.enginePath(null, null, null).badge)
+        assertEquals(WhaleTone.WARN, BusStatusProjection.enginePath("HTP", "2/3", null).tone)
+        assertEquals(WhaleTone.ACCENT, BusStatusProjection.enginePath("HTP", "3/3", null).tone)
+    }
 }

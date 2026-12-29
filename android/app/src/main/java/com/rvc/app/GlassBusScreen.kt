@@ -77,7 +77,6 @@ import com.rvc.app.ui.design.WhaleGlyphIcon
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleHaptic
 import com.rvc.app.ui.design.WhaleStatusTag
-import com.rvc.app.ui.design.WhaleTone
 import com.rvc.app.ui.design.pressRebound
 import com.rvc.app.ui.design.rememberWhaleHaptics
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -840,48 +839,7 @@ private fun HeroStatePill(running: Boolean, fault: Boolean, starting: Boolean, f
  */
 @Composable
 private fun EngineModeLine(mode: String?, ctxOk: String?, failReason: String?) {
-    val isHtp = mode?.contains("HTP", ignoreCase = true) == true
-    val isCpu = mode?.contains("CPU", ignoreCase = true) == true
-    val parts = ctxOk?.split('/')
-    val okCount = parts?.getOrNull(0)?.toIntOrNull() ?: -1
-    val totCount = parts?.getOrNull(1)?.toIntOrNull() ?: -1
-    val allCtxOk = okCount >= 0 && okCount == totCount
-
-    val badge: String
-    val text: String
-    val tone: WhaleTone
-    when {
-        mode == null -> {
-            badge = "待命"
-            text = "执行路径 —（引擎未启动）"
-            tone = WhaleTone.NEUTRAL
-        }
-        isHtp && allCtxOk -> {
-            badge = "HTP"
-            text = "ctxOk=$ctxOk · 硬件加速"
-            tone = WhaleTone.ACCENT
-        }
-        isHtp && ctxOk != null -> {
-            badge = "HTP"
-            text = "ctxOk=$ctxOk" + (failReason?.let { " · $it" } ?: " · 有 ctx 未加载")
-            tone = WhaleTone.WARN
-        }
-        isHtp -> {
-            badge = "HTP"
-            text = "mode=HTP"
-            tone = WhaleTone.ACCENT
-        }
-        isCpu -> {
-            badge = "CPU"
-            text = "回退（原因：" + (failReason ?: "HTP ctx 不可用") + "）"
-            tone = WhaleTone.DANGER
-        }
-        else -> {
-            badge = "INFO"
-            text = "mode=$mode"
-            tone = WhaleTone.NEUTRAL
-        }
-    }
+    val (badge, text, tone) = BusStatusProjection.enginePath(mode, ctxOk, failReason)
 
     Row(
         modifier = Modifier

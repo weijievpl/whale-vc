@@ -118,6 +118,16 @@ internal object FastAdmission {
     data class Memory(val timing: Timing?, val failure: String?)
     class Verdict(val reason: String?, val timing: Timing = Timing(0L, 0L))
 
+    /** 这次用不用得上快速声码器。NPU 和高精度实验真的在用才让开；开了 NPU 却没用起来的，照样用它。 */
+    fun barred(live: Boolean, npuInUse: Boolean, highPrecision: Boolean, phaseLocked: Boolean, sampleRate: Int): String? = when {
+        !live -> "转换文件不用"
+        npuInUse -> "这次用的是 NPU 加速"
+        highPrecision -> "开着高精度实验"
+        !phaseLocked -> "这个音色的模型没有相位接口"
+        sampleRate != NativeRvcEngine.SR -> "这个音色的模型不是 48k 输出"
+        else -> null
+    }
+
     fun crowded(freeBytes: Long): String? =
         if (freeBytes < FREE_BYTES) "手机空闲内存不够（离系统清理后台还有 ${freeBytes shr 20} MB）" else null
 

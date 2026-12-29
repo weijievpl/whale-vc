@@ -5,6 +5,7 @@
 package com.rvc.app.nativeengine
 
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /**
  * T-189：每一段录音排在样本时钟的第几段，又属于哪一段连续的声音。只由投递录音的那条线程写。
@@ -52,6 +53,12 @@ internal class SpanDecoder(
         require(given >= tier.len) { "特征只有 $given 帧，这一档要 ${tier.len} 帧" }
     }
 
+    /**
+     * 特征先抄到这块直接内存再交给 C++。ORT 的 `OnnxTensor.getByteBuffer()` 给的是一份普通内存里的拷贝，
+     * JNI 取不到它的地址（T-192：真机上因此一块都没解出来过）。开的时候分好，之后一直用这一块。
+     */
+    private val input = ByteBuffer.allocateDirect(Float.SIZE_BYTES * decoder.channels * given).order(ByteOrder.nativeOrder())
+
     /** [NativeEngineConfig.Tier.len] 帧的 48k 波形，下一块会覆盖。接着算的时候，开头要丢掉的那几帧是旧内容。 */
     val wave = FloatArray(tier.len * NativeRvcEngine.UPP)
     /** 刚才那一块是不是接着上一块算的。 */
@@ -63,14 +70,19 @@ internal class SpanDecoder(
     private var stream = 0L
     private var warm = false
 
+    /** [features] 是 [通道][given] 个本机字节序的 float，哪种内存都行，从头读到尾。 */
     fun decode(features: ByteBuffer, pitchf: FloatArray, hop: Long, stream: Long, phase: PhaseCarry) {
         val window = NativeRvcEngine.T
         val emitted = tier.emittedStart
         val at = hop * tier.block + emitted
         val first = if (warm && stream == this.stream && at == next) emitted else window - tier.len
         warm = false
+        features.rewind()
+        require(features.remaining() == input.capacity()) { "特征有 ${features.remaining()} 字节，应为 ${input.capacity()}" }
+        input.clear()
+        input.put(features)
         continued = decoder.decode(
-            features, stride = given, from = first - (window - given), frames = window - first, keep = emitted + tier.block - first,
+            input, stride = given, from = first - (window - given), frames = window - first, keep = emitted + tier.block - first,
             pitch = pitchf, pitchAt = first, phase = phase.startPhase(pitchf, first, emitted),
             start = at - emitted + first, lineage = stream, out = wave, outAt = (first - (window - tier.len)) * NativeRvcEngine.UPP,
         )
