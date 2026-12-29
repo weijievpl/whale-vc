@@ -518,6 +518,8 @@ internal fun GlassRealModelScreen(
                         fullSpan("community-error") { ModelEmptyCard(if (community.results.issues.isEmpty()) "这次没有搜到" else "这次没搜成", community.error.orEmpty()) }
                     } else if (cards.isEmpty() && community.hidden > 0) {
                         fullSpan("community-error") { ModelEmptyCard("搜到的都导入不了", CommunityCardText.hidden(community).orEmpty()) }
+                    } else if (cards.isNotEmpty()) {
+                        CommunityCardText.unsaid(community.results)?.let { fullSpan("community-unsaid") { Text(it, color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro) } }
                     }
                     val dated = community.pick.sort == ModelScopeCatalog.SortBy.UPDATED && !community.starsOpen
                     val open: (ModelScopeCatalog.ModelCard) -> Unit = { card ->

@@ -7,6 +7,7 @@ package com.rvc.app
 import com.rvc.app.CommunityRanking.Aside
 import com.rvc.app.ModelScopeCatalog.FileKind
 import com.rvc.app.ModelScopeCatalog.SortBy
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -88,6 +89,49 @@ class CommunityRankingTest {
         fun order(sort: SortBy) = CommunityResults.of(listOf(lane, other)).plus(batch, sort).cards.map { it.name }
         assertEquals("各家自己比，再一家一个轮着来", listOf("好-RVC-48k", "2-rvc", "平-rvc", "1", "热门"), order(SortBy.OVERALL))
         assertEquals("按下载排就只看下载", listOf("热门", "平-rvc", "好-RVC-48k"), order(SortBy.DOWNLOADS).filter { it.length > 1 && it != "2-rvc" })
+    }
+
+    // ---- 搜的是哪一类 ----
+
+    private val diva = card("h/LEON-VOCALOID-RVC", source = CommunitySource.HUGGINGFACE).copy(downloads = 900)
+    private val singer = card("h/Jeff-Singing-RVC2", source = CommunitySource.HUGGINGFACE).copy(downloads = 500)
+    private val everyday = card("h/walnut-rvc", source = CommunitySource.HUGGINGFACE).copy(downloads = 40)
+    private val both = card("m/both-rvc", "全音域 唱歌").copy(downloads = 8)
+    private val steady = card("m/steady-rvc", "御姐 全音域").copy(downloads = 3)
+
+    private fun sorted(words: String, sort: SortBy): List<String> =
+        CommunityResults.of(listOf(lane), CommunityWords.aim(words)).plus(mapOf(lane to page(diva, singer, everyday, both, steady)), sort).cards.map { it.name.substringBefore('-') }
+
+    @Test fun fullRangeIsNoLongerBuriedUnderSingers() {
+        assertEquals("写着的在前，日常音色居中，唱歌的在后；每一段里还是按下载", listOf("both", "steady", "walnut", "LEON", "Jeff"), sorted("全音域", SortBy.DOWNLOADS))
+        assertEquals("综合：只写着全音域的，比又写着唱歌的更对路", listOf("steady", "both", "walnut", "LEON", "Jeff"), sorted("全音域", SortBy.OVERALL))
+    }
+
+    @Test fun singingBringsVirtualSingersAndSingersForward() {
+        for (sort in listOf(SortBy.DOWNLOADS, SortBy.OVERALL)) assertEquals("$sort", listOf("LEON", "Jeff", "both"), sorted("唱歌", sort).take(3))
+        assertEquals(listOf("LEON", "Jeff", "both", "walnut", "steady"), sorted("虚拟歌姬", SortBy.OVERALL))
+        assertEquals("别的词不动先后", listOf("LEON", "Jeff", "walnut", "both", "steady"), sorted("原神", SortBy.DOWNLOADS))
+    }
+
+    @Test fun aLaterPageIsSortedOnItsOwn() {
+        val first = CommunityResults.of(listOf(lane), CommunityWords.aim("全音域")).plus(mapOf(lane to page(singer, everyday)), SortBy.DOWNLOADS)
+        val second = first.plus(mapOf(lane to page(diva, steady)), SortBy.DOWNLOADS)
+        assertEquals("第二页也照着排，但不往已经摆出来的前面挤", listOf("walnut-rvc", "Jeff-Singing-RVC2", "steady-rvc", "LEON-VOCALOID-RVC"), second.cards.map { it.name })
+    }
+
+    @Test fun whenNobodyWritesItTheListSaysSo() = runBlocking {
+        suspend fun search(words: String, vararg found: Pair<String, List<ModelScopeCatalog.ModelCard>>) =
+            CommunityResults.of(words, listOf(CommunitySource.HUGGINGFACE)).next(SortBy.DOWNLOADS) { ask ->
+                val cards = found.toMap()[ask.lane.phrase].orEmpty()
+                ModelScopeCatalog.SearchResult(cards, emptyList(), received = cards.size, last = true)
+            }
+        val none = search("全音域", "RVC" to listOf(singer, everyday))
+        assertEquals("不是一张空白页", listOf("walnut-rvc", "Jeff-Singing-RVC2"), none.cards.map { it.name })
+        assertTrue("也不冒充是全音域的", "没有作者在名字里写「全音域」" in CommunityCardText.unsaid(none).orEmpty())
+        val some = search("全音域", "rvc full range" to listOf(steady), "RVC" to listOf(everyday))
+        assertEquals("真有人写了就排在最前，也不再说没有", listOf("steady-rvc", "walnut-rvc") to null, some.cards.map { it.name } to CommunityCardText.unsaid(some))
+        assertNull("什么都没搜到时，说的是没搜到", CommunityCardText.unsaid(search("全音域")))
+        assertNull(CommunityCardText.unsaid(search("唱歌", "rvc sing" to listOf(everyday))))
     }
 
     // ---- 小标签 ----

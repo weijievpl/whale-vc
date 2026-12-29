@@ -54,7 +54,7 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
         val name = if (unnamed) NOTHING else clean(raw)
         val lent = lender?.let { calledBy(outward[it], here) }
         val shown = if (unnamed) (if (path.endsWith(".zip", ignoreCase = true)) "未命名压缩包" else "未命名音色")
-        else lent ?: CharacterNames.withoutWorks(name.words).joinToString(" ").ifEmpty { raw.replace(gaps, " ").trim() }.ifEmpty { raw }
+        else lent ?: CharacterNames.withoutWorks(name.words).joinToString(" ").ifEmpty { respelt(raw).replace(gaps, " ").trim() }.ifEmpty { raw }
         val seen = CharacterNames.scope(near + CharacterNames.works(raw), around)
         // 分门别类放着一堆 model.pth 的：谁都认不出来，写上仓库和原来的文件名，不拿分类冒充名字。
         val sorted = above.indices.any { VoiceNames.stem(above[it]).isNotEmpty() && (outward[it].words.isNotEmpty() || outward[it].speech.isNotEmpty()) }
@@ -64,12 +64,12 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
         // 文件夹上的中文是作者自己写的。对照表只有在路径或仓库里也看得到出处时才比它准。
         val known = if (unnamed) null else CharacterNames.find(shown, seen)?.takeIf { folder == null || it.work in seen.works }
         val called = known?.chinese ?: folder
-        val work = known?.work ?: near.singleOrNull() ?: folder?.let { CharacterNames.find(it, seen)?.work }
+        val work = known?.work ?: near.singleOrNull() ?: folder?.let { CharacterNames.find(it, seen)?.work } ?: name.origin?.let { CharacterNames.works(it).singleOrNull() ?: it }
         val said = name.speech.ifEmpty { outward.firstOrNull { it.speech.isNotEmpty() }?.speech.orEmpty() }
         fun either(part: (Clean) -> String?): String? = part(name) ?: outward.firstNotNullOfOrNull(part)
         // 采样率说明不了是第几代：40k 的也有 v2。只认名字里明明白白写着的，没写就不标。
         val version = name.version ?: index?.let { clean(VoiceNames.base(it)).version } ?: either { it.version } ?: name.edition?.takeIf { it == "1" || it == "2" }
-        val text = if (called == null || chinese) shown else "$called · $shown"
+        val text = if (called == null || chinese) shown else both(called, shown)
         return VoiceTitle(
             // 几个 1.pth、2.pth 放在同一个文件夹里：借来的名字都一样，带上原来的文件名才分得清。
             text = if (unnamed) "$shown · ${code?.take(CODE_SHOWN)}" else if (unsure) "$repo · $short" else if (nameless && !alone && raw != own) "$text · $short" else text,
@@ -110,8 +110,11 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
         if (card.source == CommunitySource.VOICE_MODELS) return ofHeadline(title)
         val shown = CharacterNames.withoutWorks(clean(title).words).joinToString(" ")
         val known = if (shown.isEmpty() || title.any(::isChinese)) null else CharacterNames.find(shown, CharacterNames.scope(CharacterNames.works(title), around))
-        return if (known == null) VoiceTitle(title) else VoiceTitle("${known.chinese} · $shown", listOf(CommunityTag(known.work, CommunityHue.VIOLET)))
+        return if (known == null) VoiceTitle(title) else VoiceTitle(both(known.chinese, shown), listOf(CommunityTag(known.work, CommunityHue.VIOLET)))
     }
+
+    /** `刻晴 · Keqing`。没有中文叫法、两种写法一样的（6LACK、Herobrine），只写一遍。 */
+    private fun both(called: String, shown: String) = if (called.equals(shown, ignoreCase = true)) shown else "$called · $shown"
 
     /**
      * VoiceModels 的标题是一整句：`Keqing - Genshin Impact JP [RVC V2 | 500 Epochs]`。后面接着的常是配音演员和训练参数，
@@ -121,11 +124,13 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
         if (title.any(::isChinese)) return VoiceTitle(title)
         val lead = title.split(headlineParts).map { clean(it).words }.firstOrNull { it.isNotEmpty() && !CharacterNames.onlyWorks(it) } ?: return VoiceTitle(title)
         val known = CharacterNames.find(CharacterNames.withoutWorks(lead).joinToString(" "), CharacterNames.scope(CharacterNames.works(title), emptySet())) ?: return VoiceTitle(title)
-        return VoiceTitle("${known.chinese} · $title", listOf(CommunityTag(known.work, CommunityHue.VIOLET)))
+        return VoiceTitle(if (title.startsWith(known.chinese, ignoreCase = true)) title else "${known.chinese} · $title", listOf(CommunityTag(known.work, CommunityHue.VIOLET)))
     }
 
-    /** [version] 是 RVC 的第几代；[edition] 是作者自己编的第几版（`donquixotev3`），两回事。 */
-    private class Clean(val words: List<String>, val speech: List<String>, val version: String?, val edition: String?, val rate: String?, val rounds: String?)
+    /** [version] 是 RVC 的第几代；[edition] 是作者自己编的第几版（`donquixotev3`），两回事。[origin] 是括号里写着「出自哪里」的那几个字。 */
+    private class Clean(
+        val words: List<String>, val speech: List<String>, val version: String?, val edition: String?, val rate: String?, val rounds: String?, val origin: String? = null,
+    )
 
     companion object {
         private const val ALONE = "(?<![a-z0-9])"
@@ -138,6 +143,14 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
 
         /** 下载站加在文件名上的网址，不是角色的名字。 */
         private val stamp = rule("$ALONE(?:www[ ._-])?weights[ ._-]?gg(?:[ ._-]com)?$END")
+
+        /** 打错的 epoch：`250Epoth`、`epohs`。前后还连着字母的（Epothilone）是别的词。 */
+        private val misspelt = rule("(?<![a-z])ep(?:oth|oh)(s?)(?![a-z])")
+        private fun respelt(text: String) = text.replace(misspelt) { "Epoch" + it.groupValues[1] }
+
+        /** `(From_Oshi_no_Ko)`、`(tord_from_eddsworld)`：说的是出自哪里，不是名字。没有括号的 `A_From_B` 说不准，不动。 */
+        private val source = rule("[(（](?:[^()（）]*[^a-z0-9()（）])?from[ _]+([^()（）]*)[)）]")
+        private const val MAX_ORIGIN = 24
         private val rounds = rule("${ALONE}e(\\d{1,5})[ _-]s\\d{1,7}$END|$ALONE(\\d{1,5}k?)[ _-]*(?:epochs?|eps?)$END|${ALONE}e(?:pochs?|p)?[ _-]?(\\d{2,5})$END|$ALONE(\\d{2,5})e$END")
         private val steps = rule("${ALONE}s(?:teps?)?[ _-]?\\d{3,7}$END|$ALONE\\d{1,7}k?[ _-]*steps?$END|$ALONE\\d{3,7}s$END|$ALONE[gd][ _-]\\d{3,}$END|$ALONE\\d{1,3}m\\d{1,2}s$END")
         private val rate = rule("$ALONE(32|40|44|48)k(?:hz)?$END")
@@ -163,6 +176,12 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
         private val noise = setOf("prezipped", "pretrained", "final", "latest", "infer", "inference", "rmvpe", "crepe", "harvest", "f0", "ov2", "model", "models", "weight", "weights", "模型", "音色")
         private val joints = setOf("and", "from", "by", "&", "+")
 
+        /** 落在末尾、后面本该还有字的：`Ai Hoshino From`、`… From The`。 */
+        private fun dangling(words: List<String>): Int {
+            fun low(back: Int) = words.getOrNull(words.size - back)?.lowercase(Locale.ROOT)
+            return if (low(1) in joints) 1 else if (low(1) == "the" && low(2) == "from") 2 else 0
+        }
+
         /** 一长串编号：`1976517e-2071-4f3c-abe2-bedf914c8244`、下载站给的一串字母数字。 */
         private val CODED = Regex("(?=.*\\d)[0-9a-f]{8}[0-9a-f-]{12,}", RegexOption.IGNORE_CASE)
         private const val CODE_SHOWN = 8
@@ -175,7 +194,7 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
 
         /** 姓里本来就连着写的（McKinnon、DeLaCruz、LeBron），和习惯写成一个词的，不拆。 */
         private val prefixes = setOf("Mc", "Mac", "De", "La", "Le", "Da", "Di", "Du", "El", "Al", "Fitz")
-        private val oneWord = setOf("spongebob", "youtube", "youtuber", "pewdiepie", "tiktok", "deepfake")
+        private val oneWord = setOf("spongebob", "youtube", "youtuber", "pewdiepie", "tiktok", "deepfake", "fromsoftware")
 
         /** 连着写的名字按大小写断开：`ErikaRatUmi` 是三个词。 */
         private fun apart(word: String): List<String> {
@@ -192,7 +211,9 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
         }
 
         private fun clean(text: String): Clean {
-            var left = text.replace(leftovers, "").replace(stamp, " ")
+            var left = text.replace(leftovers, "").replace(stamp, " ").let(::respelt)
+            val origin = source.find(left)?.groupValues?.get(1)?.replace(gaps, " ")?.trim()?.take(MAX_ORIGIN)?.trim()?.ifEmpty { null }
+            left = left.replace(source, " ")
             fun take(rule: Regex): String? {
                 val hit = rule.find(left) ?: return null
                 left = left.replace(rule, " ")
@@ -216,9 +237,10 @@ internal class VoiceTitles(private val card: ModelScopeCatalog.ModelCard) {
                 val low = word.lowercase(Locale.ROOT)
                 if (low in speech) spoken += speech.getValue(low) else if (word.any(Char::isLetterOrDigit) && low !in noise || low in joints) words += word
             }
-            while (words.firstOrNull()?.lowercase(Locale.ROOT) in joints) words.removeAt(0)
-            while (words.lastOrNull()?.lowercase(Locale.ROOT) in joints) words.removeAt(words.lastIndex)
-            return Clean(words, spoken.toList(), version, edition, rate, rounds)
+            // 打头的 From 后面还有字，那就是名字的一部分：From The Depths。
+            while (words.firstOrNull()?.lowercase(Locale.ROOT).let { it in joints && (it != "from" || words.size == 1) }) words.removeAt(0)
+            while (dangling(words) > 0) repeat(dangling(words)) { words.removeAt(words.lastIndex) }
+            return Clean(words, spoken.toList(), version, edition, rate, rounds, origin)
         }
 
         /**

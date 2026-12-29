@@ -59,7 +59,7 @@ enum class CommunityTopic(
         listOf("rvc game", "rvc character", "rvc genshin", "rvc sonic", "rvc arknights", "rvc valorant"),
         listOf("game", "genshin"),
     ),
-    SINGING("唱歌", "唱歌", listOf("RVC 唱歌", "RVC 演唱", "RVC 歌手", "rvc sing"), listOf("rvc sing", "rvc song", "rvc vocal", "rvc music"), listOf("singer", "vocal")),
+    SINGING("唱歌", "唱歌", listOf("RVC 唱歌", "RVC 演唱", "RVC 歌手", "rvc sing"), listOf("rvc sing", "rvc song", "rvc vocal", "rvc utau", "rvc music"), listOf("singer", "vocal")),
     ;
 
     /** 向这一家真正去问的几句。 */
@@ -103,7 +103,12 @@ data class CommunityResults(
     val issues: Map<CommunityLane, String> = emptyMap(),
     /** 还在等哪几家。只有先交出来的那一半结果里有。 */
     val waiting: Set<CommunitySource> = emptySet(),
+    /** 搜的人要的是哪一类，新来的每一批照它调先后。 */
+    val aim: CommunityAim = CommunityAim.NONE,
 ) {
+    /** 搜的说法几乎没有作者会写，摆出来的这些里也确实一个没写：是哪个说法。 */
+    val unsaid: String? by lazy(LazyThreadSafetyMode.PUBLICATION) { aim.rare?.takeIf { word -> cards.isNotEmpty() && cards.none { word in CommunityWords.labels(it) } } }
+
     /** 接下来该问哪几路的第几页：还没问过的、后面还有的、上次没答上来的。 */
     val due: List<CommunityAsk>
         get() = lanes.filter { (lane, got) -> got.page == 0 || got.more || lane in issues }.map { (lane, got) -> CommunityAsk(lane, got.page + 1, got.cursor) }
@@ -164,9 +169,10 @@ data class CommunityResults(
         val (failed, answered) = batch.entries.partition { it.value.failed }
         val found = answered.map { it.value.models }.map { if (sort == ModelScopeCatalog.SortBy.OVERALL) it.sortedByDescending(CommunityRanking::score) else it }
         return CommunityResults(
-            cards = once(cards, CommunityRanking.sink(merge(found, sort))),
+            cards = once(cards, CommunityRanking.sink(CommunityRanking.aimed(merge(found, sort), aim, sort))),
             lanes = lanes + answered.associate { (lane, result) -> lane to (lanes[lane] ?: CommunityPage()).plus(result) },
             issues = issues - batch.keys + failed.associate { (lane, result) -> lane to result.issues.first() },
+            aim = aim,
         )
     }
 
@@ -174,7 +180,10 @@ data class CommunityResults(
         /** 一家等这么久还没答，就先把别家的摆出来。 */
         const val PATIENCE_MS = 2_500L
 
-        fun of(lanes: List<CommunityLane>) = CommunityResults(lanes = lanes.associateWith { CommunityPage() })
+        fun of(lanes: List<CommunityLane>, aim: CommunityAim = CommunityAim.NONE) = CommunityResults(lanes = lanes.associateWith { CommunityPage() }, aim = aim)
+
+        /** 搜 [words] 要向这几家问的几路，都还没问。 */
+        fun of(words: String, sources: List<CommunitySource>) = of(CommunityTopic.lanes(words, sources), CommunityWords.aim(words))
 
         /**
          * 指名道姓找一个仓库，几家同时问，没有下一页。[look] 返回 null 是这一家没有，抛出的是没答上来：两回事，分开记。
@@ -341,6 +350,10 @@ internal object CommunityCardText {
         .map { (source, said) -> "${names(setOf(source))}没搜成：${PlainWords.reason(said.first().value)}" }
         .joinToString("\n").ifEmpty { null }
 
+    /** 搜的说法一个作者也没写时，列表上面那行；写着的不说。 */
+    fun unsaid(results: CommunityResults): String? =
+        results.unsaid?.let { "没有作者在名字里写「$it」。下面是别的音色，写着唱歌、虚拟歌姬的放在后面；适不适合你，要自己试。" }
+
     /** 折起来的那一位作者，卡片底下那颗胶囊上写的。 */
     fun fold(fold: CommunityRanking.Fold): String = if (fold.open) "收起这位作者的另外 ${fold.count} 个" else "这位作者还有 ${fold.count} 个"
 
@@ -400,7 +413,7 @@ internal object CommunityCardText {
         val works = VoiceTitles(card).ofRepo().tags
         addAll(works)
         (CommunityWords.labels(card) + card.tags.mapNotNull { KINDS[it.lowercase(Locale.ROOT)] })
-            .distinct().filterNot { kind -> kind == made || works.any { kind in it.text } }
+            .distinct().filterNot { kind -> kind == made || works.any { kind in it.text || (kind == CommunityWords.DIVA && it.text == "虚拟歌手") } }
             .take(if (made == null) MAX_KINDS else MAX_KINDS - 1).forEach { add(CommunityTag(it, CommunityHue.OLIVE)) }
         if (card.inside?.contains(ModelScopeCatalog.FileKind.ZIP) == true) add(CommunityTag("含 .zip", CommunityHue.VIOLET))
         if (card.downloads != null || card.likes != null) add(CommunityTag(stats(card), CommunityHue.SLATE))

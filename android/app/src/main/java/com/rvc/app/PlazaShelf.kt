@@ -106,7 +106,7 @@ internal class PlazaShelf(
             )
         }
         if (lanes.isEmpty()) return null
-        return PlazaHeld(CommunityResults(cards, lanes, issues), at)
+        return PlazaHeld(CommunityResults(cards, lanes, issues, aim = CommunityWords.aim(query.words)), at)
     }
 
     /** 翻得太多、超过 [MAX_BYTES] 的不存；之前少翻几页时存的那份还在，还能接着翻。 */

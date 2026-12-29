@@ -59,6 +59,14 @@ class PlazaShelfTest {
         assertNull(shelf.list(query.copy(words = "女声")))
     }
 
+    /** 从手机里读回来的那份接着往后翻，也还照搜的那一类排。 */
+    @Test fun aListRemembersWhatWasBeingLookedFor() {
+        val full = query.copy(words = "全音域")
+        shelf.keep(full, PlazaHeld(results(), clock))
+        assertEquals(CommunityWords.aim("全音域"), shelf.list(full)!!.results.aim)
+        assertEquals("全音域", shelf.list(full)!!.results.unsaid)
+    }
+
     @Test fun starsKeepTheirOrder() {
         assertEquals(emptyList<Any>(), shelf.stars())
         assertTrue(shelf.keepStars(listOf(bare, rich)))

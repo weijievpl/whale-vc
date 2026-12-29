@@ -267,7 +267,8 @@ import xml.etree.ElementTree as ET
 # T-192：特征按 ORT 真实给法（普通内存）喂也解得出、NPU 没用起来不挡快速声码器、没开 NPU 不说回退
 # T-196 PR 1：暂停和换引擎时只送静音、记录坏了的音色不被盖掉、只补快速声码器、断口不拼、被拒的暂停能再来、不认识的核不当大核
 # T-196 PR 2：外放先关耳返、插拔和强开、半音快捷胶囊、诊断报告擦隐私和真连接上传
-DEFAULT_MIN_TESTS = 3271
+# T-196 PR 3：300 个新名字逐个认得出、真人不帮着搜、全音域 / 唱歌 / 虚拟歌姬分开搜分开排、From 和 250Epoth 清洗
+DEFAULT_MIN_TESTS = 3285
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
