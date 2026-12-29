@@ -51,9 +51,52 @@ class SearchIndexTest {
         for (work in entries.map { it[4] }.distinct()) assertTrue(work, find(work).cards.isNotEmpty())
         for ((work, who) in entries.map { it[4] to it[3] }.distinct()) {
             if (who.length == 1 || who in setOf("女王", "珍珠", "无限")) continue
+            // 「温柔少女」是在形容声音，拆成声线和风格。
+            if (work == CharacterNames.ORIGINAL && who != "猫白灵") continue
             // 「海绵宝宝 派大星」里前一个也是角色。
             assertTrue("$work $who", who in SearchReader.shared.read("$work $who").wanted(WishField.CHARACTER))
         }
+    }
+
+    /** T-209：不是哪个角色的声线，平常的话就搜得到；名字是在形容声音的，照旧拆成条件。 */
+    @Test fun originalVoicesAnswerPlainWords() {
+        fun originals(text: String) = find(text).cards.filter { it.work == CharacterNames.ORIGINAL }.map { it.character }
+        assertEquals("搜御姐，动漫角色以外也有", listOf("冷艳少女"), originals("御姐"))
+        assertEquals("冷艳少女", originals("清冷御姐").first())
+        assertEquals("最合的那张在最前", "甜美少女", find("甜美少女").cards.first().character)
+        assertEquals("温柔女声", find("温柔女声").cards.first().character)
+        assertEquals(listOf("冷艳少女"), find("原创御姐").cards.map { it.character })
+        assertEquals(22, find("原创声线").found)
+        assertEquals("有名字的，按名字搜", listOf("猫白灵"), find("猫白灵").cards.map { it.character })
+        assertEquals("日语的照实写", setOf("猫白灵", "灵动少女", "温柔女声", "清亮女声", "沉稳男声", "青年男声"), find("原创声线 中文").cards.map { it.character }.toSet())
+        for (name in entries.filter { it[4] == CharacterNames.ORIGINAL }.map { it[3] } - "猫白灵") {
+            assertEquals("$name 不当成角色", emptyList<String>(), SearchReader.shared.read(name).wanted(WishField.CHARACTER))
+        }
+    }
+
+    /** 点「查看来源」：带着那一个文件的路径，打开大仓库也先找到它。 */
+    @Test fun anOriginalVoiceLeadsToItsOwnFile() {
+        val cards = find("原创声线").cards
+        val rows = entries.filter { it[4] == CharacterNames.ORIGINAL }
+        assertEquals(rows.map { listOf(it[1], it[3], it[2]) }.toSet(), cards.map { listOf(it.place, it.character, it.file) }.toSet())
+        val repo = "chuangxuan2012/xique-rvc-voices"
+        val files = rows.filter { it[1] == repo }.map {
+            ModelHubNetwork.ModelScopeFile(ModelScopeCatalog.ModelFile(it[2], it[2].substringAfterLast('/'), 55_074_309L, "a".repeat(64), checkNotNull(ModelScopeCatalog.FileKind.of(it[2])), "https://modelscope.cn/file"), "a".repeat(64))
+        }
+        val opened = RepoVoices.of(files, true, ModelScopeCatalog.ModelCard(repo, "xique-rvc-voices", "chuangxuan2012", null, 1, null, null, emptyList(), null, "https://modelscope.cn/models/$repo"))
+        for (card in cards.filter { it.place == repo }) assertEquals(card.character, listOf(card.file), opened.shown(null, card.within).map { it.key })
+        assertEquals("动漫角色还是照名字找", "胡桃", find("胡桃").cards.first().within)
+    }
+
+    /** 加了原创声线，原来那些一条不少，标的也没变。 */
+    @Test fun theOldRowsAreStillThere() {
+        val old = entries.filter { it[4] != CharacterNames.ORIGINAL }
+        assertEquals(1_179, old.size)
+        assertEquals(mapOf("ms" to 803, "hf" to 265, "vm" to 111), old.groupingBy { it[0] }.eachCount())
+        val works = bundled.overview().works.toMap()
+        assertEquals("67 部作品、425 个角色", 67 to 425, (works - CharacterNames.ORIGINAL).let { it.size to it.values.sum() })
+        assertEquals(22, works[CharacterNames.ORIGINAL])
+        assertTrue(LocalText.overview(bundled.overview()).let { "67 部作品，另有 22 个原创声线" in it })
     }
 
     /** 真人一个都不收：角色都在虚构名单上，文件名里也没写着认得的真人。 */

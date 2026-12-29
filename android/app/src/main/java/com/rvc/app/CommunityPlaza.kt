@@ -340,7 +340,7 @@ internal class CommunityPlaza(
                 Result.failure(e)
             }
             currentCoroutineContext().ensureActive()
-            _view.update { it.copy(visiting = null, direct = found.getOrNull(), directWords = card.character) }
+            _view.update { it.copy(visiting = null, direct = found.getOrNull(), directWords = card.within) }
             val failed = found.exceptionOrNull()
             if (failed != null) notice("${card.source.label}没答上来：${PlainWords.why(failed)}")
             else if (found.getOrNull() == null) notice("${card.source.label}上找不到它了，可能已经删除，${if (card.source == CommunitySource.VOICE_MODELS) "或改了名字" else "或没有公开"}")
