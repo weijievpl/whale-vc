@@ -162,6 +162,7 @@ object OfflineAudioConverter {
         protect: Float,
         rmsMix: Float,
         formant: Float,
+        rack: EchidnaRack.Params,
         cancelFlag: AtomicBoolean,
         onProgress: (Progress) -> Unit,
         startedAt: Long,
