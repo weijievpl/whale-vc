@@ -62,6 +62,8 @@ class KeepInstalledVoicesTest {
     @Test fun theLongestNamesStillGetASecondCopy() {
         for (base in listOf("a".repeat(178), "音".repeat(59) + "a", "音".repeat(59), "a" + "\uD842\uDFB7".repeat(44))) {
             assertEquals(base, ArchivePathSafety.validateModelId(base))
+            // 几个名字收短以后可能一样，各试各的。
+            roles.deleteRecursively()
             File(roles, base).mkdirs()
             val second = PthInstall.freeId(roles, base)
             assertEquals(second, ArchivePathSafety.validateModelId(second))
