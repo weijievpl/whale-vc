@@ -5,6 +5,9 @@
 package com.rvc.app
 
 import com.rvc.app.EchidnaRackPresets.Id
+import com.rvc.app.rack.MemoryPrefs
+import com.rvc.app.rack.RackDesk
+import com.rvc.app.rack.RackPreset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -22,48 +25,41 @@ class ClearVoiceTest {
         deesserOn = true, deesserThresholdDb = -36.5f,
     )
 
+    /** 还没选音色时的开关：打开前的样子记在偏好里，关掉原样放回来。 */
     @Test fun turningItOffPutsTheUsersOwnRackBackExactly() {
         for (before in listOf(mine, mine.copy(masterEnabled = false), EchidnaRack.Params(masterEnabled = false))) {
-            val kept = ClearVoice.encode(before)
-            val on = ClearVoice.turnedOn()
-            assertTrue(ClearVoice.isOn(on))
-            assertFalse(ClearVoice.isOn(before))
-            assertEquals(before, ClearVoice.turnedOff(on, kept))
+            val prefs = MemoryPrefs()
+            prefs.edit().also { EchidnaRack.write(it, before) }.apply()
+            val desk = RackDesk(prefs, last = null) { _, done -> done(true) }
+            desk.clear(true)
+            assertTrue(RackDesk.clearOn(desk.rack))
+            desk.clear(true)
+            desk.clear(false)
+            assertEquals(before.split(), desk.rack)
+            assertEquals("偏好里也是", before.split(), EchidnaRack.fromPreferences(prefs))
         }
     }
 
     /** 机架关着时参数正好和预设一样，不算打开；动过一根滑杆也不算。 */
     @Test fun itIsOnOnlyWhileTheRackReallySoundsLikeIt() {
-        val on = ClearVoice.turnedOn()
-        assertFalse(ClearVoice.isOn(on.copy(masterEnabled = false)))
-        assertFalse(ClearVoice.isOn(on.copy(eqGains = on.eqGains.toMutableList().also { it[4] = 3f })))
-        assertFalse(ClearVoice.isOn(on.copy(gateOn = true)))
-        assertEquals("和场景预设认的是同一款", Id.CLEAR, EchidnaRackPresets.activeId(on))
+        val on = RackPreset.CLEAR.on(mine)
+        assertTrue(RackDesk.clearOn(on))
+        assertFalse(RackDesk.clearOn(on.copy(masterEnabled = false)))
+        assertFalse(RackDesk.clearOn(on.copy(eqGains = on.eqGains.toMutableList().also { it[4] = 3f })))
+        assertTrue("噪声门是收麦那头的，开不开都算", RackDesk.clearOn(on.copy(gateOn = !on.gateOn)))
+        assertTrue("上一版打开的也认得", RackDesk.clearOn(EchidnaRackPresets.all.first { it.id == Id.CLEAR }.params))
     }
 
-    @Test fun withNothingKeptItOnlySwitchesTheRackOff() {
-        val on = ClearVoice.turnedOn()
+    @Test fun aBrokenBackupIsNotHalfUsed() {
         val whole = ClearVoice.encode(mine)
+        assertEquals(mine, ClearVoice.decode(whole))
         val broken = listOf(null, "", "{}", "不是 JSON", whole.replace("\"hpfHz\"", "\"x\""), whole.replace("-47.5", "\"很小\""), whole.replace("[1.1", "[7,1.1"))
-        for (kept in broken) {
-            assertNull("$kept", ClearVoice.decode(kept))
-            assertEquals(on.copy(masterEnabled = false), ClearVoice.turnedOff(on, kept))
-        }
+        for (kept in broken) assertNull("$kept", ClearVoice.decode(kept))
     }
 
     @Test fun thePresetIsGentleAndNeverTouchesWhatGoesIntoTheModel() {
-        val preset = ClearVoice.preset
-        assertTrue(EchidnaRackPresets.validate(preset))
-        assertNull("只动机架，不动音调和音色度", preset.voice)
-        assertEquals(RackGuidePolicy.Apply.RACK_ONLY, RackGuidePolicy.applyFor(preset))
-        assertTrue("每一段都在 3 dB 以内", preset.params.eqGains.all { it in -3f..3f })
-        // 前级的配置里只有高通和噪声门会起作用，其余几项写着数但都是关的。
-        val plain = EchidnaRack.Params()
-        val on = ClearVoice.turnedOn().copy(
-            eqGains = plain.eqGains, compThresholdDb = plain.compThresholdDb, compRatio = plain.compRatio,
-            compMakeupDb = plain.compMakeupDb, deesserThresholdDb = plain.deesserThresholdDb,
-        )
-        assertEquals("麦克风那一级和没开时一样", plain.toPreJson(), on.toPreJson())
-        assertEquals("和别的预设都分得开", 1, EchidnaRackPresets.all.count { EchidnaRackPresets.matches(it, preset.params) })
+        val on = RackPreset.CLEAR.on(mine)
+        assertTrue("每一段都在 3 dB 以内", on.eqGains.all { it in -3f..3f })
+        assertEquals("收麦那一头一个字都没动", mine.toPreJson(), on.toPreJson())
     }
 }

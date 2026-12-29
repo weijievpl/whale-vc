@@ -490,6 +490,7 @@ fun GlassBusScreen(
                                 voice = curRole.takeIf { currentRoleId != null },
                                 onOpenAll = { showVoiceParams = true },
                                 onPickVoice = onGoModel,
+                                onMorePolish = onGoRack,
                             )
                         }
 

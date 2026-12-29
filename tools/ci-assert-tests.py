@@ -278,7 +278,8 @@ import xml.etree.ElementTree as ET
 # T-200 PR 1：Android 12–16 和 17 的录音记录都读得出、读不到不当成没人录音、两代走到同一个接管决定和同一句话
 # T-200 PR 2：拖胶囊时页面一动不动、松手只换一次、胶囊从不跳、在页面上横滑仍是一比一、慢了一帧不往前蹿
 # T-205 PR 1：六套人声预设的数、播放线程后级真的过一遍 JNI、对比和盲听、暂停换引擎零尾巴、存取新旧两代参数、-1 dBFS 兜底
-DEFAULT_MIN_TESTS = 3490
+# T-205 PR 2：每个音色记着自己的机架（切换、重启、同名换模型、删了重装）、画布的坐标和手势、频响对公式、空气感三档真过后级、对比和盲听的作废与揭晓、换音色不早不晚
+DEFAULT_MIN_TESTS = 3544
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

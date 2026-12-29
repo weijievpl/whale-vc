@@ -58,7 +58,7 @@ class RackNativeTest {
 
     /** T-198：「自然清亮（去闷）」真的过一遍出货的机架：闷的那段低了，咬字那段高了，都是小幅度，响的地方不破。 */
     @Test fun theClearPresetTakesOffTheMuffleWithoutGettingHarsh() {
-        val json = com.rvc.app.ClearVoice.turnedOn().toPostJson()
+        val json = com.rvc.app.rack.RackPreset.CLEAR.on(com.rvc.app.EchidnaRack.Params()).toPostJson()
         /** 一秒纯音进去，后半秒的响度变了多少 dB。 */
         fun gain(hz: Double, levelDb: Double): Double = rack(json).use { rack ->
             val amp = Math.pow(10.0, levelDb / 20)

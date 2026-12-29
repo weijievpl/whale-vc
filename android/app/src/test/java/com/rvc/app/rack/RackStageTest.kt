@@ -396,16 +396,20 @@ class RackStageTest {
     /** 界面这一头：没在变声时什么都不做；开始的那一刻读到的是最新的；旧会话收尾不会拆掉新会话的。 */
     @Test fun theLiveHandleFollowsTheSession() {
         val seen = RackReadings()
+        assertFalse(LiveRack.live)
         assertFalse(LiveRack.publish(off))
         assertNull(LiveRack.compare(RackSide.DRY, false))
         assertFalse(LiveRack.read(seen))
         val first = open(off)
         val second = open(off)
+        val earlier = Any()
+        val current = Any()
         val dry = voice(9_600, 210.0, 7L)
         try {
-            LiveRack.attach(first) { RackPreset.CLEAR.on(off) }
-            LiveRack.attach(second) { RackPreset.NEAR.on(off) }
-            LiveRack.detach(first)
+            LiveRack.attach(earlier, first) { RackPreset.CLEAR.on(off) }
+            LiveRack.attach(current, second) { RackPreset.NEAR.on(off) }
+            LiveRack.detach(earlier)
+            assertTrue(LiveRack.live)
             assertSameBits("用的是开始那一刻读到的", open(RackPreset.NEAR.on(off)).use { it.play(dry) }, second.play(dry))
             assertTrue(LiveRack.read(seen))
             val epoch = seen.epoch
@@ -418,12 +422,51 @@ class RackStageTest {
             second.play(dry)
             LiveRack.read(seen)
             assertTrue("每交一份，编号往前走", seen.revision > before)
-            LiveRack.detach(second)
+            LiveRack.detach(current)
             assertFalse(LiveRack.publish(off))
         } finally {
-            LiveRack.detach(second)
+            LiveRack.detach(current)
             first.close()
             second.close()
+        }
+    }
+
+    /** T-205 R08：新音色的机架和它的第一个音一起到，不早不晚；旧音色到最后一个样本都是自己的机架。 */
+    @Test fun aNewVoiceBringsItsRackInWithItsFirstSound() {
+        val old = RackPreset.HALL.on(off)
+        val new = RackPreset.RADIO.on(off)
+        val dry = voice(28_800, 190.0, 8L)
+        val untouched = open(old).use { it.play(dry) }
+        val session = Any()
+        val stage = open(old)
+        val chunk = FloatArray(block)
+        val seen = RackReadings()
+        fun hear(blocks: IntRange): List<Float> = blocks.flatMap {
+            dry.copyInto(chunk, 0, it * block, (it + 1) * block)
+            stage.process(chunk, block, 1, it * 960L)
+            chunk.toList()
+        }
+        fun same(blocks: IntRange) = untouched.toList().subList(blocks.first * block, (blocks.last + 1) * block)
+        try {
+            LiveRack.attach(session, stage) { old }
+            assertEquals(same(0..4), hear(0..4))
+            stage.read(seen)
+            val before = seen.revision
+            LiveRack.expect("新")
+            assertTrue(LiveRack.publish(new, "新"))
+            assertEquals("模型还在装：旧音色照旧", same(5..9), hear(5..9))
+            LiveRack.land("新", at = 15 * 960L)
+            assertEquals("新音色的音还排在后面", same(10..14), hear(10..14))
+            stage.read(seen)
+            assertEquals(before, seen.revision)
+            val after = hear(15..29)
+            stage.read(seen)
+            assertTrue(seen.revision > before)
+            assertTrue("轮到它的时候换上了", rms(FloatArray(after.size) { after[it] - untouched[15 * block + it] }) > 0.005)
+            assertTrue("换的那一下没有咔哒", (1 until after.size).maxOf { abs(after[it] - after[it - 1]) } < 0.12f)
+        } finally {
+            LiveRack.detach(session)
+            stage.close()
         }
     }
 }

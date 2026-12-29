@@ -5,7 +5,7 @@
 package com.rvc.app
 
 /**
- * 机架页「场景预设」卡（纯 JVM，可单测）：点一个预设一步到位。
+ * 机架页「场景搭配」（纯 JVM，可单测）：点一个预设一步到位。
  *
  * - 纯机架预设（不加效果 / 游戏抗噪 / 深夜轻声）只写机架参数；
  * - 场景预设（带 [EchidnaRackPresets.VoiceHint]）同时写推荐的检索 / 保护 / 包络与移调。移调优先用个人声纹算出的值
@@ -22,9 +22,6 @@ object RackGuidePolicy {
     const val DEFAULT_TARGET_HZ = 210
 
     fun applyFor(preset: EchidnaRackPresets.Preset): Apply = if (preset.voice != null) Apply.RACK_AND_VOICE else Apply.RACK_ONLY
-
-    /** 卡片右上角胶囊：当前生效预设名；手改任一参数后回到「自定义」。 */
-    fun badge(active: EchidnaRackPresets.Preset?): String = active?.title ?: CUSTOM_BADGE
 
     /** 「不移调」场景：保留用户当前移调。 */
     fun keepsPitch(hint: EchidnaRackPresets.VoiceHint): Boolean = hint.pitchMin == 0 && hint.pitchMax == 0

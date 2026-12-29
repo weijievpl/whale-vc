@@ -250,33 +250,122 @@ internal enum class RackSide {
     POLISHED,
 }
 
+/**
+ * 换音色时，新音色的机架先攥着，等它的第一个音真的播出来再用上（纯 JVM，由 [LiveRack] 上锁）。
+ * 装新模型的那一会儿出声的还是旧音色：早换了，旧音色会顶着别人的机架说半句。
+ */
+internal class RackHandover {
+    private class Waiting(val voice: String) {
+        var rack: EchidnaRack.Params? = null
+    }
+
+    private val line = ArrayDeque<Waiting>()
+
+    /** [voice] 要换上来了。 */
+    fun expect(voice: String) {
+        line.removeAll { it.voice == voice }
+        line.addLast(Waiting(voice))
+    }
+
+    /** [voice] 的机架来了。true = 它还没出声，先收着；false = 现在就能用。 */
+    fun hold(voice: String?, rack: EchidnaRack.Params): Boolean {
+        val waiting = line.lastOrNull { it.voice == voice } ?: return false
+        waiting.rack = rack
+        return true
+    }
+
+    /** [voice] 出声了：排在它前面、没轮到就被换走的都作罢。返回替它收着的那份。 */
+    fun land(voice: String): EchidnaRack.Params? {
+        val at = line.indexOfLast { it.voice == voice }
+        if (at < 0) return null
+        val rack = line[at].rack
+        repeat(at + 1) { line.removeFirst() }
+        return rack
+    }
+
+    val waiting: Boolean get() = line.isNotEmpty()
+
+    fun clear() = line.clear()
+}
+
 /** 正在变声的那台后级。界面从这里交参数、对比、看读数；没在变声时什么都不做。 */
-internal object LiveRack {
+internal object LiveRack : CompareDesk.Stage {
     private val gate = Any()
+    private var session: Any? = null
     private var stage: RackStage? = null
+    private var others: (EchidnaRack.Params) -> Unit = {}
     private var revision = 0
+    private var since = RackStage.NOW
     private val glance = RackReadings()
+    private val handover = RackHandover()
 
-    /** 变声开始。参数在锁里现读：和界面同一时刻改的那一份，不会被更早的盖掉。 */
-    fun attach(next: RackStage, params: () -> EchidnaRack.Params) = synchronized(gate) {
-        stage = next
-        next.publish(params(), ++revision)
+    /**
+     * 变声开始。[stage] 是播放线程上的那台，null = 这次后级在旧位置；[others] 把同一份参数送去别的几处（麦克风那一头、旧位置的后级）。
+     * [params] 在锁里现读：和界面同一时刻改的那一份，不会被更早的盖掉。
+     */
+    fun attach(session: Any, stage: RackStage?, others: (EchidnaRack.Params) -> Unit = {}, params: () -> EchidnaRack.Params) = synchronized(gate) {
+        this.session = session
+        this.stage = stage
+        this.others = others
+        since = RackStage.NOW
+        handover.clear()
+        deliver(params())
+        Unit
     }
 
-    fun detach(old: RackStage) = synchronized(gate) { if (stage === old) stage = null }
-
-    /** false = 没在变声，或者数字不对（继续用原来的）。 */
-    fun publish(p: EchidnaRack.Params, applyAt: Long = RackStage.NOW): Boolean = synchronized(gate) {
-        stage?.publish(p, ++revision, applyAt) ?: false
+    fun detach(old: Any) = synchronized(gate) {
+        if (session === old) {
+            session = null
+            stage = null
+            others = {}
+            handover.clear()
+        }
     }
 
-    /** 返回这次对比算在第几代头上；null = 没在变声。 */
-    fun compare(side: RackSide, match: Boolean): Int? = synchronized(gate) {
+    /** 参数改了。[voice] 是谁的（角色目录名）：正要换上来、还没出声的先收着。false = 没在变声，或者数字不对（继续用原来的）。 */
+    fun publish(p: EchidnaRack.Params, voice: String? = null): Boolean = synchronized(gate) {
+        session != null && (handover.hold(voice, p) || deliver(p))
+    }
+
+    /** 正要换成 [voice]：对比到此为止，它的机架等它出声再用。 */
+    fun expect(voice: String) = synchronized(gate) {
+        if (session != null) {
+            stage?.let { if (it.read(glance)) it.compare(glance.epoch, RackSide.COMMITTED, false) }
+            handover.expect(voice)
+        }
+    }
+
+    /** 新音色还没出声，它的机架在等着。 */
+    val waiting: Boolean get() = synchronized(gate) { handover.waiting }
+
+    /** 正在变声。 */
+    override val live: Boolean get() = synchronized(gate) { session != null }
+
+    /** 没换成，还是原来那个在出声。 */
+    fun giveUp() = synchronized(gate) { handover.clear() }
+
+    /** 合成线程：[voice] 的第一个音从播放环的 [at] 开始。 */
+    fun land(voice: String, at: Long = RackStage.NOW) = synchronized(gate) {
+        handover.land(voice)?.let {
+            since = maxOf(since, at)
+            deliver(it)
+        }
+        Unit
+    }
+
+    /** 第一个音还排在环里没播到的时候又改了一下，也从那个音起算。 */
+    private fun deliver(p: EchidnaRack.Params): Boolean {
+        others(p)
+        return stage?.publish(p, ++revision, since) ?: true
+    }
+
+    /** 返回这次对比算在第几代头上；null = 没在变声，或者后级不在播放线程上。 */
+    override fun compare(side: RackSide, match: Boolean): Int? = synchronized(gate) {
         val now = stage ?: return null
         if (!now.read(glance)) return null
         now.compare(glance.epoch, side, match)
         glance.epoch
     }
 
-    fun read(into: RackReadings): Boolean = synchronized(gate) { stage?.read(into) ?: false }
+    override fun read(into: RackReadings): Boolean = synchronized(gate) { stage?.read(into) ?: false }
 }

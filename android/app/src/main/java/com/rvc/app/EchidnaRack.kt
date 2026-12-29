@@ -249,6 +249,10 @@ object EchidnaRack {
         val postHz: Float
             get() = if (highpassOn && (captureHighpassHz != null || highpassHz > PRE_HIGHPASS_MAX_HZ)) highpassHz else 0f
 
+        /** 两头的高通各记各的，听起来不变。改哪一头都不会带动另一头。 */
+        internal fun split(): Params =
+            copy(captureHighpassHz = captureHz, highpassOn = postHz > 0f, highpassHz = if (postHz > 0f) postHz else highpassHz)
+
         /** 不分前后级时只有一个高通：取高的那个。旧参数算出来就是它自己。 */
         internal fun unsplit(): Params {
             val one = maxOf(captureHz, postHz)
@@ -315,8 +319,17 @@ object EchidnaRack {
         else runCatching { prefs.getFloat(PREF_GATE_RELEASE, GATE_RELEASE_DEFAULT_MS) }.getOrNull(),
     )
 
-    /** T-205 新增的几项。以前没存过的键读出来就是原来写死的数，旧机架一个数都不变。 */
-    internal fun writeShape(edit: android.content.SharedPreferences.Editor, p: Params) {
+    /** 整台机架写进偏好；读回来见 [fromPreferences]。T-205 新增的几项以前没存过，读出来就是原来写死的数，旧机架一个数都不变。 */
+    internal fun write(edit: android.content.SharedPreferences.Editor, p: Params) {
+        edit.putBoolean("rack_enabled", p.masterEnabled)
+        edit.putBoolean("rack_gate_on", p.gateOn).putFloat("rack_gate_th", p.gateThresholdDb).putFloat(PREF_GATE_RELEASE, p.gateReleaseMs)
+        edit.putBoolean("rack_eq_on", p.eqOn)
+        p.eqGains.forEachIndexed { i, gain -> edit.putFloat("rack_eq$i", gain) }
+        edit.putBoolean("rack_comp_on", p.compOn).putFloat("rack_comp_th", p.compThresholdDb)
+        edit.putFloat("rack_comp_ratio", p.compRatio).putFloat("rack_comp_makeup", p.compMakeupDb)
+        edit.putBoolean("rack_hpf_on", p.highpassOn).putFloat("rack_hpf_hz", p.highpassHz)
+        edit.putBoolean("rack_reverb_on", p.reverbOn).putFloat("rack_reverb_wet", p.reverbWetPercent)
+        edit.putBoolean("rack_deess_on", p.deesserOn).putFloat("rack_deess_th", p.deesserThresholdDb)
         p.eqHz.forEachIndexed { i, hz -> edit.putFloat("rack_eq_hz$i", hz) }
         p.eqQ.forEachIndexed { i, q -> edit.putFloat("rack_eq_q$i", q) }
         edit.putFloat("rack_deess_hz", p.deesserHz).putFloat("rack_deess_cut", p.deesserMaxCutDb)

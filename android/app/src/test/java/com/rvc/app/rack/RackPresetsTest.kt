@@ -4,7 +4,6 @@
  */
 package com.rvc.app.rack
 
-import com.rvc.app.ClearVoice
 import com.rvc.app.EchidnaRack
 import com.rvc.app.EchidnaRackPresets
 import org.junit.Assert.assertEquals
@@ -69,7 +68,7 @@ class RackPresetsTest {
             for (t in touched) assertNull("动过一处就是自己调的", RackPreset.matching(t))
             assertEquals("噪声门是麦克风那头的，不影响认", preset, RackPreset.matching(p.copy(gateOn = false)))
         }
-        assertEquals("v0.9.10 打开的「去闷」就是这一套", RackPreset.CLEAR, RackPreset.matching(ClearVoice.turnedOn()))
+        assertEquals("v0.9.10 打开的「去闷」就是这一套", RackPreset.CLEAR, RackPreset.matching(EchidnaRackPresets.all.first { it.id == EchidnaRackPresets.Id.CLEAR }.params))
         for (scene in EchidnaRackPresets.scenes) assertNull(scene.title, RackPreset.matching(scene.params))
         assertEquals(RackPreset.NEAR, RackPreset.byId("near"))
         assertNull(RackPreset.byId("nope"))

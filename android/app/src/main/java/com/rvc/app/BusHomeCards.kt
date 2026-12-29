@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rvc.app.nativeengine.VoiceParamDefaults
+import com.rvc.app.rack.RackPreset
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
 import com.rvc.app.ui.design.WhaleHapticPolicy
@@ -257,7 +258,7 @@ internal fun BusFailureCard(
  * 点一下打开完整弹层做精细调节。还没有音色时不可拖，点一下去音色库。
  */
 @Composable
-internal fun BusVoiceDeck(vm: RvcViewModel, voice: RoleInfo?, onOpenAll: () -> Unit, onPickVoice: () -> Unit) {
+internal fun BusVoiceDeck(vm: RvcViewModel, voice: RoleInfo?, onOpenAll: () -> Unit, onPickVoice: () -> Unit, onMorePolish: () -> Unit) {
     val hasVoice = voice != null
     val key by vm.debugKey.collectAsStateWithLifecycle()
     val index by vm.debugIdx.collectAsStateWithLifecycle()
@@ -322,20 +323,32 @@ internal fun BusVoiceDeck(vm: RvcViewModel, voice: RoleInfo?, onOpenAll: () -> U
         if (voice != null) {
             Column(Modifier.padding(start = BusHomeGeometry.CARD_PADDING_DP.dp, end = BusHomeGeometry.CARD_PADDING_DP.dp, bottom = 4.dp)) {
                 ClearVoiceRow(vm)
+                WhaleHairline()
+                Row(
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = BusHomeGeometry.TOUCH_TARGET_DP.dp)
+                        .clickable(role = Role.Button, onClickLabel = "打开机架", onClick = onMorePolish),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("更多润色", Modifier.weight(1f), fontSize = WhaleType.Body, color = GlassPalette.Ink)
+                    Text("六套预设、空气感", fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+                    WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
+                }
             }
         }
     }
 }
 
-/** T-198：「自然清亮（去闷）」一键开关，首页和机架页是同一个。 */
+/** T-198：「自然清亮（去闷）」一键开关，就是机架里的第一套预设。 */
 @Composable
-internal fun ClearVoiceRow(vm: RvcViewModel) {
+private fun ClearVoiceRow(vm: RvcViewModel) {
     val on by vm.clearVoice.collectAsStateWithLifecycle()
     VmicSwitchRow(
-        title = ClearVoice.preset.title,
+        title = RackPreset.CLEAR.title,
         note = if (on) "收掉一点闷，咬字清楚些。关掉就回到原来的机架" else "听着像隔了一层就打开试试",
         checked = on,
-        onChange = vm::setClearVoice,
+        onChange = vm.rack::clear,
     )
 }
 

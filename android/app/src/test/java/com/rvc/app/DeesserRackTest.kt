@@ -57,21 +57,13 @@ class DeesserRackTest {
         assertFalse("不改 CMake：没有新增源文件", src("cpp/CMakeLists.txt").contains("deess"))
     }
 
+    /** 手动关掉、或者动过门限，预设的高亮就灭。 */
     @Test
-    fun rackScreenVmAndPresetsExposeTheDeesser() {
-        val screen = src("java/com/rvc/app/GlassRackScreen.kt")
-        val section = screen.substringAfter("kind = \"deess\",").substringBefore("RackDivider()")
-        assertTrue(section.contains("title = \"去齿音\"") && section.contains("onToggle = { vm.setDeesserOn(it) }"))
-        assertTrue(section.contains("onWrite = { vm.setDeesserThresholdDb(it) }"))
-        assertTrue("链路条显示去齿音，名字与开关按同一顺序对应",
-            screen.contains("RackChain(listOf(\"高通\", \"噪声门\", \"均衡\", \"去齿音\", \"压缩\").mapIndexed { i, name -> name to (rackEnabled && rackModules[i]) })") &&
-                screen.contains("val rackModules = listOf(hpOn, gateOn, eqOn, deessOn, compOn)"))
-        val apply = src("java/com/rvc/app/RvcViewModel.kt").substringAfter("private fun writeRack(").substringBefore("\n    }\n")
-        assertTrue("点预设同步去齿音", apply.contains("_deesserOn.value = p.deesserOn") && apply.contains(".putBoolean(\"rack_deess_on\", p.deesserOn)"))
-        val vm = src("java/com/rvc/app/RvcViewModel.kt")
-        assertTrue(vm.contains("deesserOn = _deesserOn.value,") && vm.contains("core.prefs.edit().putBoolean(\"rack_deess_on\", v).apply(); publishRackConfiguration()"))
-        val presets = src("java/com/rvc/app/EchidnaRackPresets.kt")
-        assertTrue("手动开关去齿音后预设高亮熄灭", Regex("live\\.deesserOn\\s*==\\s*p\\.deesserOn").containsMatchIn(presets))
+    fun touchingTheDeesserLeavesThePreset() {
+        val female = EchidnaRackPresets.all.first { it.id == EchidnaRackPresets.Id.M2F }
+        assertTrue(EchidnaRackPresets.matches(female, female.params))
+        assertFalse(EchidnaRackPresets.matches(female, female.params.copy(deesserOn = false)))
+        assertFalse(EchidnaRackPresets.matches(female, female.params.copy(deesserThresholdDb = female.params.deesserThresholdDb + 1f)))
         assertEquals("女声齿音 6–8kHz：6.5kHz 起压", 6500f, EchidnaRack.DEESSER_HZ, 0f)
     }
 }

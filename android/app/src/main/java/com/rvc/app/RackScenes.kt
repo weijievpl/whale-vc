@@ -18,19 +18,10 @@ internal fun activeRackPreset(live: () -> EchidnaRack.Params): State<EchidnaRack
         EchidnaRackPresets.all.firstOrNull { EchidnaRackPresets.matches(it, params) }
     }
 
-/**
- * T-119 机架页「场景预设」的分组（纯 JVM，可单测）：四款常用场景常驻，其余收在「全部」里。
- * 参数一律取自 [EchidnaRackPresets]，这里只决定摆放。
- */
+/** 「场景搭配」里的顺序（纯 JVM）：最常用的四款排在前面。「去闷」已经是六套人声预设之一，这里不再摆一遍。 */
 internal object RackScenes {
-    const val COLUMNS = 2
+    private val first = listOf(EchidnaRackPresets.Id.M2F, EchidnaRackPresets.Id.F2M, EchidnaRackPresets.Id.ANCHOR, EchidnaRackPresets.Id.GAME_NOISE)
 
-    val featured: List<EchidnaRackPresets.Preset> = listOf(
-        EchidnaRackPresets.Id.M2F, EchidnaRackPresets.Id.F2M, EchidnaRackPresets.Id.ANCHOR, EchidnaRackPresets.Id.GAME_NOISE,
-    ).map { id -> EchidnaRackPresets.all.first { it.id == id } }
-
-    val others: List<EchidnaRackPresets.Preset> = EchidnaRackPresets.all - featured.toSet()
-
-    /** 「全部」抽屉里的顺序：先是页面上那四款，再是其余的。 */
-    val all: List<EchidnaRackPresets.Preset> = featured + others
+    val all: List<EchidnaRackPresets.Preset> =
+        (first.map { id -> EchidnaRackPresets.all.first { it.id == id } } + EchidnaRackPresets.all).distinct().filter { it.id != EchidnaRackPresets.Id.CLEAR }
 }

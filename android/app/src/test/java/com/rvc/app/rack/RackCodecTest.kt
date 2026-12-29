@@ -104,16 +104,7 @@ class RackCodecTest {
         /** 和界面存的是同一组键。 */
         internal fun save(prefs: MemoryPrefs, p: EchidnaRack.Params) {
             val edit = prefs.edit()
-                .putBoolean("rack_enabled", p.masterEnabled)
-                .putBoolean("rack_hpf_on", p.highpassOn).putFloat("rack_hpf_hz", p.highpassHz)
-                .putBoolean("rack_gate_on", p.gateOn).putFloat("rack_gate_th", p.gateThresholdDb).putFloat("rack_gate_rel", p.gateReleaseMs)
-                .putBoolean("rack_eq_on", p.eqOn)
-                .putBoolean("rack_comp_on", p.compOn).putFloat("rack_comp_th", p.compThresholdDb)
-                .putFloat("rack_comp_ratio", p.compRatio).putFloat("rack_comp_makeup", p.compMakeupDb)
-                .putBoolean("rack_reverb_on", p.reverbOn).putFloat("rack_reverb_wet", p.reverbWetPercent)
-                .putBoolean("rack_deess_on", p.deesserOn).putFloat("rack_deess_th", p.deesserThresholdDb)
-            p.eqGains.forEachIndexed { i, g -> edit.putFloat("rack_eq$i", g) }
-            EchidnaRack.writeShape(edit, p)
+            EchidnaRack.write(edit, p)
             edit.apply()
         }
     }

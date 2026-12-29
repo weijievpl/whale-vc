@@ -96,7 +96,7 @@ class PressReboundTest {
     @Test fun choicesAndPagesTickOnlyWhenTheyChange() {
         val picks = mapOf(
             "ui/design/WhaleSegmentedControl.kt" to 1, "GlassVmicScreen.kt" to 1, "AudioExperiencePanel.kt" to 1, "ThemeSceneCards.kt" to 1,
-            "GlassRackScreen.kt" to 2, "GlassSettingsScreen.kt" to 2, "GlassBusScreen.kt" to 1, "island/IslandConsole.kt" to 1,
+            "GlassRackScreen.kt" to 1, "RackProCards.kt" to 2, "GlassSettingsScreen.kt" to 2, "GlassBusScreen.kt" to 1, "island/IslandConsole.kt" to 1,
             "CalibrationRecorderSheet.kt" to 1, "FittingRoomSheet.kt" to 1, "BusHomeCards.kt" to 1,
         )
         assertEquals(picks, sources().mapValues { (_, text) -> text.split("haptics.picked(").size - 1 }.filterValues { it > 0 })

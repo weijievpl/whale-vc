@@ -59,13 +59,20 @@ class RackVisualGuardTest {
         assertTrue("点按即跳到对应值", range.contains("detectTapGestures"))
         assertTrue("整条就是触控区", range.contains("height: Dp = RackGeometry.SLIDER_HEIGHT_DP.dp,") && range.contains(".height(height)"))
         assertFalse("滑杆不再只有 32dp，也不自己改高度", range.contains(".height(32.dp)") || range.substringBefore("internal fun SlideBar(").contains("height ="))
-        val slider = rack.substringAfter("private fun RackSlider(")
-        assertTrue("标题行不重复朗读", slider.contains("Modifier.clearAndSetSemantics { }"))
-        assertTrue(slider.contains("valueRange = min..max,") && slider.contains("step = step,") && slider.contains("onValueChange = onWrite,"))
+        assertTrue("名字不重复朗读", rack.substringAfter("private fun KnobName(").substringBefore("\n}\n").contains("clearAndSetSemantics { }"))
         assertTrue(rack.contains("stateDescription = if (expertExpanded) \"已展开\" else \"已收起\""))
         assertTrue(rack.contains("onClickLabel = if (expertExpanded) \"收起专业参数\" else \"展开专业参数\""))
         val switch = rack.substringAfter("fun GlassSwitch(").substringBefore("private fun RackChain(")
         assertTrue(switch.contains("role = Role.Switch") && switch.contains(".height(48.dp)"))
+    }
+
+    /** 按着圆点、按着「对比」的时候，左右挪都归它们：声明写在手势外面，翻页那一层才先看得到。 */
+    @Test fun horizontalDragsOnTheCanvasNeverTurnThePage() {
+        for ((file, gesture) in listOf("EqCanvas.kt" to ".pointerInput(hand)", "RackProCards.kt" to "Modifier.pointerInput(desk)")) {
+            val text = src(file)
+            assertTrue(file, text.indexOf(".holdsSwipe()") in 0 until text.indexOf(gesture))
+        }
+        assertTrue("手势被收走也要退回去", src("EqCanvas.kt").substringAfter("} finally {").substringBefore("}\n").contains("if (touch.cancel()) hand.cancel()"))
     }
 
     @Test fun rackUsesSharedRhythmAndNoOffscreenLayers() {
@@ -74,12 +81,12 @@ class RackVisualGuardTest {
         assertFalse("页面不再残留 10dp 魔法间距", rack.contains("verticalArrangement = Arrangement.spacedBy(10.dp)"))
         assertFalse("卡片不再残留 16dp 魔法内边距", rack.contains("padding(horizontal = 16.dp, vertical = 14.dp)"))
         for (banned in listOf(".fadeHorizontalEnd(", ".fadeVerticalEdges(", ".layerBackdrop(", "Haze", ".blur(", "CompositingStrategy.Offscreen", "!!")) {
-            assertFalse("机架页禁止 $banned", rack.contains(banned))
+            for (file in listOf(rack, src("RackProCards.kt"), src("EqCanvas.kt"))) assertFalse("机架页禁止 $banned", file.contains(banned))
         }
     }
 
     @Test fun rackColorsLiveInThePalette() {
-        for (file in listOf("GlassRackScreen.kt", "AudioExperiencePanel.kt")) {
+        for (file in listOf("GlassRackScreen.kt", "RackProCards.kt", "EqCanvas.kt", "AudioExperiencePanel.kt")) {
             val text = src(file)
             assertFalse("$file 不得再有 Color.White/Black", Regex("Color\\.(White|Black)\\b").containsMatchIn(text))
             assertFalse(text.contains("Color(0x"))
@@ -93,16 +100,12 @@ class RackVisualGuardTest {
         assertFalse(section.contains("Color(0x"))
     }
 
-    /** 视觉改版不得丢任何真实控制（零假按钮）。 */
+    /** 视觉改版不得丢任何真实控制（零假按钮）。每根滑杆写到哪一项，由 RackKnobsTest 真的拨一遍。 */
     @Test fun everyRackControlIsStillWired() {
-        for (wired in listOf(
-            "vm.setRackEnabled(it)", "vm.setHighpassOn(it)", "vm.setHighpassHz(it)", "vm.setGateOn(it)", "vm.setGateThresholdDb(it)",
-            "vm.setEqOn(it)", "vm.setEqGain(i, it)", "vm.setCompOn(it)", "vm.setCompThresholdDb(it)", "vm.setCompRatio(it)",
-            // 第一波 2：页头状态胶囊统一为 GlobalChannelPill，点按打开通道抽屉（原先跳回首页）。
-            // 【声学 B3】点预设改由 ViewModel.applyRackPreset 一次套用（safeParams 校验随之挪进 ViewModel）。
-            // 场景预设卡：点预设经 vm.applyScenePreset 一步套用（纯机架预设内部仍走 applyRackPreset）。
-            "vm.setCompMakeupDb(it)", "vm.applyScenePreset(it)", "GlobalChannelPill(vm, onClick = onGoVmic)", "AudioExperiencePanel(",
-        )) assertTrue("缺少 $wired", rack.contains(wired))
+        for (knob in listOf("GATE", "MIC_LOW_CUT", "HIGHPASS", "SOFTEN_HZ", "SOFTEN_AT", "SOFTEN_MOST", "SQUEEZE_AT", "SQUEEZE_RATIO", "SQUEEZE_ATTACK", "SQUEEZE_RELEASE", "SQUEEZE_LIFT", "ROOM")) {
+            assertTrue("缺少 $knob", rack.contains("KnobRow(RackKnobs.$knob, view, hand)"))
+        }
+        for (wired in listOf("vm.applyScenePreset(it)", "GlobalChannelPill(vm, onClick = onGoVmic)", "AudioExperiencePanel(")) assertTrue("缺少 $wired", rack.contains(wired))
         assertTrue("预设仍经 safeParams 校验", src("RvcViewModel.kt").substringAfter("fun applyRackPreset(").contains("EchidnaRackPresets.safeParams(preset)"))
         val panel = src("AudioExperiencePanel.kt")
         for (wired in listOf("library.play(slot, SoundPadPolicy.modeOf(library.duckMask.value, slot))", "library.stopAll()", "vinyl.changeVolume(it)",

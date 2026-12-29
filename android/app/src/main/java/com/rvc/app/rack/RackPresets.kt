@@ -13,7 +13,6 @@ internal data class Band(val hz: Float, val gainDb: Float, val q: Float)
 /**
  * T-205：六套出厂的人声预设（Astra T-204 §1.1）。只管变声后的那一级：麦克风那一头的高通、门限和降噪都用你自己的。
  *
- * @param revision 这套数值改过几版。以后调了数，存着旧版的人继续用旧的，不会悄悄变声。
  * @param purpose 给谁用、听起来怎样。
  * @param listenFor 盲听的时候留意哪里。
  */
@@ -36,7 +35,6 @@ internal enum class RackPreset(
     private val wetPercent: Float,
     /** 正增益和补偿加在一起最多放大多少倍。 */
     val maxLinearGain: Float = 2f,
-    val revision: Int = 1,
 ) {
     CLEAR(
         "clear", "自然清亮（去闷）", "收掉一点闷，咬字清楚些", "说话不闷，擦音不发白", 0f,
@@ -85,22 +83,24 @@ internal enum class RackPreset(
     /** 现在变声后的那一级是不是正好就是这一套；麦克风那一头不看。 */
     fun matches(live: EchidnaRack.Params): Boolean = live.masterEnabled && heard(on(live)) == heard(live)
 
-    /** 关着的那几样写着什么数都听不出来，不拿来比。v0.9.10 打开的「去闷」也认得出是同一套。 */
-    private fun heard(p: EchidnaRack.Params): EchidnaRack.Params {
-        val plain = EchidnaRack.Params()
-        val room = p.reverbOn && p.reverbWetPercent > 0f
-        return p.copy(
-            captureHighpassHz = p.captureHz,
-            highpassOn = p.postHz > 0f, highpassHz = if (p.postHz > 0f) p.postHz else plain.highpassHz,
-            reverbOn = room, reverbWetPercent = if (room) p.reverbWetPercent else plain.reverbWetPercent,
-        )
-    }
-
     companion object {
         fun byId(id: String?): RackPreset? = entries.firstOrNull { it.id == id }
 
+        /** 现在用的是哪一套；在它上面换了一档空气感也还算它。 */
         fun matching(live: EchidnaRack.Params): RackPreset? = entries.firstOrNull { it.matches(live) }
+            ?: AirTouch.of(live)?.let { air -> entries.firstOrNull { heard(air.on(it.on(live))) == heard(live) } }
     }
+}
+
+/** 关着的那几样写着什么数都听不出来，不拿来比。v0.9.10 打开的「去闷」也认得出是同一套。 */
+internal fun heard(p: EchidnaRack.Params): EchidnaRack.Params {
+    val plain = EchidnaRack.Params()
+    val apart = p.split()
+    val room = p.reverbOn && p.reverbWetPercent > 0f
+    return apart.copy(
+        highpassHz = if (apart.highpassOn) apart.highpassHz else plain.highpassHz,
+        reverbOn = room, reverbWetPercent = if (room) p.reverbWetPercent else plain.reverbWetPercent,
+    )
 }
 
 /** 正增益加补偿一共推高多少；超过 6 dB 的部分，后级在滤波之前就先让掉，你调的数不改。 */

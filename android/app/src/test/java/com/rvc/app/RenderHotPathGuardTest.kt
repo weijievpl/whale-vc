@@ -94,12 +94,13 @@ class RenderHotPathGuardTest {
             "FittingRoomSheet.kt" to listOf("private fun TakeStripView("),
             "island/IslandConsole.kt" to listOf("private fun IslandLevelMeter("),
             "WhaleSlider.kt" to listOf("internal fun SlideBar("),
+            "EqCanvas.kt" to listOf("internal fun EqCanvas("),
             "VoiceWave.kt" to listOf("internal fun VoiceLine("),
         )
         for ((file, owners) in live) for (owner in owners) {
             assertTrue("$file 的 $owner", src(file).substringAfter(owner, "").substringBefore("\n}\n").contains(".isolateRedraw()"))
         }
-        assertEquals("机架四条曲线", 4, src("RackCurves.kt").occurrences("isolateRedraw().drawCached("))
+        assertEquals("机架三条曲线", 3, src("RackCurves.kt").occurrences("isolateRedraw().drawCached("))
         assertTrue("空图层：不裁切、不改透明度", src("MaterialSurface.kt").contains("private val EmptyLayer: GraphicsLayerScope.() -> Unit = {}"))
     }
 
@@ -126,16 +127,21 @@ class RenderHotPathGuardTest {
         return live.filter { name -> lines.any { Regex("(?<![\\w.])$name\\b").containsMatchIn(it) } }.toSet()
     }
 
-    /** 拖一根滑杆，每走一格只有三小块跟着变：标题旁的读数、曲线、这根滑杆自己。总控卡、场景卡和其余模块都不读连续值。 */
-    @Test fun rackSlidersMoveOnlyTheirOwnReadouts() {
-        val page = src("GlassRackScreen.kt").substringAfter("fun GlassRackScreen(").substringBefore("\n}\n")
-        val live = listOf("hpHz", "gateTh", "eqGains", "compTh", "compRatio", "compMakeup", "deessTh")
-        val leaves = listOf("activeRackPreset", "summary =", "HpfCurvePreview", "GateCurvePreview", "EqCurvePreview", "CompCurvePreview", "RackSlider")
-        assertEquals(emptySet<String>(), readsOutsideLeaves(page, live, leaves))
-        assertEquals("这几个值确实在页面里", live.toSet(), readsOutsideLeaves(page, live, emptyList()))
+    /** 拖滑杆、拖画布上的点：每一格都在变的那份只有画布、读数和这根滑杆自己读；页面和各张卡都看松手以后的。 */
+    @Test fun rackDragsMoveOnlyTheirOwnReadouts() {
         val rack = src("GlassRackScreen.kt")
+        for (part in listOf("fun GlassRackScreen(", "private fun RackExpertCard(")) {
+            assertFalse("$part 不读正在变的那份", rack.substringAfter(part).substringBefore("\n}\n").contains("view.value.rack"))
+        }
+        val modules = rack.substringAfter("private fun RackExpertModules(").substringBefore("\n}\n")
+        assertEquals("只包成一个函数往下传", 1, modules.occurrences("view.value.rack"))
+        val direct = modules.lines().filter { "live()" in it && !Regex("summary = \\{|= \\{ live\\(\\)|BandReading \\{").containsMatchIn(it) }
+        assertEquals("都在各自的小块里读", emptyList<String>(), direct)
         assertTrue("读数单独一块", rack.substringAfter("private fun ModuleReading(").substringBefore("\n}\n").contains("val summary = read()"))
-        for (curve in listOf("cutoffHz: () -> Float", "thresholdDb: () -> Float", "gains: () -> List<Float>")) assertTrue(curve, rack.contains(curve))
+        for (curve in listOf("cutoffHz: () -> Float", "thresholdDb: () -> Float")) assertTrue(curve, rack.contains(curve))
+        for (card in listOf("internal fun RackHeadCard(", "internal fun RackPresetCards(", "internal fun AirTouchCard(")) {
+            assertFalse(card, src("RackProCards.kt").substringAfter(card).substringBefore("\n}\n").contains(".rack }"))
+        }
     }
 
     /** 设置页会自己变的数字各占一行小块；拖「淡化」只重画照片上的那层底色。 */

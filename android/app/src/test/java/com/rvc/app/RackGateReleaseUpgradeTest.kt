@@ -76,12 +76,7 @@ class RackGateReleaseUpgradeTest {
         val rack = src("EchidnaRack.kt")
         val decode = rack.substringAfter("fun fromPreferences(").substringBefore("\n        )")
         assertTrue(decode.contains("gateReleaseMs = readGateReleaseMs(prefs),"))
-        val vm = src("RvcViewModel.kt")
-        assertTrue("热下发的初值同口径", vm.contains("MutableStateFlow(EchidnaRack.readGateReleaseMs(core.prefs))"))
-        assertTrue("套用预设同口径", vm.contains("_gateReleaseMs.value = EchidnaRack.decodeGateReleaseMs(p.gateReleaseMs)"))
-        assertTrue("预设照旧落盘", vm.contains(".putFloat(\"rack_gate_rel\", p.gateReleaseMs)"))
         assertTrue("冷启动前级", src("RvcCore.kt").contains("EchidnaRack.captureJson(EchidnaRack.fromPreferences(prefs))"))
-        assertTrue("离线转换", src("OfflineAudioConverter.kt").contains("EchidnaRack.fromPreferences(prefs)"))
     }
 
     @Test fun voiceProfileV1GoldenStillDecodesAfterUpgrade() {

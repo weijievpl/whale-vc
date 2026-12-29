@@ -281,11 +281,6 @@ object AppAudioPreview {
 
     fun isRunning(): Boolean = running
 
-    /** Queue a sanitized rack JSON update; capture thread applies it between audio blocks. */
-    fun updateRackConfiguration(json: String) {
-        activeThreading?.rackConfig?.offer(json)
-    }
-
     fun threadingMetricsSnapshot(): ThreadingMetricsSnapshot =
         activeThreading?.snapshot() ?: ThreadingMetricsSnapshot(threadingMode = "single")
 
@@ -662,6 +657,7 @@ object AppAudioPreview {
                         // 只在开始变声时试跑；中途换上来的要赶紧接上，不再花这几秒。
                         tryOut = steps === timeline,
                         reliefLog = reliefLog,
+                        onVoice = { com.rvc.app.rack.LiveRack.land(it, tripleSession.output.written()) },
                     ).also { tripleSession.exits[it] = gone }
                 }
                 nativeEngine = engineFor(config, timeline)
@@ -873,10 +869,20 @@ object AppAudioPreview {
                         if (stage != null) {
                             EchidnaRack.clearPostEngine()
                             tripleSession.rack = stage
-                            com.rvc.app.rack.LiveRack.attach(stage) { EchidnaRack.fromPreferences(core.prefs) }
                         } else if (EchidnaRack.splitStages && !EchidnaRack.ensurePostEngine(OUTPUT_RATE, core.rackPostJsonSafe())) {
                             core.logNative("[rack] 后级机架创建失败，本次后级直通")
                         }
+                        // 只动了变声后的那一级，麦克风那一头就不用再收一遍。
+                        var micSent: String? = rackJson
+                        com.rvc.app.rack.LiveRack.attach(
+                            tripleSession, stage,
+                            others = {
+                                val mic = EchidnaRack.captureJson(it)
+                                if (mic != micSent) tripleSession.rackConfig.offer(mic)
+                                micSent = mic
+                                if (stage == null && EchidnaRack.splitStages) EchidnaRack.requestPostConfiguration(it.toPostJson())
+                            },
+                        ) { EchidnaRack.fromPreferences(core.prefs) }
                         val where = when {
                             stage != null -> null
                             EchidnaRack.splitStages -> "跟着合成走，一次一整段"
@@ -1224,10 +1230,8 @@ object AppAudioPreview {
                         if (t2 != null && t2 !== Thread.currentThread()) runCatching { t2.join(1500) }
                     }
                     // T-205：播放线程停下以后才拆后级；真没停下来，它手里的那一块做完再拆。
-                    sess.rack?.let { stage ->
-                        com.rvc.app.rack.LiveRack.detach(stage)
-                        stage.close()
-                    }
+                    com.rvc.app.rack.LiveRack.detach(sess)
+                    sess.rack?.close()
                     val captureAlive = sess.captureThread?.isAlive == true
                     val playbackAlive = sess.playbackThread?.isAlive == true
                     // A timed-out child keeps sole ownership of its resource group and releases it on exit.

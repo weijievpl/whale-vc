@@ -103,6 +103,8 @@ object OfflineAudioConverter {
         protect: Float,
         rmsMix: Float,
         formant: Float,
+        /** 点下转换那一刻的机架。中途换了音色、动了滑杆，这个文件从头到尾还是它。 */
+        rack: EchidnaRack.Params,
         cancelFlag: AtomicBoolean,
         onProgress: (Progress) -> Unit,
         /** T-107 F3：已验收的离线混合 FP16 附图；null = 只用基础 QDQ（默认）。 */
@@ -136,7 +138,7 @@ object OfflineAudioConverter {
                 val exited = java.util.concurrent.CountDownLatch(1)
                 lastExit = exited
                 runAttempt(
-                    context, core, sourceUri, roleDir, roleName, pitch, indexRate, protect, rmsMix, formant, cancelFlag, onProgress,
+                    context, core, sourceUri, roleDir, roleName, pitch, indexRate, protect, rmsMix, formant, rack, cancelFlag, onProgress,
                     startedAt, precision, variant.takeIf { precision != com.rvc.app.pthimport.Precision.QDQ }, exited,
                 )
             }
@@ -215,15 +217,14 @@ object OfflineAudioConverter {
             partFile = tmp
 
             // 机架：与实时会话同一份参数（前后级拆分开关也一致），但用本次转换自有的原生句柄。
-            val rackParams = EchidnaRack.fromPreferences(prefs)
             val splitStages = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, true)
             preRack = EchidnaRack.createDetached(
                 OfflineRenderPlan.OUTPUT_RATE,
-                if (splitStages) rackParams.toPreJson() else rackParams.toJson(),
+                if (splitStages) rack.toPreJson() else rack.unsplit().toJson(),
                 PRE_RACK_MAX_FRAMES,
             )
             val post = if (splitStages) {
-                EchidnaRack.createDetached(OfflineRenderPlan.OUTPUT_RATE, rackParams.toPostJson(), EchidnaRack.POST_MAX_FRAMES)
+                EchidnaRack.createDetached(OfflineRenderPlan.OUTPUT_RATE, rack.toPostJson(), EchidnaRack.POST_MAX_FRAMES)
             } else null
             postRack = post
 

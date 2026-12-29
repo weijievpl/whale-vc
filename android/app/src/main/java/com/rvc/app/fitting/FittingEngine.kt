@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** 一个音色落到引擎上要的东西：模型目录，和它自己的音域。 */
-internal class Outfit(val dir: File, val range: RoleRange?)
+internal class Outfit(val dir: File, val range: RoleRange?, val rack: EchidnaRack.Params)
 
 /**
  * 试衣间自己的一台原生引擎。档位、音高算法、拼接方式和后级机架都跟着设置走，听到的就是开了变声的样子；
@@ -63,7 +63,7 @@ internal class FittingEngine(context: Context, core: RvcCore, outfit: Outfit, pa
     )
 
     private val postRack = if (prefs.getBoolean(AcousticTuning.KEY_POST_RACK, true)) {
-        EchidnaRack.createDetached(FittingPolicy.RATE, EchidnaRack.fromPreferences(prefs).toPostJson(), EchidnaRack.POST_MAX_FRAMES)
+        EchidnaRack.createDetached(FittingPolicy.RATE, outfit.rack.toPostJson(), EchidnaRack.POST_MAX_FRAMES)
     } else null
 
     private val engine = NativeRvcEngine(
