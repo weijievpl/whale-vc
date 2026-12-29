@@ -42,6 +42,9 @@ internal object VoiceModelsCatalog {
 
     private val number = Regex("[A-Za-z0-9_-]{1,64}")
 
+    /** 编号是 [id] 的那一条，在卡片上叫什么。 */
+    fun repoId(id: String): String = "$OWNER/$id"
+
     /** 那一家给每个音色的网页；编号不对的为 null。 */
     fun page(id: String): String? = if (number.matches(id)) "https://$HOME/model/$id" else null
 
@@ -93,7 +96,7 @@ internal object VoiceModelsCatalog {
         val bytes = size.find(row)?.let { (it.groupValues[1].toDouble() * UNITS.getValue(it.groupValues[2].uppercase(Locale.ROOT))).toLong() }?.takeIf { it > 0L }
         val file = (link as? VoiceLink.Hosted)?.file
         return ModelScopeCatalog.ModelCard(
-            repoId = "$OWNER/$id",
+            repoId = repoId(id),
             name = title,
             namespace = OWNER,
             author = creator.find(row)?.let { words(it.groupValues[1]) }?.take(MAX_TITLE)?.takeUnless { it.isEmpty() || it.equals(NOBODY, ignoreCase = true) },

@@ -68,6 +68,10 @@ internal data class WishEdits(
         return if (still.containsAll(dropped)) this else copy(dropped = dropped.filterTo(LinkedHashSet()) { it in still })
     }
 
+    /** 点了一部作品来的，那几个字不在框里了就跟着作废，不带到下一次搜索里。 */
+    fun fitting(text: String): WishEdits =
+        if (picked.none { it.field == WishField.WORK && it.value !in text }) this else copy(picked = picked.filterNot { it.field == WishField.WORK && it.value !in text })
+
     /** 去掉一个条件。 */
     fun without(wish: Wish): WishEdits =
         copy(picked = picked.filterNot { it.field == wish.field && it.value == wish.value }, dropped = if (wish.proof == Proof.PICKED) dropped else dropped + wish.drop)

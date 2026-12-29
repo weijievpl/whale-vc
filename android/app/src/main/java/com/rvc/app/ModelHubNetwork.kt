@@ -221,6 +221,13 @@ object ModelHubNetwork {
         }
     }
 
+    /** 离线精标记着的那一个现在还在不在，不在为 null。 */
+    internal suspend fun findLocalCard(card: LocalCard): ModelScopeCatalog.ModelCard? {
+        if (card.source != CommunitySource.VOICE_MODELS) return findCommunityRepo(card.source, card.place.substringBefore('/'), card.place.substringAfter('/'))
+        val phrases = CharacterNames.fiction[card.work to card.character]?.let(LocalLookup::phrases).orEmpty()
+        return LocalLookup.find(card, phrases) { searchCommunity(it, ModelScopeCatalog.SortBy.OVERALL) }
+    }
+
     /** 官网问不通就问镜像。对方明确说没有的，换个地址也一样。 */
     private suspend inline fun <T> onHuggingFace(request: (host: String) -> T): T = HuggingFaceCatalog.hosts.ask({ it !is NotFound }, request)
 

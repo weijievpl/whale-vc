@@ -113,7 +113,7 @@ class SearchDeskTest {
                 place.open(plaza) { }
                 quiet()
                 desk.warmUp().join()
-                calls.clear()
+                assertEquals("光是打开这一页，不上网", emptyList<String>(), calls)
                 use()
             }
         } finally {
@@ -149,6 +149,37 @@ class SearchDeskTest {
         desk.enter()
         answered()
         assertEquals("点了搜索，每家一句", listOf("HuggingFace rvc hu tao", "VoiceModels hutao", "魔搭 RVC 胡桃"), calls.sorted())
+    }
+
+    /** 点一部作品就是搜这部作品，和角色同名的也一样。 */
+    @Test fun tappingAWorkSearchesThatWork() = app {
+        desk.ask("原神")
+        answered()
+        assertEquals("原神" to "原神", box to labels)
+        desk.ask("索尼克")
+        answered()
+        val wish = orders.last()!!.intent.wishes.single()
+        assertEquals("说的是作品，不是那个角色", WishField.WORK to "索尼克", wish.field to wish.value)
+        delay(20)
+        assertEquals("历史里照字念会变成那个角色的，不记", listOf("原神"), now.past.entries.map { it.words })
+        assertEquals("索尼克", box)
+        type("胡桃")
+        assertEquals("接着打别的，不带着它", "胡桃", labels)
+    }
+
+    /** 点了作品，还没拆完就接着打字：听后来打的，不把他的字冲掉。 */
+    @Test fun aLateTapNeverReplacesNewerWords() {
+        val work = Held()
+        app(work) {
+            work.open = false
+            desk.ask("原神")
+            until("在拆") { work.waiting == 1 }
+            key("胡桃")
+            work.open()
+            delay(SearchDesk.REST_MS + 30)
+            until("算完") { now.settled }
+            assertEquals("胡桃" to 0, box to orders.size)
+        }
     }
 
     @Test fun lettersStillBeingSpelledAreNotWords() = app {

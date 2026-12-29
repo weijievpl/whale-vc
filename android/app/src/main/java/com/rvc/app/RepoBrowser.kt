@@ -218,7 +218,11 @@ internal class RepoBrowser(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, String>, Sorted>): Boolean = size > KEEP
     }
 
-    fun open(card: ModelScopeCatalog.ModelCard) = go(card, "")
+    /** 刚打开时先替他找的词。只用在头一份摆出来的列表上。 */
+    private var first = ""
+
+    /** [words] 是打开以后先在里面找什么；仓库里没有、或者一眼看得完，就全摆着。 */
+    fun open(card: ModelScopeCatalog.ModelCard, words: String = "") = go(card, "", words)
 
     /** 进到仓库里的一个文件夹；空串是回最外面。 */
     fun enter(folder: String) {
@@ -228,8 +232,9 @@ internal class RepoBrowser(
 
     fun up() = enter(_view.value?.at.orEmpty().substringBeforeLast('/', ""))
 
-    private fun go(card: ModelScopeCatalog.ModelCard, at: String) {
+    private fun go(card: ModelScopeCatalog.ModelCard, at: String, words: String = "") {
         leave()
+        first = words
         _view.value = RepoView(card, at)
         job = scope.launch {
             val kept = recent[card.key to at] ?: withContext(disk) { shelf.read(card, at) }?.let { sort(card, at, it) }
@@ -349,6 +354,12 @@ internal class RepoBrowser(
             val next = view?.renewed(sorted.voices, CommunityFit.listNote(result, sorted.voices.runtimes, card.link))?.copy(doors = doors)
             if (back == null) next else next?.copy(typed = back.typed, lit = back.lit, sifted = back.sifted, spot = sorted.spot)
         }
+        if (first.isNotEmpty() && sorted.voices.all.size >= RepoVoices.MANY && (back != null || _view.value?.typed?.isEmpty() == true)) {
+            // 里面没有这个词的全摆着，上次筛别人留下的样子也不要了。
+            val words = if (sorted.voices.shown(null, first).isEmpty()) "" else first
+            _view.update { it?.copy(typed = words, lit = RepoSift.Pick(), spot = null) }
+        }
+        first = ""
         // 还在打字的时候换了新列表，照新的再筛一遍；上次离开时没筛完的也补上。
         if (_view.value?.let { it.sifted != null && (it.sifted.typed != it.typed || it.sifted.pick != it.lit) } == true) sift()
     }

@@ -86,8 +86,30 @@ class CommunityPlazaTest {
     private val CommunityPlaza.names get() = view.value.cards.map { it.name }
     private fun phrases() = asked.map { it.first.lane.phrase }
 
-    @Test fun theFirstVisitSearchesAndComingBackAsksNothing() = app { plaza ->
+    /** T-206：头一次打开，摆手机里有的，不替人上网；换来源、换排序也不上，点了才上。 */
+    @Test fun theFirstVisitAsksNobody() = app { plaza ->
         plaza.enter()
+        // 手快的，还没读完手机里的就去换来源，也一样。
+        plaza.pick(PlazaPick(source = CommunitySource.HUGGINGFACE))
+        until("摆好") { plaza.view.value.resting }
+        plaza.pick(PlazaPick(sort = SortBy.UPDATED))
+        until("摆好") { plaza.view.value.resting }
+        plaza.enter()
+        delay(20)
+        assertEquals(emptyList<Any>(), asked)
+        assertEquals("还没有搜索", CommunityCardText.header(plaza.view.value))
+        assertNull("没搜过，不说没搜到", plaza.view.value.error)
+        plaza.submit("")
+        plaza.settle()
+        assertFalse(plaza.view.value.resting)
+        assertEquals("照刚才挑的排序去搜", listOf("RVC" to SortBy.UPDATED, "RVC" to SortBy.UPDATED), asked.map { it.first.lane.phrase to it.second })
+        plaza.pick(PlazaPick())
+        plaza.settle()
+        assertEquals("搜过以后，换排序就是要去搜", 4, asked.size)
+    }
+
+    @Test fun comingBackAsksNothing() = app { plaza ->
+        plaza.submit("")
         assertTrue(plaza.view.value.searching)
         assertEquals("正在搜索…", CommunityCardText.header(plaza.view.value))
         plaza.settle()
@@ -102,7 +124,7 @@ class CommunityPlazaTest {
     }
 
     @Test fun anOldListStaysUpUntilTheNewOneArrives() = app { plaza ->
-        plaza.enter()
+        plaza.submit("")
         plaza.settle()
         val gate = CompletableDeferred<Unit>()
         answer = { ask -> gate.await(); page(ask, "new") }
@@ -123,7 +145,7 @@ class CommunityPlazaTest {
     }
 
     @Test fun ifTheRefreshFailsTheOldListIsKeptAndSaysSo() = app { plaza ->
-        plaza.enter()
+        plaza.submit("")
         plaza.settle()
         answer = { error("timeout") }
         clock += PlazaHeld.FRESH_MS
@@ -154,7 +176,7 @@ class CommunityPlazaTest {
     @Test fun afterARestartTheLastListIsThereAtOnce() {
         app { plaza ->
             answer = { ask -> page(ask, "x", last = false) }
-            plaza.enter()
+            plaza.submit("")
             plaza.settle()
         }
         asked.clear()
@@ -175,6 +197,9 @@ class CommunityPlazaTest {
             until("说一声是旧的") { plaza.view.value.aged }
             delay(20)
             assertEquals("打开页面不去换新", emptyList<Any>(), asked)
+            assertFalse("有以前搜到的摆着，不算没搜过", plaza.view.value.resting)
+            plaza.pick(PlazaPick(sort = SortBy.UPDATED))
+            until("眼前有列表，换排序就去搜") { asked.isNotEmpty() }
         }
     }
 
