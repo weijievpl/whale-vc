@@ -1025,7 +1025,22 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private var firstOpen = false
 
     /** 音色页停在哪；页面重建后回到原处。 */
-    internal val libraryPlace = LibraryPlace()
+    internal val libraryPlace = LibraryPlace(::boxChanged)
+
+    private fun boxChanged(text: String, drafting: Boolean) = searchDesk.follow(text, drafting)
+
+    /** 社区搜索框：打字、联想、删条件都只在手机里算，点了搜索才交给 [plaza]。 */
+    internal val searchDesk: SearchDesk by lazy {
+        val app = getApplication<Application>()
+        SearchDesk(
+            scope = viewModelScope,
+            // 换机、备份都不带走。
+            history = SearchHistory({ File(app.noBackupFilesDir, "search_history.json") }),
+            send = { text, order -> libraryPlace.search(plaza, text, order) },
+            put = { text -> libraryPlace.queries = libraryPlace.queries.with(ModelSearchPolicy.COMMUNITY, text) },
+            notice = ::postNotice,
+        )
+    }
 
     /** 社区广场：搜到哪、翻到哪、收藏了什么，离开再回来都还在。 */
     internal val plaza by lazy {

@@ -23,12 +23,19 @@ class ModelSearchPolicyTest {
     }
 
     @Test
-    fun autoSearchOnlyOnFirstEntryOrWhenTheQueryChanged() {
-        assertTrue("首次进入魔搭自动搜一次", ModelSearchPolicy.shouldAutoSearch(null, ""))
-        assertTrue(ModelSearchPolicy.shouldAutoSearch(null, "派蒙"))
-        assertFalse("搜索词没变：保留上次结果，不重复请求", ModelSearchPolicy.shouldAutoSearch("派蒙", " 派蒙 "))
-        assertTrue("改了搜索词没按搜索就走开：切回来按新词重搜", ModelSearchPolicy.shouldAutoSearch("RVC", "钟离"))
-        assertFalse("清空搜索词不触发重搜", ModelSearchPolicy.shouldAutoSearch("钟离", ""))
+    fun unsentWordsAreNoticedButNeverSearched() {
+        assertTrue(ModelSearchPolicy.unsent(null, "派蒙"))
+        assertTrue(ModelSearchPolicy.unsent("RVC", "钟离"))
+        assertFalse("多几个空格不算改", ModelSearchPolicy.unsent("派蒙", " 派蒙 "))
+        assertFalse("清空了没什么可搜", ModelSearchPolicy.unsent("钟离", ""))
+        assertFalse(ModelSearchPolicy.unsent(null, " "))
+    }
+
+    /** 英文键盘也会给正在打的单词画下划线，不能当成还没选字，否则打英文永远没有联想。 */
+    @Test
+    fun onlyKeyboardsThatSpellFirstCountAsComposing() {
+        for (language in listOf("zh-CN", "zh_TW", "ja-JP", "ko", "yue-HK", "", null)) assertTrue("$language", ModelSearchPolicy.spellsFirst(language))
+        for (language in listOf("en-US", "en", "fr-FR", "vi")) assertFalse(language, ModelSearchPolicy.spellsFirst(language))
     }
 
     @Test
@@ -46,7 +53,7 @@ class ModelSearchPolicyTest {
         val searched = mine.with(ModelSearchPolicy.COMMUNITY, "YinLai/yinlai-rvc-voices")
         assertEquals("胡桃", searched[ModelSearchPolicy.MINE])
         assertEquals("切回社区广场，词和结果还对得上", "YinLai/yinlai-rvc-voices", searched[ModelSearchPolicy.COMMUNITY])
-        assertFalse(ModelSearchPolicy.shouldAutoSearch("YinLai/yinlai-rvc-voices", searched[ModelSearchPolicy.COMMUNITY]))
+        assertFalse(ModelSearchPolicy.unsent("YinLai/yinlai-rvc-voices", searched[ModelSearchPolicy.COMMUNITY]))
         assertEquals("清空只清自己的", "胡桃", searched.with(ModelSearchPolicy.COMMUNITY, "")[ModelSearchPolicy.MINE])
     }
 

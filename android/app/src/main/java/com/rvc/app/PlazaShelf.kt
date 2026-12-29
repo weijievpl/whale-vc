@@ -80,7 +80,7 @@ internal class PlazaShelf(
     }
 
     /** 存过的那一份；没有、太久了、或者读不懂，返回 null。 */
-    fun list(query: PlazaQuery): PlazaHeld? {
+    fun list(query: PlazaQuery, aim: CommunityAim = CommunityWords.aim(query.words)): PlazaHeld? {
         val file = File(lists(), nameOf(query))
         val root = ShelfFile.read(file) ?: return null
         val at = root.optLong("at")
@@ -106,7 +106,7 @@ internal class PlazaShelf(
             )
         }
         if (lanes.isEmpty()) return null
-        return PlazaHeld(CommunityResults(cards, lanes, issues, aim = CommunityWords.aim(query.words)), at)
+        return PlazaHeld(CommunityResults(cards, lanes, issues, aim = aim), at)
     }
 
     /** 翻得太多、超过 [MAX_BYTES] 的不存；之前少翻几页时存的那份还在，还能接着翻。 */
@@ -196,7 +196,7 @@ internal class PlazaShelf(
             { bare(it) },
         )
 
-        private fun nameOf(query: PlazaQuery): String = ShelfFile.nameOf("${query.source}\n${query.sort}\n${query.words}")
+        private fun nameOf(query: PlazaQuery): String = ShelfFile.nameOf("${query.source}\n${query.sort}\n${query.words}" + if (query.smart) "\n条件 ${SearchPlan.EDITION}" else "")
     }
 }
 

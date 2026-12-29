@@ -6,6 +6,15 @@ package com.rvc.app
 
 import java.util.Locale
 
+/** 只答「这几个字是不是真人的名字」，答不出是谁、有什么音色。 */
+internal interface RealNames {
+    /** [text]（小写）从 [at] 起写着的是真人的中文名时，占几个字；不是为 0。 */
+    fun realAt(text: String, at: Int): Int
+
+    /** 这个英文写法（只留字母和数字）是不是真人。[alone] 是整句只有它。 */
+    fun isReal(latin: String, alone: Boolean): Boolean
+}
+
 /**
  * 常见角色的中文名和出处（纯 JVM，全在本地，不联网）。只管怎么显示：不推荐谁，不带任何仓库和作者，也不改文件名和装好以后的名字。
  *
@@ -14,7 +23,7 @@ import java.util.Locale
  * 连名带姓的（写作 `raiden shogun`）前后有别的字也认，名和姓倒过来写也认。
  * 本来就写着中文的，四个字以上直接认；「女士」「爱丽丝」这种谁都能叫，也要看到出处。字数多、但别处也常见的写作 `?堂吉诃德`。
  */
-internal object CharacterNames {
+internal object CharacterNames : RealNames {
     /** 认出来的一个角色：中文名、出自哪里。 */
     data class Known(val chinese: String, val work: String)
 
@@ -339,6 +348,10 @@ internal object CharacterNames {
     /** 说的是一大类，不是哪一部：写着它，不妨碍认出别的作品里的角色。 */
     private val BROAD = setOf("崩坏", "虚拟主播", "真人声音", "动漫/游戏")
 
+    /** 里面都是真人的那两部，和说的是一大类、不是哪个人的写法。 */
+    private val REAL = setOf("K-pop", "真人声音")
+    private val GENRES = setOf("kpop", "celebrity", "celebrities", "rappers")
+
     /** [label] 是不是一部认得的作品的名字（卡片标签上写的那个）。 */
     fun isWork(label: String): Boolean = label in labels
 
@@ -402,6 +415,47 @@ internal object CharacterNames {
             else -> listOf(short)
         }
     }
+
+    /** 帮着搜的一个虚构角色。[written] 是英文站上的写法，最多两种；[spellings] 是认得的全部英文写法。 */
+    class Person(val name: String, val work: String, val written: List<String>, val spellings: List<String>)
+
+    /** 帮着搜的作品，和认得的写法。 */
+    class Title(val label: String, val names: List<String>)
+
+    /**
+     * 准许反查的只有这些：虚构角色、虚拟主播和作品。真人、说不清是谁的（[Work.asks] 为 false）在这一步就进不来，
+     * 后面的拼音、首字母、错字、联想和离线索引都从这里建，不另开口子。只有一个字的不收：「空」「刃」谁都会打。
+     */
+    val people: List<Person> = buildList {
+        for (work in WORKS) if (work.asks) for (line in work.cast.split('|').filter(String::isNotEmpty)) {
+            val name = line.substringBefore('=').removePrefix("?").substringBefore('（')
+            if (name.length < 2) continue
+            val spellings = line.substringAfter('=').split(',').map { it.removePrefix("?") }
+            add(Person(name, work.label, writings(spellings).take(MAX_WRITINGS), spellings))
+        }
+    }.distinctBy { it.work to it.name }
+
+    val titles: List<Title> = WORKS.filter { it.asks }.map { Title(it.label, it.names) }
+
+    private val real = WORKS.filter { it.label in REAL }
+
+    /** 真人的中文名，长的在前。只用来答一句「这是真人」，不带是谁，也查不回任何音色。 */
+    private val realChinese: Map<Char, List<String>> = real.flatMap { it.cast.split('|') }.map { it.substringBefore('=').removePrefix("?") }
+        .flatMap { listOf(it, it.replace("·", "")) }.map { it.lowercase(Locale.ROOT) }.filter { name -> name.length >= 2 && name.any { it in '\u4e00'..'\u9fff' } }
+        .distinct().sortedByDescending { it.length }.groupBy { it.first() }
+
+    private val realLatin: Map<String, Boolean> = buildMap {
+        for (work in real) {
+            for (name in work.names) if (key(name) !in GENRES) put(key(name), true)
+            // `rosé` 去掉音标就是 `rose`：谁都能叫的那种说了算。
+            for (written in work.cast.split('|').flatMap { it.substringAfter('=').split(',') }) key(SearchWords.flat(written)).let { put(it, !written.startsWith('?') && get(it) != false) }
+        }
+    }
+
+    override fun realAt(text: String, at: Int): Int = realChinese[text[at]].orEmpty().firstOrNull { text.startsWith(it, at) }?.length ?: 0
+
+    /** `jay`、`rose` 这种谁都能叫的，要整句只有它才算。 */
+    override fun isReal(latin: String, alone: Boolean): Boolean = realLatin[latin]?.let { sure -> sure || alone } ?: false
 
     /** 一共收了多少个角色。 */
     val size: Int get() = WORKS.sumOf { work -> work.cast.split('|').count(String::isNotEmpty) }

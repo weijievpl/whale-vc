@@ -15,10 +15,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 
 /** 音色页停在哪：看的是哪一段、各自打了什么字、各自滚到哪。跟着 ViewModel 走，页面重建后还在原处。 */
-internal class LibraryPlace {
+internal class LibraryPlace(
+    /** 社区搜索框里的字被别处换掉了，告诉 [SearchDesk]。[drafting] 是替人填进来、还没搜的。 */
+    private val told: (text: String, drafting: Boolean) -> Unit = { _, _ -> },
+) {
     var tab by mutableIntStateOf(ModelSearchPolicy.MINE)
 
-    /** 两个标签各记各的搜索词：「我的音色」边打边筛，「社区广场」按它去搜（留空则搜默认词）。 */
+    /** 两个标签各记各的搜索词：「我的音色」边打边筛，「社区广场」点了搜索才按它去搜（留空则搜默认词）。 */
     var queries by mutableStateOf(ModelSearchPolicy.Queries())
 
     /** 从导入成功卡上点来的搜索词，替人填在社区的搜索框里，还没搜。后两样是原来停在哪一段、框里原来写着什么。 */
@@ -41,6 +44,7 @@ internal class LibraryPlace {
         draft = Draft(words, draft?.tab ?: tab, draft?.typed ?: queries[ModelSearchPolicy.COMMUNITY])
         queries = queries.with(ModelSearchPolicy.COMMUNITY, words)
         tab = ModelSearchPolicy.COMMUNITY
+        told(words, true)
     }
 
     /** 刚取消回到社区：原来那份照摆着就行，框里没搜过的字也不替人搜。 */
@@ -53,25 +57,28 @@ internal class LibraryPlace {
         untouched = was.tab == ModelSearchPolicy.COMMUNITY
         queries = queries.with(ModelSearchPolicy.COMMUNITY, was.typed)
         tab = was.tab
+        told(was.typed, false)
     }
 
-    /** 人自己点了搜索，或者点了常用词。只有这样才真的去搜，而且只搜一次。 */
-    fun search(plaza: CommunityPlaza, words: String) {
+    /** 人自己点了搜索，或者点了常用词。只有这样才真的去搜，而且只搜一次。[order] 是打字搜的那些条件。 */
+    fun search(plaza: CommunityPlaza, words: String, order: SearchOrder? = null) {
         if (draft != null) fromTop = true
         draft = null
         untouched = false
-        queries = queries.with(ModelSearchPolicy.COMMUNITY, words)
-        plaza.submit(words)
+        // 打字搜的，框里本来就是这几个字；点下去以后又接着打的，不给他改回去。
+        if (order == null) queries = queries.with(ModelSearchPolicy.COMMUNITY, words)
+        told(queries[ModelSearchPolicy.COMMUNITY], false)
+        if (order != null) plaza.submit(order) else plaza.submit(words)
     }
 
-    /** 打开这一页、换了一段。[catalog] 是去看官方目录有没有变。 */
+    /** 打开这一页、换了一段。[catalog] 是去看官方目录有没有变。框里打了没搜的字，怎么切都不替人搜。 */
     fun open(plaza: CommunityPlaza, catalog: () -> Unit) {
         if (drafting) return
         val still = untouched && tab == ModelSearchPolicy.COMMUNITY && plaza.view.value.asked != null
         untouched = false
         if (still) return
         catalog()
-        if (tab == ModelSearchPolicy.COMMUNITY) plaza.enter(queries[ModelSearchPolicy.COMMUNITY]) else plaza.warmUp()
+        if (tab == ModelSearchPolicy.COMMUNITY) plaza.enter() else plaza.warmUp()
     }
 
     /** 从别的页或别的应用回来。 */

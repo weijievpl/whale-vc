@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 WhaleVC contributors; SPDX-License-Identifier: GPL-3.0-only */
 package com.rvc.app
 
+import android.content.Context
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,6 +28,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -44,6 +47,7 @@ import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -60,9 +64,12 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -99,7 +106,10 @@ internal fun ModelLibraryHeader(count: String, trailing: @Composable () -> Unit 
     )
 }
 
-/** 圆角搜索框；[onSearch] 非空时键盘回车触发搜索（魔搭），否则为本地实时过滤。 */
+/**
+ * 圆角搜索框；[onSearch] 非空时键盘回车触发搜索（社区），否则为本地实时过滤。
+ * [onEdit] 除了字，还说输入法是不是正在拼、字没选定。
+ */
 @Composable
 internal fun ModelSearchField(
     value: String,
@@ -107,24 +117,46 @@ internal fun ModelSearchField(
     hint: String,
     modifier: Modifier = Modifier,
     onSearch: (() -> Unit)? = null,
-    /** 打了新词还没搜：框里右边露出「搜索」。 */
-    unsent: Boolean = false,
+    /** 框里右边露出「搜索」。 */
+    sends: Boolean = false,
     /** 替人填好了字，光标也放进来。 */
     focus: FocusRequester? = null,
+    onEdit: ((text: String, composing: Boolean) -> Unit)? = null,
+    onEnter: (() -> Unit)? = onSearch,
+    onFocus: (() -> Unit)? = null,
+    /** 不为空时右边多一个叉。 */
+    onClear: (() -> Unit)? = null,
 ) {
     val shape = WhaleRadius.Medium
+    // 光标和输入法正在拼的那一段归这里记。外面换了字（填词、点联想），光标跟到最后；外面只是慢半拍，光标不动。
+    var typing by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val given = remember { arrayOf(value) }
+    val replaced = typing.text != value && given[0] != value
+    val field = if (typing.text == value) typing else if (replaced) TextFieldValue(value, TextRange(value.length)) else typing.copy(text = value)
+    SideEffect {
+        given[0] = value
+        if (replaced) typing = field
+    }
+    val context = LocalContext.current
+    var spelling by remember { mutableStateOf(false) }
     BasicTextField(
-        value = value,
-        onValueChange = onValue,
+        value = field,
+        onValueChange = { next ->
+            // 刚开始拼的时候才去问一次是哪种输入法。
+            if (next.composition != null && field.composition == null) spelling = ModelSearchPolicy.spellsFirst(keyboardLanguage(context))
+            typing = next
+            if (next.text != value) onValue(next.text)
+            onEdit?.invoke(next.text, next.composition != null && spelling)
+        },
         // 与右侧筛选胶囊等高（48dp），同一行上下边缘对齐；文字由 decorationBox 的 Row 竖直居中。
-        modifier = modifier.then(if (focus != null) Modifier.focusRequester(focus) else Modifier).fillMaxWidth().holdsSwipe().heightIn(min = G.FILTER_BUTTON_HEIGHT_DP.dp).clip(shape).background(GlassPalette.searchFieldBg())
+        modifier = modifier.then(if (focus != null) Modifier.focusRequester(focus) else Modifier).onFocusChanged { if (it.isFocused) onFocus?.invoke() }.fillMaxWidth().holdsSwipe().heightIn(min = G.FILTER_BUTTON_HEIGHT_DP.dp).clip(shape).background(GlassPalette.searchFieldBg())
             .border(1.dp, GlassPalette.searchFieldRim(), shape)
             .padding(horizontal = 16.dp)
             .semantics { contentDescription = hint },
         singleLine = true,
         textStyle = TextStyle(color = GlassPalette.Ink, fontSize = WhaleType.Callout),
         keyboardOptions = KeyboardOptions(imeAction = if (onSearch != null) ImeAction.Search else ImeAction.Done),
-        keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
+        keyboardActions = KeyboardActions(onSearch = { onEnter?.invoke() }),
         decorationBox = { inner ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 WhaleGlyphIcon(WhaleGlyph.SEARCH, tint = GlassPalette.Ink3, size = 16.dp)
@@ -133,7 +165,8 @@ internal fun ModelSearchField(
                     if (value.isEmpty()) Text(hint, Modifier.clearAndSetSemantics { }, color = GlassPalette.Ink3, fontSize = WhaleType.Callout, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     inner()
                 }
-                if (unsent && onSearch != null) {
+                if (onClear != null) IconKey(WhaleGlyph.CLOSE, "清空搜索框", onClear)
+                if (sends && onSearch != null) {
                     Box(
                         Modifier.size(G.TOUCH_TARGET_DP.dp).clip(WhaleRadius.Medium).clickable(role = Role.Button, onClickLabel = "搜索", onClick = onSearch),
                         contentAlignment = Alignment.CenterEnd,
@@ -145,6 +178,11 @@ internal fun ModelSearchField(
         },
     )
 }
+
+/** 当前输入法报的语言；问不到的为 null。 */
+private fun keyboardLanguage(context: Context): String? = runCatching {
+    context.getSystemService(InputMethodManager::class.java)?.currentInputMethodSubtype?.languageTag
+}.getOrNull()
 
 /** 分类筛选胶囊：全部 / 男声 / 女声 / 角色 / 全音域 / 最近使用。 */
 @Composable
