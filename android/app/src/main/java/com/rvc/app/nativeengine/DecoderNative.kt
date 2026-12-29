@@ -42,7 +42,13 @@ internal object DecoderNative {
  * 只能由一条线程用；内存在打开时一次分好，[decode] 不再分配。帮手线程在打开时创建，跟着打开它的那条线程的大核和优先级。
  */
 internal class NativeDecoder private constructor(private var handle: Long, private val shape: DecoderShape) : AutoCloseable {
-    class Failed(val code: Int) : IllegalStateException("声码器返回 $code")
+    class Failed(val code: Int) : IllegalStateException(
+        when (code) {
+            DecoderNative.NOT_FINITE -> "声码器算出了非数，这个音色的数值超出半精度范围"
+            DecoderNative.NO_MEMORY -> "声码器要的内存分不出来"
+            else -> "声码器返回 $code"
+        },
+    )
 
     val bytes: Long get() = DecoderNative.nativeBytes(handle)
 

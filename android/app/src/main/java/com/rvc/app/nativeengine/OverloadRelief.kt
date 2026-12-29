@@ -75,10 +75,18 @@ internal class OverloadRelief(
         behind = 1
     }
 
-    /** 算完一段：[workMs] 是用时，静音没算的给 0；[lost] 是到现在一共丢了几段。该让一步就返回那一步，平时返回 null。 */
-    fun onBlock(workMs: Long, lost: Long): Relief? {
+    /**
+     * 算完一段：[workMs] 是用时，静音没算的给 0；[lost] 是到现在一共丢了几段。该让一步就返回那一步，平时返回 null。
+     * T-189：[waiting] = 刚换音色，快速声码器还在后台准备，先用着更慢的旧模型。这几段慢不算数，也不往后带。
+     */
+    fun onBlock(workMs: Long, lost: Long, waiting: Boolean = false): Relief? {
         if (workMs <= 0L || used[Relief.PAUSE.ordinal]) return null
         blocks++
+        if (waiting) {
+            seen = 0
+            lostBefore = lost
+            return null
+        }
         if (settling > 0) {
             settling--
             lostBefore = lost

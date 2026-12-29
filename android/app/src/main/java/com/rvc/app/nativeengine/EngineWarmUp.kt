@@ -80,6 +80,7 @@ internal class EngineWarmUp(private val context: Context, private val core: RvcC
                 }
             },
             WarmStart.Step("模型缓存") { buildMissingCaches(baseModels, role, stillWanted) },
+            WarmStart.Step("快速声码器") { role?.let { prepareFast(it, stillWanted) } },
             WarmStart.Step("读入模型") {
                 val files = baseModels.map { NativeOrtLoad.cacheOf(it) } +
                     listOfNotNull(role?.let { generatorOf(it) }?.let { (file, identity) -> NativeOrtLoad.cacheOf(file, identity) }, role?.indexBin)
@@ -111,6 +112,22 @@ internal class EngineWarmUp(private val context: Context, private val core: RvcC
         return if (built == 0) "都已就绪" else "新建 $built 份"
     }
 
+    /** T-189：切出前半张图、核对权重、建好缓存；这样第一次用快速声码器时不用等。 */
+    private fun prepareFast(role: StreamQdqRole, stillWanted: () -> Boolean): String {
+        val front = try {
+            FastVoice.prepare(role, role.generatorFor(tier())).front
+        } catch (e: Exception) {
+            return "用不上（${e.message}）"
+        }
+        if (NativeOrtLoad.isCached(front.file, front.identity)) return "已就绪"
+        if (!stillWanted() || freeMemory() < BUILD_FREE_BYTES) return "切好了，缓存留到开始变声时"
+        val owner = OwnedGenerator.reserve(GeneratorBudget.process, "warm", 0L, closer = { s: OrtSession -> s.closeOwned() }) {
+            NativeOrtLoad.create(OrtEnvironment.getEnvironment(), front.file, front.identity) { cpuSessionOptions(1) }
+        } ?: return "切好了，缓存留到开始变声时"
+        owner.close()
+        return "备好了"
+    }
+
     /** 引擎按当前档位会加载的那张基础图，以及它的缓存身份。 */
     private fun generatorOf(role: StreamQdqRole): Pair<File, String?> {
         val source = role.generatorFor(tier())
@@ -120,12 +137,7 @@ internal class EngineWarmUp(private val context: Context, private val core: RvcC
 
     private fun tier(): NativeEngineConfig.Tier = NativeEngineConfig.Tier.fromPref(core.prefs.getString("tier", "standard"))
 
-    /** 离系统开始清理后台应用还有多少余量。 */
-    private fun freeMemory(): Long {
-        val info = ActivityManager.MemoryInfo()
-        context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(info)
-        return if (info.lowMemory) 0L else info.availMem - info.threshold
-    }
+    private fun freeMemory(): Long = freeMemoryBytes(context)
 
     companion object {
         /** 角色或基础模型变了以后等这么久再动手，让界面先画完。 */
@@ -135,4 +147,11 @@ internal class EngineWarmUp(private val context: Context, private val core: RvcC
         private const val BUILD_FREE_BYTES = 1_200L shl 20
         private const val KEEP_FREE_BYTES = 512L shl 20
     }
+}
+
+/** 离系统开始清理后台应用还有多少余量。 */
+internal fun freeMemoryBytes(context: Context): Long {
+    val info = ActivityManager.MemoryInfo()
+    context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(info)
+    return if (info.lowMemory) 0L else info.availMem - info.threshold
 }

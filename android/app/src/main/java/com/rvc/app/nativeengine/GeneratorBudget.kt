@@ -98,7 +98,7 @@ class GeneratorBudget(val max: Int = MAX) {
  * 只能由 [reserve] 得到：额度在建会话之前就占好，建失败立即归还；[close] 只执行一次，额度在关闭真正返回之后才归还，
  * 所以「开始构造 − 构造失败 − 完成关闭 ≤ 上限」恒成立。
  */
-class OwnedGenerator<S : Any> private constructor(
+class OwnedGenerator<out S : Any> private constructor(
     val session: S,
     private val closer: (S) -> Unit,
     private val budget: GeneratorBudget,

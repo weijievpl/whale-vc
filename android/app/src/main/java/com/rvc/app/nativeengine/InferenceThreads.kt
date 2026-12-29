@@ -6,11 +6,15 @@ package com.rvc.app.nativeengine
 
 import java.io.File
 
-/** 推理的三个阶段；[worker] 是这个阶段的 ORT 工作线程名（内核只留前 15 个字符），报告和补绑都靠它认人。 */
+/**
+ * 推理的三个阶段，外加 C++ 声码器自己的帮手（它没有单独的阶段线程，由合成线程带着算）。
+ * [worker] 是工作线程名（内核只留前 15 个字符），报告和补绑都靠它认人。
+ */
 internal enum class InferenceStage(val label: String, val worker: String) {
     FEATURE("特征", "whale-ort-feat"),
     PITCH("音高", "whale-ort-f0"),
     SYNTH("合成", "whale-ort-syn"),
+    DECODER("声码器", "whale-dec"),
 }
 
 /**
