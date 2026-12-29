@@ -659,7 +659,10 @@ private:
         }
     }
 
-    /** 润色这一路从没在跑到开始跑：拿刚过去的 10 毫秒先走一遍，滤波器和压缩都到位了再淡进来。 */
+    /**
+     * 润色这一路从没在跑到开始跑：拿刚过去的 10 毫秒先走一遍，滤波器和压缩都到位了再淡进来。
+     * 从安静里起头就没有刚过去的声音，不走：空走一遍会让补偿白白早动 10 毫秒。
+     */
     void activate() {
         active_ = true;
         fading_ = false;
@@ -670,6 +673,7 @@ private:
         compressorEnvelope_ = 0.0f;
         compressorGain_ = 1.0f;
         space_.reset(program_.wet, !fresh_);
+        if (fresh_) return;
         filter(program_.sections, front_, history_.data(), voice_.data(), band_.data(), high_.data(), kSpan);
         shape(kSpan);
     }
