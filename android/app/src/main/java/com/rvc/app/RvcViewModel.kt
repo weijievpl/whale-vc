@@ -1076,6 +1076,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _otherAppsGuide.value = true
     }
 
+    /** T-198：省电设置去过一次，首页就不再提；通道抽屉里还留着，直到系统放行。 */
+    private val _powerHintVisited = MutableStateFlow(core.prefs.getBoolean("power_hint_visited", false))
+    val powerHintVisited: StateFlow<Boolean> = _powerHintVisited.asStateFlow()
+
+    fun openPowerSettings(context: android.content.Context) {
+        core.prefs.edit().putBoolean("power_hint_visited", true).apply()
+        _powerHintVisited.value = true
+        AppPermissions.openDetails(context)
+    }
+
     fun closeOtherAppsGuide() {
         _otherAppsGuide.value = false
     }

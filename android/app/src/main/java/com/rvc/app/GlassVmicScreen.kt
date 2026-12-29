@@ -150,6 +150,8 @@ private fun VmicSheetBody(vm: RvcViewModel, onGuide: () -> Unit) {
             WhaleButton("一步步设置", onGuide, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE, style = WhaleButtonStyle.PRIMARY)
         }
 
+        PowerHintRow(vm, inDrawer = true)
+
         // ===== 模式：Shizuku | Root | 仅试听（短标签分段，任何字号下都不截断） =====
         val modeIndex = VmicChannelPolicy.MODES.indexOfFirst { it.first == injectMode }
         val haptics = rememberWhaleHaptics()

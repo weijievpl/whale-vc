@@ -48,6 +48,11 @@ internal class InputDeadFuse(private val limitBlocks: Int) {
         return true
     }
 
+    /** T-198：整个进程被系统冻住过又放开，之前数的不和之后的连着算。 */
+    fun thawed() {
+        silentBlocks = 0
+    }
+
     companion object {
         /** 20ms 块 × 250 ≈ 5 秒。 */
         const val DEFAULT_LIMIT_BLOCKS = 250

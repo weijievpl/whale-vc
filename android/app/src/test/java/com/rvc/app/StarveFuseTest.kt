@@ -46,6 +46,46 @@ class StarveFuseTest {
         assertEquals("通道后来开了，引擎还是没声音", Verdict.ENGINE_SILENT, wait(1.0, total = 0).single().second)
     }
 
+    /** 整个进程被系统冻住 [seconds] 秒：这段时间一拍都没有，放开后的第一拍直接跳过去。 */
+    private fun frozen(seconds: Double, total: Long): Verdict {
+        now += (seconds * 1e9).toLong()
+        return fuse.onTick(now, total, quiet = false, switching = false, injecting = true)
+    }
+
+    /** T-198 真机现场：退后台被冻住，微信按住说话才放开。放开的第一拍不能当成引擎坏了。 */
+    @Test fun beingFrozenByTheSystemIsNotTheEngineGoingSilent() {
+        wait(1.0, total = 480)
+        assertTrue(wait(0.5, total = 480).isEmpty())
+        assertEquals(Verdict.THAWED, frozen(37.0, total = 480))
+        assertTrue("放开以后给它五秒缓过来", wait(4.9, total = 480).isEmpty())
+        assertTrue("引擎接着出声，通道一直开着", (3..50).all { wait(1.0, total = it * 480L).isEmpty() })
+        assertEquals(1, fuse.freezes)
+        assertEquals(37_000L, fuse.longestFreezeMs)
+    }
+
+    @Test fun anEngineThatIsReallyBrokenIsStillCaughtAfterTheThaw() {
+        wait(1.0, total = 480)
+        frozen(8.0, total = 480)
+        wait(3.0, total = 480)
+        frozen(20.0, total = 480)
+        assertEquals(listOf(5.0 to Verdict.ENGINE_SILENT), wait(30.0, total = 480))
+        assertEquals("关过一次就不再关", Verdict.THAWED, frozen(20.0, total = 480))
+        assertTrue(wait(30.0, total = 480).isEmpty())
+        assertEquals("被系统冻住过 3 次，最长 20.0 秒", fuse.describeFreezes())
+    }
+
+    @Test fun anOrdinaryHiccupIsNotAFreeze() {
+        assertEquals("没有被系统冻住过", fuse.describeFreezes())
+        wait(1.0, total = 480)
+        assertEquals("卡了一秒半，还算在跑", Verdict.FINE, frozen(1.5, total = 480))
+        assertEquals(0, fuse.freezes)
+        assertEquals(Verdict.THAWED, frozen(1.6, total = 480))
+        // 一秒半的卡顿照样计入五秒：卡着不出声就是没出声。
+        wait(0.1, total = 960)
+        repeat(3) { assertEquals(Verdict.FINE, frozen(1.4, total = 960)) }
+        assertEquals(Verdict.ENGINE_SILENT, frozen(1.4, total = 960))
+    }
+
     /** 和真的换引擎接在一起：二十秒之内不催，超了五秒才关，说的是「没换好」而不是「引擎坏了」。 */
     @Test fun aSwitchThatNeverEndsIsNamedForWhatItIs() {
         val work = ArrayDeque<() -> Unit>()

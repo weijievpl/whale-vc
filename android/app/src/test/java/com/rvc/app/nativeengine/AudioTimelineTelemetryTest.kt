@@ -100,6 +100,19 @@ class AudioTimelineTelemetryTest {
         assertTrue(report, report.contains("| 合成器 syn | 40.1 | 40.1 | 40.1 | 40.1 |\n"))
     }
 
+    /** T-198：断麦以后要能从报告里看出，是进程被冻住过，还是静音轨被停掉了。 */
+    @Test
+    fun theReportSaysWhetherTheProcessWasFrozen() {
+        val telemetry = AudioTimelineTelemetry(capacity = 4)
+        telemetry.beginSession(AudioTimelineTelemetry.SessionMeta(tierName = "STANDARD", blockMs = 300), startNanoTime = 1_000_000L)
+        assertFalse(telemetry.formatMarkdownReport().contains("后台保活"))
+        val fuse = com.rvc.app.StarveFuse()
+        telemetry.updateKeepAliveSummary { fuse.describeFreezes() }
+        assertTrue(telemetry.formatMarkdownReport().contains("- 后台保活: 没有被系统冻住过\n"))
+        for (atMs in longArrayOf(0, 7_300, 9_800)) fuse.onTick(atMs * 1_000_000L, total = 0L, quiet = false, switching = false, injecting = true)
+        assertTrue(telemetry.formatMarkdownReport().contains("- 后台保活: 被系统冻住过 2 次，最长 7.3 秒\n"))
+    }
+
     @Test
     fun disabledToggleStopsAllBlockCaptureAndPlaybackWrites() {
         val telemetry = AudioTimelineTelemetry(capacity = 8)

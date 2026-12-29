@@ -51,6 +51,17 @@ class InputDeadFuseTest {
         assertTrue("真的坏了照样管", fuse.onBlock(silent = true, injectGen = 3))
     }
 
+    /** T-198：被系统冻住之前数到一半的，放开以后不接着数。 */
+    @Test fun blocksCountedBeforeAFreezeDoNotCarryOver() {
+        val fuse = InputDeadFuse(250)
+        repeat(249) { assertFalse(fuse.onBlock(silent = true, injectGen = 3)) }
+        fuse.thawed()
+        repeat(249) { assertFalse(fuse.onBlock(silent = true, injectGen = 3)) }
+        assertTrue("麦克风真的坏了照样管", fuse.onBlock(silent = true, injectGen = 3))
+        fuse.thawed()
+        repeat(1_000) { assertFalse("同一代只关一次", fuse.onBlock(silent = true, injectGen = 3)) }
+    }
+
     @Test fun limitMustBePositive() {
         assertThrows(IllegalArgumentException::class.java) { InputDeadFuse(0) }
     }
