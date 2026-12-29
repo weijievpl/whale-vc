@@ -94,6 +94,8 @@ internal fun GlassRealModelScreen(
     val halActive by vm.halActive.collectAsStateWithLifecycle()
     // 实时变声一开启就停掉试听，绝不和实时音频抢通道。
     LaunchedEffect(halActive) { if (halActive) BuiltinPreviewPlayer.stop() }
+    // 从社区切到别的来源，样音也停。
+    LaunchedEffect(sourceTab) { if (sourceTab != ModelSearchPolicy.COMMUNITY) SamplePlayer.stop() }
     val roleMeta by vm.roleMeta.collectAsStateWithLifecycle()
     // 试机音色归属：目录 ID → 本地角色 ID（安装时写入的关联文件 + 老用户同名安全匹配回填）。
     val builtinLinks by vm.builtinLinks.collectAsStateWithLifecycle()
@@ -102,11 +104,13 @@ internal fun GlassRealModelScreen(
     androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) BuiltinPreviewPlayer.stop()
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) SamplePlayer.stop()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             BuiltinPreviewPlayer.stop()
+            SamplePlayer.stop()
         }
     }
     var libraryFilter by remember { mutableStateOf(LibraryFilter.ALL) }
@@ -531,6 +535,7 @@ internal fun GlassRealModelScreen(
                         CommunityCard(
                             model, starred = community.isStarred(model), dated = dated, onStar = { plaza.star(model) }, onOpen = open,
                             rank = community.ranks[model.key], fold = fold, onFold = { if (fold != null) plaza.unfold(fold) },
+                            onListen = vm::listen,
                         )
                     }
                     if (!community.starsOpen) {

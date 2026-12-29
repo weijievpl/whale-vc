@@ -94,6 +94,52 @@ class ClipPlayerTest {
         assertEquals("最后是停，就一段都不开", listOf("释放 丙"), take())
     }
 
+    /** 出声前要先向系统打招呼。打招呼的这会儿人点了停，答应了也不出声；没答应，更不出声。 */
+    @Test fun aStopWhileAskingForTheFloorWins() {
+        var asking: () -> Unit = {}
+        val polite = ClipPlayer<String>(
+            lane = { lane += it }, main = { main += it },
+            open = { source, back ->
+                signals[source] = back
+                object : ClipPlayer.Device {
+                    override fun clear() {
+                        log += "请让一让"
+                        asking()
+                    }
+
+                    override fun start(): Int = 5.also { log += "开始" }
+                    override fun close() { log += "释放" }
+                }
+            },
+        )
+        fun begin() {
+            polite.play("甲", listen("甲"))
+            settle()
+            signals.getValue("甲").ready()
+            settle()
+        }
+        begin()
+        assertEquals(listOf("请让一让", "开始", "甲 响了 5"), take())
+        asking = { polite.stop() }
+        begin()
+        assertEquals(listOf("释放", "请让一让", "释放"), take())
+        asking = { error("不让") }
+        begin()
+        assertEquals(listOf("请让一让", "释放", "甲 失败 不让"), take())
+    }
+
+    @Test fun whoeverStopsItCanWaitUntilItIsReallyReleased() {
+        play("甲")
+        settle()
+        player.stop { log += "放开了" }
+        assertEquals("话是发了，还没放开", listOf("打开 甲"), take())
+        settle()
+        assertEquals(listOf("释放 甲", "放开了"), take())
+        player.stop { log += "放开了" }
+        settle()
+        assertEquals("本来就没在放，也有回话", listOf("放开了"), take())
+    }
+
     @Test fun stoppingBeforeItIsReadyNeverMakesASound() {
         play("甲")
         settle()

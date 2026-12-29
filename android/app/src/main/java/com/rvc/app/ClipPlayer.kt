@@ -24,6 +24,9 @@ internal class ClipPlayer<S>(
 ) {
     /** 一个真正的播放器，只在 [lane] 上碰它。 */
     interface Device {
+        /** 出声之前要先办妥的事，比如请别的应用安静；不成就抛出。办的这会儿可能已经被停掉，所以和 [start] 分开。 */
+        fun clear() = Unit
+
         /** 开始出声，返回整段多少毫秒。 */
         fun start(): Int
         fun close()
@@ -38,11 +41,22 @@ internal class ClipPlayer<S>(
 
     /** 给界面的回报，都在主线程。停掉以后不会再来。 */
     interface Listener {
+        /** 准备好了，就要出声。 */
+        fun onReady() = Unit
         fun onStarted(durationMs: Int) = Unit
         fun onFinished()
 
         /** [why] 为 null 是播放器自己报的错，说不出原因。 */
         fun onFailed(why: Throwable?)
+    }
+
+    /** 出声前向系统要的、放完要还的。都在 [lane] 上，没要过也会来还。 */
+    interface Floor {
+        fun take()
+
+        /** 就要放开播放器了：它可能正等着要数据，先让它醒，不然会卡在那里放不开。 */
+        fun wake()
+        fun leave()
     }
 
     private val turn = AtomicInteger()
@@ -65,19 +79,26 @@ internal class ClipPlayer<S>(
         }
     }
 
-    /** 停止并释放，没在放也可以叫。 */
-    fun stop() {
+    /** 停止并释放，没在放也可以叫。[then] 在真的放开了以后叫一声，在 [lane] 上。 */
+    fun stop(then: () -> Unit = {}) {
         turn.incrementAndGet()
-        lane { closeDevice() }
+        lane {
+            closeDevice()
+            then()
+        }
     }
 
     private fun signalsOf(mine: Int, listener: Listener) = object : Signals {
         override fun ready() = lane {
             val ready = device
             if (turn.get() == mine && ready != null) {
+                main { if (turn.get() == mine) listener.onReady() }
                 try {
-                    val lasts = ready.start()
-                    main { if (turn.get() == mine) listener.onStarted(lasts) }
+                    ready.clear()
+                    if (turn.get() == mine) {
+                        val lasts = ready.start()
+                        main { if (turn.get() == mine) listener.onStarted(lasts) }
+                    }
                 } catch (t: Throwable) {
                     end(mine) { listener.onFailed(t) }
                 }
@@ -107,8 +128,8 @@ internal class ClipPlayer<S>(
         private val thread by lazy { Handler(HandlerThread("whale-clip").apply { start() }.looper) }
         private val ui by lazy { Handler(Looper.getMainLooper()) }
 
-        /** 用系统的 MediaPlayer 放；[load] 设好数据源和声音用途。 */
-        fun <S> ofMediaPlayer(load: (MediaPlayer, S) -> Unit): ClipPlayer<S> = ClipPlayer(
+        /** 用系统的 MediaPlayer 放；[load] 设好数据源和声音用途。[floor] 是出声前后要向系统打的招呼，不用就不给。 */
+        fun <S> ofMediaPlayer(floor: ((S, Signals) -> Floor)? = null, load: (MediaPlayer, S) -> Unit): ClipPlayer<S> = ClipPlayer(
             lane = { work -> thread.post(work) },
             main = { work -> ui.post(work) },
             open = { source, signals ->
@@ -126,15 +147,22 @@ internal class ClipPlayer<S>(
                     player.release()
                     throw t
                 }
+                val held = floor?.invoke(source, signals)
                 object : Device {
+                    override fun clear() {
+                        held?.take()
+                    }
+
                     override fun start(): Int {
                         player.start()
                         return player.duration
                     }
 
                     override fun close() {
+                        held?.wake()
                         runCatching { player.stop() }
                         player.release()
+                        held?.leave()
                     }
                 }
             },

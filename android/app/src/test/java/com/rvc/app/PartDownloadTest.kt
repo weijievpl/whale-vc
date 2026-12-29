@@ -281,6 +281,7 @@ class PartDownloadTest {
         assertEquals(file.size.toLong(), site.wanted())
 
         dest.delete()
+        progress.clear()
         part.writeBytes(file)
         site.forget()
         download().from(site)
@@ -300,6 +301,7 @@ class PartDownloadTest {
         assertFalse(old.exists())
 
         dest.delete()
+        progress.clear()
         old.writeBytes(file)
         site.forget()
         download().from(site)

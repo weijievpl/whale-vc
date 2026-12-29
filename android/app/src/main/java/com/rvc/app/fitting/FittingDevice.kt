@@ -35,6 +35,7 @@ internal class FittingDevice(
     override fun enter(): String? {
         BuiltinPreviewPlayer.stop()
         ReplayPlayer.stop()
+        SamplePlayer.stop()
         if (lease != null) return null
         lease = PreviewSession.acquireExclusiveLease(PreviewSession.FITTING_HOLDER)
         if (lease != null) return null

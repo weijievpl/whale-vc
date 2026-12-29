@@ -334,6 +334,7 @@ fun GlassAppShell(
         flow.onLeave = {
             // 决定离开的那一刻就安静下来，不等页面滑到位。
             BuiltinPreviewPlayer.stop()
+            SamplePlayer.stop()
             goTo(trail.seated())
         }
         flow.onHome = { seat, byHand ->

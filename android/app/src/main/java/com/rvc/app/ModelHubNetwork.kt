@@ -158,8 +158,44 @@ object ModelHubNetwork {
         }
     }
 
-    private val voiceModels = VoiceModelsDesk { form ->
+    private val voiceModels = VoiceModelsDesk(visit = { id ->
+        try {
+            requestBoundedText(requireAddress(VoiceModelsCatalog.page(id)), CommunitySource.VOICE_MODELS, maxBytes = VoiceModelsCatalog.PAGE_BYTES, accept = "text/html").body
+        } catch (_: NotFound) {
+            ""
+        } catch (_: TooLong) {
+            ""
+        }
+    }) { form ->
         requestBoundedText(VoiceModelsCatalog.SEARCH, CommunitySource.VOICE_MODELS, method = "POST", form = form, maxBytes = VoiceModelsCatalog.SEARCH_BYTES).body
+    }
+
+    /** VoiceModels 上一个音色的网页，里面写着有哪几段样音，见 [VoiceSamples]。 */
+    internal suspend fun samplePage(id: String): String = withContext(Dispatchers.IO) { voiceModels.page(id) }
+
+    /** 去要一段样音。不跟着跳转、不留缓存，也不说是从哪一页来的；地址要先过 [VoiceSamples.address]。 */
+    internal fun openSample(url: String, range: String?, cord: PartCord): SampleReply {
+        val connection = (URL(requireAddress(VoiceSamples.address(url))).openConnection() as HttpURLConnection).apply {
+            connectTimeout = SAMPLE_CONNECT_TIMEOUT_MS
+            readTimeout = SAMPLE_READ_TIMEOUT_MS
+            instanceFollowRedirects = false
+            useCaches = false
+            requestMethod = "GET"
+            setRequestProperty("Accept", "audio/mpeg")
+            setRequestProperty("Accept-Encoding", "identity")
+            setRequestProperty("User-Agent", "WhaleVC-ModelHub/1.0")
+            range?.let { setRequestProperty("Range", it) }
+        }
+        cord.hold(connection::disconnect)
+        try {
+            return SampleReply(
+                connection.responseCode, connection.contentType, connection.contentEncoding, connection.getHeaderField("Content-Range"), connection.contentLengthLong,
+                { connection.inputStream }, connection::disconnect,
+            )
+        } catch (t: Throwable) {
+            connection.disconnect()
+            throw t
+        }
     }
 
     /** 直接找一个仓库；没有或没公开时返回 null。 */
@@ -472,6 +508,7 @@ object ModelHubNetwork {
         maxBytes: Int = MAX_JSON_BYTES,
         /** 像网页表单那样寄出去的内容，和 [jsonBody] 只用一样。 */
         form: String? = null,
+        accept: String = "application/json",
     ): HttpText = coroutineScope {
         val open = AtomicReference<HttpURLConnection?>()
         // 换了词、离开了页面，就立刻断开，不等对方把话说完。
@@ -483,7 +520,7 @@ object ModelHubNetwork {
             }
         }
         try {
-            readBoundedText(startUrl, source, method, jsonBody ?: form, if (form == null) "application/json" else "application/x-www-form-urlencoded", maxBytes, open)
+            readBoundedText(startUrl, source, method, jsonBody ?: form, if (form == null) "application/json" else "application/x-www-form-urlencoded", maxBytes, accept, open)
         } catch (e: java.io.IOException) {
             // 是我们自己断开的，不算对方没答上来。
             currentCoroutineContext().ensureActive()
@@ -501,6 +538,7 @@ object ModelHubNetwork {
         body: String?,
         bodyType: String,
         maxBytes: Int,
+        accept: String,
         open: AtomicReference<HttpURLConnection?>,
     ): HttpText {
         var current = requireAddress(apiAddress(source, startUrl))
@@ -511,7 +549,7 @@ object ModelHubNetwork {
                 readTimeout = READ_TIMEOUT_MS
                 instanceFollowRedirects = false
                 requestMethod = method
-                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Accept", accept)
                 setRequestProperty("User-Agent", "WhaleVC-ModelHub/1.0")
                 if (body != null) {
                     doOutput = true

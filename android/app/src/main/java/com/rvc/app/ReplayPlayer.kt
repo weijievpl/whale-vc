@@ -58,6 +58,7 @@ internal object ReplayPlayer {
     private fun start(onMessage: (String) -> Unit) {
         // 音色试听与回听不同时出声。
         BuiltinPreviewPlayer.stop()
+        SamplePlayer.stop()
         synchronized(lock) {
             val mine = ++serial
             val previous = job
