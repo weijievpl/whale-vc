@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -26,7 +27,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rvc.app.nativeengine.DecoderNative
 import com.rvc.app.ui.design.WhaleGlyph
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 导入成功的卡片（[ImportDesk]）：装的是哪个、有什么要留意的、要不要现在用。[onTry] 收底下点的那个搜索词，这里不联网。 */
@@ -72,7 +76,7 @@ private fun ImportCardSheet(vm: RvcViewModel, card: ImportCard, onTry: (String) 
         }
         Others(card)
         if (voice != null) {
-            voice.role.passport?.let { Details(it) }
+            Details(voice, card.done)
             step.said?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = GlassPalette.DangerInk, fontSize = WhaleType.Caption) }
             val mine = voice.role.modelId == current
             val moving = step.switching != null
@@ -120,11 +124,23 @@ private fun Others(card: ImportCard) {
     }
 }
 
+/** 写什么都在 [ImportDetails]；一行都没有时整个不出现。 */
 @Composable
-private fun Details(passport: com.rvc.app.pthimport.ModelPassport) {
+private fun Details(voice: ImportCard.Voice, done: ImportDone) {
     var open by rememberSaveable { mutableStateOf(false) }
-    WhaleGroup { WhaleRow("查看详情", onClick = { open = !open }, onClickLabel = if (open) "收起" else "展开", expanded = open, last = true) }
-    if (open) PassportDetails(passport)
+    val passport = voice.role.passport
+    // 有体检记录的，点开了才去翻文件；没有的先看缺不缺文件，才知道有没有东西可写。
+    val look = open || passport == null
+    val checked by produceState<ImportDetails.Checked?>(null, voice.role.dir, look) {
+        value = null
+        if (look) value = withContext(Dispatchers.IO) { runCatching { ImportDetails.check(voice.role.dir, DecoderNative.ready) }.getOrNull() }
+    }
+    val rows = remember(voice, done, checked) { ImportDetails.rows(voice, done, checked) }
+    if (rows.isEmpty()) return
+    WhaleGroup(footer = if (open) passport?.verdict() else null) {
+        WhaleRow("查看详情", onClick = { open = !open }, onClickLabel = if (open) "收起" else "展开", expanded = open, last = !open)
+        if (open) rows.forEachIndexed { i, row -> WhaleRow(row.label, value = row.value, note = row.note, last = i == rows.lastIndex) }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

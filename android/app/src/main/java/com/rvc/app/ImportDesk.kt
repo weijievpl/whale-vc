@@ -26,8 +26,8 @@ internal data class ImportTally(
     /** 没装上的是哪几个、为什么。 */
     val misses: List<Miss> = emptyList(),
 ) {
-    /** [note] 是装好了、但要提醒的话，比如索引没用上。 */
-    data class Made(val id: String, val note: String? = null)
+    /** [note] 是装好了、但要提醒的话，比如索引没用上；[file] 是从哪个文件装的。 */
+    data class Made(val id: String, val note: String? = null, val file: String? = null)
     data class Miss(val name: String, val why: String)
 
     val unfinished: Int get() = failed + cancelled
@@ -45,17 +45,26 @@ internal data class ImportAbout(val said: List<String> = emptyList(), val skip: 
     }
 }
 
+/** 从社区哪个仓库下的：[hub] 是哪一家，[id] 是「作者/仓库」。 */
+internal data class ImportRepo(val hub: String, val id: String) {
+    companion object {
+        fun of(card: ModelScopeCatalog.ModelCard) = ImportRepo(card.source.label, card.repoId)
+    }
+}
+
 /** 一次导入到头了。同一次的 [op] 一样，报几遍都只算一遍。[said] 是不出卡片时说的那句话。 */
-internal data class ImportDone(val op: String, val from: ImportFrom, val tally: ImportTally, val said: String, val about: ImportAbout = ImportAbout())
+internal data class ImportDone(
+    val op: String, val from: ImportFrom, val tally: ImportTally, val said: String, val about: ImportAbout = ImportAbout(), val repo: ImportRepo? = null,
+)
 
 /** 「导入成功」那张卡上的东西。 */
 internal data class ImportCard(val done: ImportDone, private val roles: List<RoleInfo>) {
-    data class Voice(val role: RoleInfo, val note: String?)
+    data class Voice(val role: RoleInfo, val note: String?, val file: String? = null)
 
     val op: String get() = done.op
 
     /** 列表里找得到的那几个。 */
-    val voices: List<Voice> = done.tally.made.mapNotNull { made -> roles.firstOrNull { it.modelId == made.id }?.let { Voice(it, made.note) } }
+    val voices: List<Voice> = done.tally.made.mapNotNull { made -> roles.firstOrNull { it.modelId == made.id }?.let { Voice(it, made.note, made.file) } }
 
     /** 文件都写好了，列表里却还没有：再读一遍列表就行，不用重新导入。 */
     val pending: Int get() = done.tally.made.size - voices.size

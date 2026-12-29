@@ -1335,7 +1335,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 if (result != null) {
-                    val tally = if (result.patched) ImportTally(patched = 1) else ImportTally(made = listOf(ImportTally.Made(result.id, result.note)))
+                    val tally = if (result.patched) ImportTally(patched = 1) else ImportTally(made = listOf(ImportTally.Made(result.id, result.note, displayName)))
                     // 出了卡片就不再另外提示一遍。
                     _importResult.value = finishImport(ImportDone(op, ImportFrom.LOCAL, tally, result.note.orEmpty()))
                 }
@@ -1519,7 +1519,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 批量导入和压缩包导入的共同外壳：与别的下载、导入互斥，可以取消，收尾一定复位任务条。[work] 在 IO 线程上跑。 */
-    private fun startImport(firstStage: String, from: ImportFrom = ImportFrom.LOCAL, about: ImportAbout = ImportAbout(), work: (ImportTask) -> ImportEnd) {
+    private fun startImport(firstStage: String, from: ImportFrom = ImportFrom.LOCAL, about: ImportAbout = ImportAbout(), repo: ImportRepo? = null, work: (ImportTask) -> ImportEnd) {
         if (_downloading.value) {
             _importResult.value = BUSY
             _notice.value = BUSY
@@ -1545,7 +1545,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     work(task)
                 }
-                said = finishImport(ImportDone(op, from, end.tally, end.message, about))
+                said = finishImport(ImportDone(op, from, end.tally, end.message, about, repo))
             } finally {
                 batchCancel = null
                 _pthImportCancellable.value = false
@@ -1674,7 +1674,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      */
     internal fun importCommunityZip(order: ImportOrder) {
         val file = order.main
-        startImport("正在下载压缩包…", ImportFrom.COMMUNITY, ImportAbout.of(order.card, plaza.view.value.asked)) { task ->
+        startImport("正在下载压缩包…", ImportFrom.COMMUNITY, ImportAbout.of(order.card, plaza.view.value.asked), ImportRepo.of(order.card)) { task ->
             // 同一时刻只有一个导入，用固定的文件夹：上次中途被杀掉留下的，这次开头就清了。
             val dir = File(task.app.cacheDir, "modelzip")
             try {

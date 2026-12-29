@@ -8,6 +8,7 @@ import com.rvc.app.FakePrefs
 import com.rvc.app.NoticePolicy
 import com.rvc.app.NoticeTone
 import com.rvc.app.PlainWords
+import com.rvc.app.ImportDetails
 import com.rvc.app.RoleManager
 import com.rvc.app.RoleRegistrationPolicy
 import com.rvc.app.nativeengine.DecoderFixtures
@@ -67,6 +68,7 @@ class FastDecoderTest {
         val pack = FastDecoder.find(dir).pack!!
         assertEquals(shape.stages, pack.shape.stages)
         assertEquals(listOf(FastDecoder.FILE), dir.list()!!.toList())
+        assertNull("导入卡的详情里写「已就绪」", ImportDetails.check(dir, half = true).slow)
 
         val mine = weights.getValue("n.dec.ups.0.weight")
         val graph = folder.newFile().apply { writeBytes(voiceGraph(mine)) }

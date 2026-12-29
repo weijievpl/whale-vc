@@ -79,7 +79,7 @@ internal class FastVoice(private val front: OrtSession, private val decoder: Spa
     companion object {
         /** 找权重、切前半张图、核对是不是同一个音色。要读文件，只在后台线程调用；用不了就抛 [Refused]。 */
         fun prepare(role: StreamQdqRole, generator: File): Source {
-            if (!DecoderNative.ready) throw Refused("这颗芯片没有半精度指令")
+            if (!DecoderNative.ready) throw Refused(FastDecoder.NO_HALF)
             val found = FastDecoder.find(role.dir)
             val pack = found.pack ?: throw Refused(found.reason ?: FastDecoder.OLD_VOICE)
             val sha = role.generatorSha256(generator) ?: throw Refused("这个音色的模型没有校验信息")

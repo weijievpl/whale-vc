@@ -25,9 +25,8 @@ internal fun ModelPassportSheet(name: String, passport: ModelPassport, onDismiss
     WhaleSheet(title = "体检结果", subtitle = voiceDisplayName(name), onDismiss = onDismiss, scrollable = true) { PassportDetails(passport) }
 }
 
-/** 体检结果的正文；导入成功卡上的「查看详情」展开的也是它。 */
 @Composable
-internal fun PassportDetails(passport: ModelPassport) {
+private fun PassportDetails(passport: ModelPassport) {
     val rows = remember(passport) { passport.rows() }
     val caveats = remember(passport) { passport.caveats() }
     val developer by DeveloperMode.unlocked.collectAsStateWithLifecycle()

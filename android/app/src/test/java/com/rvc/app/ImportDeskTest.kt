@@ -122,7 +122,7 @@ class ImportDeskTest {
             }
         }
         val tally = plan.tally()
-        assertEquals(listOf(ImportTally.Made("new", "索引没用上"), ImportTally.Made("in1")), tally.made)
+        assertEquals("连从哪个文件来的一起记着", listOf(ImportTally.Made("new", "索引没用上", "新的.pth"), ImportTally.Made("in1", null, "里面1.pth")), tally.made)
         assertEquals(listOf(1, 2, 1, 2, 1), listOf(tally.patched, tally.kept, tally.skipped, tally.failed, tally.cancelled))
         assertEquals("哪几个没装上，压缩包里的也点名", listOf("坏的.pth", "说明.txt", "里面2.pth"), tally.misses.map { it.name })
         desk.finish(done(tally), listOf(role("new"), role("in1")))

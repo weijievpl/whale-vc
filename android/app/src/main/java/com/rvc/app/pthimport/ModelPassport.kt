@@ -33,6 +33,9 @@ data class ModelPassport(
 ) {
     data class Row(val label: String, val value: String, val note: String? = null)
 
+    /** 每一帧特征有多少个数，索引里每一条也是这么多。 */
+    val features: Int get() = if (version == "v1") 256 else 768
+
     /** 一行说完，转换进度里用。 */
     fun brief(): String = listOf("RVC $version", rate(), if (pitched) "有音高" else "没有音高", vocoder).joinToString(" · ")
 
@@ -61,7 +64,7 @@ data class ModelPassport(
     )
 
     fun rows(): List<Row> = buildList {
-        add(Row("版本", "RVC $version", if (version == "v1") "256 维特征" else "768 维特征"))
+        add(Row("版本", "RVC $version", "$features 维特征"))
         add(Row("训练采样率", rate(), "变声时统一输出 48 kHz"))
         add(if (pitched) Row("音高", "有", "可以移调") else Row("音高", "没有", "语调由模型决定，不能移调"))
         add(Row("声码器", vocoder))
@@ -69,14 +72,14 @@ data class ModelPassport(
             add(Row("说话人", if (speakers > 0) "$speakers 个" else "没写明", if (speakers == 1) null else "固定用第 1 个"))
             add(embedderRow())
         }
-        add(
-            when {
-                indexVectors > 0 -> Row("索引文件", String.format(Locale.ROOT, "%,d 条", indexVectors))
-                indexVectors == 0 && indexNote != null -> Row("索引文件", "没用上", indexNote)
-                indexVectors == 0 -> Row("索引文件", "没有", "导入时选上 .index 才有音色度可调")
-                else -> Row("索引文件", "读不出来", "删除后重新导入可以修复")
-            },
-        )
+        add(indexRow())
+    }
+
+    fun indexRow(): Row = when {
+        indexVectors > 0 -> Row("索引文件", String.format(Locale.ROOT, "%,d 条", indexVectors), "每条 $features 维")
+        indexVectors == 0 && indexNote != null -> Row("索引文件", "没用上", indexNote)
+        indexVectors == 0 -> Row("索引文件", "没有", "导入时选上 .index 才有音色度可调")
+        else -> Row("索引文件", "读不出来", "删除后重新导入可以修复")
     }
 
     private fun rate(): String = "${sampleRate / 1000} kHz"

@@ -24,6 +24,8 @@ internal object FastDecoder {
     const val NOTE = "fast_decoder.txt"
     const val OLD_VOICE = "这个音色没有快速声码器的权重，用原来的 .pth 重新导入一次就能用上"
 
+    const val NO_HALF = "这颗芯片没有半精度指令"
+
     class Found(val pack: DecoderPack.Opened?, val reason: String?)
 
     private val intact = java.util.concurrent.ConcurrentHashMap<String, String>()
