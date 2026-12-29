@@ -333,8 +333,14 @@ object ModelSearchPolicy {
 
     fun communityQuery(typed: String): String = typed.trim().ifBlank { DEFAULT_COMMUNITY_QUERY }
 
-    fun shouldAutoSearch(lastSearched: String?, typed: String): Boolean =
-        lastSearched == null || (typed.isNotBlank() && communityQuery(typed) != lastSearched)
+    /** 框里的字和上次搜的不一样。只用来说一声「还没搜」，不替人去搜。 */
+    fun unsent(lastSearched: String?, typed: String): Boolean = typed.isNotBlank() && communityQuery(typed) != lastSearched
+
+    /**
+     * 当前输入法是不是要先拼、再选字的（中日韩）。英文键盘也会给正在打的单词画下划线，那不算没打完。
+     * [language] 是输入法自己报的语言；很多中文输入法不报，当成要拼的。
+     */
+    fun spellsFirst(language: String?): Boolean = language.isNullOrBlank() || language.substringBefore('-').substringBefore('_').lowercase(java.util.Locale.ROOT) in setOf("zh", "ja", "ko", "yue", "und")
 
     fun hint(tab: Int): String = when (tab) {
         MINE -> "搜索我的音色"

@@ -65,6 +65,10 @@ enum class WhaleGlyph(
     COLLAPSE("⌃", listOf(floatArrayOf(5.5f, 15f, 12f, 8.5f, 18.5f, 15f))),
     STAR("☆", listOf(floatArrayOf(12.0f, 3.4f, 14.5f, 9.2f, 20.7f, 9.8f, 16.0f, 13.9f, 17.4f, 20.0f, 12.0f, 16.8f, 6.6f, 20.0f, 8.0f, 13.9f, 3.3f, 9.8f, 9.5f, 9.2f, 12.0f, 3.4f))),
     STARRED("★", listOf(floatArrayOf(12.0f, 3.4f, 14.5f, 9.2f, 20.7f, 9.8f, 16.0f, 13.9f, 17.4f, 20.0f, 12.0f, 16.8f, 6.6f, 20.0f, 8.0f, 13.9f, 3.3f, 9.8f, 9.5f, 9.2f, 12.0f, 3.4f)), filled = true),
+    FILL_IN("↖", listOf(floatArrayOf(17f, 17f, 7f, 7f), floatArrayOf(7f, 15.5f, 7f, 7f, 15.5f, 7f))),
+    PERSON("👤", listOf(arc(12f, 20.5f, 7f, 205, 335)), listOf(floatArrayOf(12f, 8f, 3.8f))),
+    BOOK("📖", listOf(floatArrayOf(12f, 7f, 5f, 5f, 5f, 17.5f, 12f, 19.5f, 19f, 17.5f, 19f, 5f, 12f, 7f, 12f, 19.5f))),
+    CLOCK("🕘", listOf(floatArrayOf(12f, 7f, 12f, 12f, 15.5f, 14f)), listOf(floatArrayOf(12f, 12f, 8.5f))),
     ALERT("⚠", listOf(floatArrayOf(12f, 4.5f, 12f, 14f)), listOf(floatArrayOf(12f, 19f, 1.1f))),
     MIC(
         "🎤",

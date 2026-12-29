@@ -87,13 +87,13 @@ class CommunityPlazaTest {
     private fun phrases() = asked.map { it.first.lane.phrase }
 
     @Test fun theFirstVisitSearchesAndComingBackAsksNothing() = app { plaza ->
-        plaza.enter("")
+        plaza.enter()
         assertTrue(plaza.view.value.searching)
         assertEquals("正在搜索…", CommunityCardText.header(plaza.view.value))
         plaza.settle()
         assertEquals("两家各问一次", listOf("RVC", "RVC"), phrases())
         val before = plaza.view.value
-        plaza.enter("")
+        plaza.enter()
         plaza.freshen()
         delay(20)
         assertEquals("切走再回来，一个请求都不发，东西还是那些", 2, asked.size)
@@ -102,13 +102,16 @@ class CommunityPlazaTest {
     }
 
     @Test fun anOldListStaysUpUntilTheNewOneArrives() = app { plaza ->
-        plaza.enter("")
+        plaza.enter()
         plaza.settle()
         val gate = CompletableDeferred<Unit>()
         answer = { ask -> gate.await(); page(ask, "new") }
         clock += PlazaHeld.FRESH_MS
         plaza.freshen()
-        until("悄悄去问") { asked.size == 4 }
+        delay(20)
+        assertEquals("放久了也不替人去问，只说一声", 2 to true, asked.size to plaza.view.value.aged)
+        plaza.submit("")
+        until("人点了才去问") { asked.size == 4 }
         assertEquals("还没问到，旧的照摆，也不转圈", listOf("a1", "a1", "b1", "b1"), plaza.names.sorted())
         assertFalse(plaza.view.value.searching)
         plaza.freshen()
@@ -116,19 +119,18 @@ class CommunityPlazaTest {
         assertEquals("已经在问了，不再多问", 4, asked.size)
         gate.complete(Unit)
         until("换上新的") { plaza.names == listOf("new1", "new1") }
+        assertFalse("新的不算旧", plaza.view.value.aged)
     }
 
     @Test fun ifTheRefreshFailsTheOldListIsKeptAndSaysSo() = app { plaza ->
-        plaza.enter("")
+        plaza.enter()
         plaza.settle()
         answer = { error("timeout") }
         clock += PlazaHeld.FRESH_MS
-        plaza.freshen()
+        plaza.submit("")
         until("没连上") { plaza.view.value.old }
         assertEquals(4, plaza.names.size)
         assertNull(plaza.view.value.error)
-        assertTrue("自己悄悄问的，没问到不弹提示", said.isEmpty())
-        plaza.submit("")
         until("人点的，要回一句") { said.isNotEmpty() }
         assertTrue(said.single(), "没搜成" in said.single())
         assertEquals(4, plaza.names.size)
@@ -143,7 +145,7 @@ class CommunityPlazaTest {
         assertEquals(listOf("x1", "x2"), plaza.names)
         answer = { ask -> page(ask, "y", "x").let { got -> got.copy(models = got.models.map { it.copy(downloads = 99) }) } }
         clock += PlazaHeld.FRESH_MS
-        plaza.enter("")
+        plaza.submit("")
         until("数字换新") { plaza.view.value.cards.first().downloads == 99L }
         assertEquals("翻过页了：位置不动，新冒出来的不插队", listOf("x1", "x2"), plaza.names)
         assertTrue("还能接着往后翻", plaza.view.value.results.more)
@@ -152,12 +154,12 @@ class CommunityPlazaTest {
     @Test fun afterARestartTheLastListIsThereAtOnce() {
         app { plaza ->
             answer = { ask -> page(ask, "x", last = false) }
-            plaza.enter("")
+            plaza.enter()
             plaza.settle()
         }
         asked.clear()
         app { plaza ->
-            plaza.enter("")
+            plaza.enter()
             plaza.settle()
             assertEquals("十分钟内的直接用，不联网", emptyList<Any>(), asked)
             assertEquals(2, plaza.names.size)
@@ -167,13 +169,12 @@ class CommunityPlazaTest {
         }
         asked.clear()
         clock += PlazaHeld.FRESH_MS
-        val gate = CompletableDeferred<Unit>()
-        answer = { ask -> gate.await(); page(ask, "later") }
         app { plaza ->
-            plaza.enter("")
+            plaza.enter()
             until("先摆旧的") { plaza.names.size == 4 }
-            until("再去问新的") { asked.isNotEmpty() }
-            gate.complete(Unit)
+            until("说一声是旧的") { plaza.view.value.aged }
+            delay(20)
+            assertEquals("打开页面不去换新", emptyList<Any>(), asked)
         }
     }
 

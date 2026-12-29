@@ -150,6 +150,15 @@ internal object CommunityWords {
             "白子=砂狼白子|星野=小鸟游星野|未花=圣园未花|优香=早濑优香|日奈=空崎日奈|" +
             "波奇 波奇酱 小孤独=后藤一里|虹夏=伊地知虹夏|爱音=千早爱音|爽世 素世=长崎爽世|祥子 大祥老师=丰川祥子|立希=椎名立希|五条老师=五条悟"
 
+    /** 一部作品在词表里的那一条，写着大家在两边站上都怎么打它；[label] 是 [CharacterNames] 里的叫法。没有的为 null。 */
+    fun title(label: String): Term? = TERMS.firstOrNull { it.title && (label in it.zh || CharacterNames.titles.firstOrNull { t -> t.label == label }?.names.orEmpty().any { name -> name in it.zh }) }
+
+    /** 这部作品的别的中文叫法。 */
+    fun alsoCalled(label: String): List<String> = title(label)?.zh.orEmpty()
+
+    /** 外号 → 正式的中文名。 */
+    val nicknames: Map<String, String> = NICKNAMES.split('|').flatMap { line -> line.substringBefore('=').split(' ').map { it to line.substringAfter('=') } }.toMap()
+
     /** 一个角色当成一个说法：连作品一起打时，也单独搜一次。外号把正式的中文名也带上。 */
     private val PEOPLE: List<Term> = CharacterNames.asked.map { (chinese, english) -> Term(chinese, listOf(chinese), english, title = true, tag = false) } +
         NICKNAMES.split('|').map { line ->
@@ -300,9 +309,12 @@ internal object CommunityWords {
      */
     fun labels(card: ModelScopeCatalog.ModelCard): List<String> = labels("${card.name} ${card.displayName.orEmpty()}", card.tags)
 
+    /** 英文按单词拆开，前后各留一个空格：`SweetGirl_v2` → ` sweet girl v 2 `。 */
+    fun apart(text: String): String = " " + text.replace(HUMP, " ").replace(OUTSIDE, " ").lowercase(Locale.ROOT) + " "
+
     fun labels(title: String, tags: List<String> = emptyList()): List<String> {
         val chinese = title.lowercase(Locale.ROOT).replace(UTAHIME, " ")
-        val english = " " + "$title ${tags.joinToString(" ")}".replace(HUMP, " ").replace(OUTSIDE, " ").lowercase(Locale.ROOT) + " "
+        val english = apart("$title ${tags.joinToString(" ")}")
         // 口语的英文写法只是拿去搜的近似，不能反过来认：名字里有 opera 的不一定是戏腔。
         fun written(term: Term) = term.marks + if (term.wider.isEmpty()) term.also + term.en.first() else emptyList()
         return TERMS.filter { term ->
@@ -315,11 +327,31 @@ internal object CommunityWords {
  * 搜的人要的是哪一类。[weights] 是卡片上写着哪个小标签就加多少、减多少；没写着的都是 0。
  * [scene] 是拿来做什么用的，列表上面照它说一句什么在前、什么在后。
  */
-data class CommunityAim(val weights: Map<String, Int> = emptyMap(), val scene: Scene? = null) {
+data class CommunityAim(
+    val weights: Map<String, Int> = emptyMap(),
+    val scene: Scene? = null,
+    /** 说了「不要」的：名字里写着它的，或者带着它那个小标签的，干脆不摆。 */
+    val without: Set<String> = emptySet(),
+    /** 上面那几样在名字里还会怎么写：甜美 → `sweet`。 */
+    val spellings: Map<String, List<String>> = emptyMap(),
+) {
     /** [label] 是卡片上写着这一类的小标签；没有作者会写「通用对话」。一起打了几样时，排在前面的说了算。 */
     enum class Scene(val label: String) { TALK("通用对话"), FULL_RANGE("全音域"), DIVA(CommunityWords.DIVA), SINGING("唱歌") }
 
-    fun of(card: ModelScopeCatalog.ModelCard): Int = if (weights.isEmpty()) 0 else CommunityWords.labels(card).sumOf { weights[it] ?: 0 }
+    fun of(card: ModelScopeCatalog.ModelCard): Int = if (weights.isEmpty()) 0 else Written(card).let { card -> weights.entries.sumOf { (label, points) -> if (card.says(label)) points else 0 } }
+
+    fun refuses(card: ModelScopeCatalog.ModelCard): Boolean = without.isNotEmpty() && Written(card).let { without.any(it::says) }
+
+    /** 一张卡片上写着什么：小标签，和名字本身。 */
+    private inner class Written(card: ModelScopeCatalog.ModelCard) {
+        private val labels = CommunityWords.labels(card)
+        private val name = "${card.name} ${card.displayName.orEmpty()}"
+        private val chinese = name.lowercase(Locale.ROOT)
+        private val english by lazy { CommunityWords.apart(name) }
+
+        fun says(label: String): Boolean =
+            label in labels || spellings[label].orEmpty().any { if (CommunityTopic.chinese(it)) it in chinese else " $it " in english }
+    }
 
     companion object {
         val NONE = CommunityAim()

@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleSegmentedControl
 import androidx.core.content.ContextCompat
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,6 +41,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -117,6 +119,8 @@ internal fun GlassRealModelScreen(
     // 搜索、翻页和收藏都在 ViewModel 里：离开这一页、屏幕转一下，回来还是原样。
     val plaza = vm.plaza
     val community by plaza.view.collectAsStateWithLifecycle()
+    val desk = vm.searchDesk
+    val asking by desk.view.collectAsStateWithLifecycle()
     var showFilters by remember { mutableStateOf(false) }
     var showImportChooser by remember { mutableStateOf(false) }
     var showParams by remember { mutableStateOf(false) }
@@ -267,6 +271,7 @@ internal fun GlassRealModelScreen(
     LaunchedEffect(sourceTab, place.drafting) {
         showFilters = false
         if (sourceTab != ModelSearchPolicy.COMMUNITY || place.drafting) plaza.leave()
+        if (sourceTab != ModelSearchPolicy.COMMUNITY) desk.close()
         // 这一页会提前在后台搭好：真的打开之前，不联网也不读文件。
         lifecycleOwner.withStarted { }
         // 两个试机音色随安装包带着，先摆出来，不等网络。
@@ -276,6 +281,7 @@ internal fun GlassRealModelScreen(
         }
         // 首次打开音色库静默拉一次官方目录，老用户以前装的音色才能及时对账回填。搜索词只是填好、还没搜的时候，什么都不拉。
         place.open(plaza) { if (catalogView.requestGen == 0L) refreshBuiltInModels() }
+        if (sourceTab == ModelSearchPolicy.COMMUNITY) desk.warmUp()
     }
     // 从别的页或别的应用回来：列表还是那份，放太久了才悄悄换新。
     LaunchedEffect(lifecycleOwner) {
@@ -301,6 +307,21 @@ internal fun GlassRealModelScreen(
         // 这一刻搜索框不在屏幕上的话，字已经填好了，点一下就能接着打。
         if (place.drafting) runCatching { searchBox.requestFocus() }
     }
+    val focusManager = LocalFocusManager.current
+    val wrote = remember { booleanArrayOf(false) }
+    LaunchedEffect(asking.open) {
+        if (!asking.open && wrote[0]) focusManager.clearFocus()
+        wrote[0] = asking.open
+    }
+    // 去打字了：旧的那份先收着，正在翻的页和正在放的样音停下。
+    LaunchedEffect(asking.busy) {
+        if (!asking.busy) return@LaunchedEffect
+        plaza.rest()
+        SamplePlayer.stop()
+    }
+    // 返回键先收起联想，再退出替人填好的那份，最后才离开这一页。
+    BackHandler(enabled = sourceTab == ModelSearchPolicy.COMMUNITY && place.drafting && !asking.open, onBack = place::undraft)
+    BackHandler(enabled = sourceTab == ModelSearchPolicy.COMMUNITY && asking.open, onBack = desk::close)
     LaunchedEffect(community.direct) {
         if (community.direct != null) plaza.takeDirect()?.let(vm.repos::open)
     }
@@ -419,18 +440,26 @@ internal fun GlassRealModelScreen(
             // 【第二波 5a】标题下的控件由三行（Tab / 搜索 / 筛选胶囊排）压成两行：筛选收进搜索框右侧的一颗胶囊，
             // 点开浮出原筛选胶囊排；首屏多露一行音色。
             fullSpan("search") {
+                val unsent = !mine && (place.drafting || ModelSearchPolicy.unsent(community.asked, queries[sourceTab]) || SearchText.changed(community.order, asking))
+                val writing = !mine && asking.open
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     ModelSearchField(
                         queries[sourceTab],
                         { queries = queries.with(sourceTab, it) },
                         ModelSearchPolicy.hint(sourceTab),
                         Modifier.weight(1f),
-                        onSearch = if (mine) null else ({ place.search(plaza, queries[ModelSearchPolicy.COMMUNITY]) }),
-                        unsent = !mine && queries[sourceTab].isNotBlank() && (place.drafting || ModelSearchPolicy.shouldAutoSearch(community.asked, queries[sourceTab])),
+                        onSearch = if (mine) null else ({ desk.search() }),
+                        sends = writing || unsent,
                         focus = searchBox,
+                        onEdit = if (mine) null else desk::typed,
+                        onEnter = desk::enter,
+                        onFocus = if (mine) null else desk::focused,
+                        onClear = if (writing && queries[sourceTab].isNotEmpty()) desk::clear else null,
                     )
                     if (place.drafting) {
                         ModelActionPill("取消", onClick = place::undraft)
+                    } else if (writing) {
+                        // 打字的时候把整行让给搜索框。
                     } else if (!mine) {
                         CommunityFilterButton(
                             pick = community.pick,
@@ -451,6 +480,9 @@ internal fun GlassRealModelScreen(
                         ModelActionPill("导入", onClick = { showImportChooser = true })
                     }
                 }
+            }
+            if (!mine && (asking.open || SearchText.shows(asking))) fullSpan("search-help") {
+                SearchHelp(asking, desk, sent = !place.drafting && community.order != null && !SearchText.changed(community.order, asking) && !ModelSearchPolicy.unsent(community.asked, queries[sourceTab]))
             }
             // 【第二波 5b】导入 / 下载状态不再是网格顶部会被滚走的状态卡：改由底部任务条常驻显示，
             // 试机音色的进度另外直接画在抽屉里对应的卡片上。
@@ -518,17 +550,20 @@ internal fun GlassRealModelScreen(
                             color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro)
                     }
                 }
-                else -> if (place.drafting) {
+                // 正在打字：搜到的那份收着不画，收起联想就原样回来。
+                else -> if (asking.busy) Unit else if (place.drafting) {
                     fullSpan("community-draft") { ModelEmptyCard("点搜索查看结果", "搜索词已经填好，点搜索才会上网查。") }
                 } else {
                     fullSpan("community-topics") {
                         val topics = CommunityTopic.entries
-                        val lit = if (community.starsOpen) 0 else CommunityTopic.of(community.asked)?.let { topics.indexOf(it) + 1 } ?: -1
+                        val lit = if (community.starsOpen) 0 else CommunityTopic.of(community.asked)?.takeIf { community.order == null }?.let { topics.indexOf(it) + 1 } ?: -1
                         ChoiceChips(listOf(STARS) + topics.map { it.label }, lit, onClickLabel = { if (it == STARS) "看收藏的仓库" else "搜索$it" }, firstGlyph = WhaleGlyph.STARRED) { index ->
                             if (index == 0) {
                                 plaza.openStars(!community.starsOpen)
                             } else {
-                                place.search(plaza, topics[index - 1].word)
+                                val word = topics[index - 1].word
+                                desk.chip(word)
+                                place.search(plaza, word)
                             }
                         }
                     }
@@ -540,6 +575,7 @@ internal fun GlassRealModelScreen(
                     } else if (cards.isEmpty() && community.hidden > 0) {
                         fullSpan("community-error") { ModelEmptyCard("搜到的都导入不了", CommunityCardText.hidden(community).orEmpty()) }
                     } else if (cards.isNotEmpty()) {
+                        SearchText.above(community)?.let { fullSpan("community-aged") { SideNote(it) } }
                         CommunityCardText.scene(community.results, community.listed)?.let { fullSpan("community-scene") { Text(it, color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro) } }
                     }
                     val dated = community.pick.sort == ModelScopeCatalog.SortBy.UPDATED && !community.starsOpen
@@ -560,8 +596,9 @@ internal fun GlassRealModelScreen(
                         if (results.more && !community.searching) {
                             fullSpan("community-more") {
                                 val busy = community.loadingMore || results.waiting.isNotEmpty()
+                                val again = results.cards.isEmpty() && results.issues.isNotEmpty()
                                 WhaleButton(
-                                    if (busy) "正在加载…" else if (results.cards.isEmpty() && results.issues.isNotEmpty()) "再试一次" else "加载更多", plaza::more,
+                                    if (busy) "正在加载…" else if (again) "再试一次" else "加载更多", if (again) plaza::retry else plaza::more,
                                     Modifier.fillMaxWidth(), enabled = !busy,
                                 )
                             }
@@ -570,14 +607,25 @@ internal fun GlassRealModelScreen(
                                 Text("已经到底了。", color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro)
                             }
                         }
+                        if (community.wider.isNotEmpty() && !community.searching && !community.loadingMore) {
+                            fullSpan("community-wider") {
+                                WhaleButton(
+                                    "扩大搜索", plaza::widen, Modifier.fillMaxWidth(), style = WhaleButtonStyle.TONAL,
+                                    onClickLabel = "换更宽的说法，${community.wider.joinToString("、") { it.source.label }}各再问一句",
+                                )
+                            }
+                        }
                         // 一张卡都没有时，原因已经写在上面那张卡里了。
                         val trouble = CommunityCardText.trouble(results).takeIf { results.cards.isNotEmpty() && !community.loadingMore }
                             ?: "这次没连上，摆着的是之前搜到的。".takeIf { community.old }
                         val hidden = CommunityCardText.hidden(community).takeIf { cards.isNotEmpty() }
-                        if (trouble != null || hidden != null) {
+                        val besides = listOfNotNull(SearchText.refused(community), SearchText.skipped(community.plan).takeIf { !community.searching })
+                        if (trouble != null || hidden != null || besides.isNotEmpty()) {
                             fullSpan("community-foot") {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     trouble?.let { Text(it, color = GlassPalette.onPage(GlassPalette.WarnInk), fontSize = WhaleType.Micro) }
+                                    if (results.issues.isNotEmpty() && results.cards.isNotEmpty() && !community.loadingMore) ModelActionPill("只重试没搜成的", onClick = plaza::retry)
+                                    besides.forEach { SideNote(it) }
                                     hidden?.let { Text(it, color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro) }
                                 }
                             }

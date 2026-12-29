@@ -77,7 +77,7 @@ class LibraryDraftTest {
 
     @Test fun anOldListIsNotRefreshedBehindTheDraft() = app { plaza ->
         place.tab = ModelSearchPolicy.COMMUNITY
-        place.queries = place.queries.with(ModelSearchPolicy.COMMUNITY, "胡桃")
+        place.search(plaza, "胡桃")
         place.open(plaza) { calls += "官方目录" }
         plaza.settle()
         assertTrue(calls.size > 1)
@@ -122,8 +122,7 @@ class LibraryDraftTest {
     /** 框里原来就有没搜过的字：取消只是放回去，不顺手替人搜了。 */
     @Test fun cancellingDoesNotSearchWhatWasOnlyTyped() = app { plaza ->
         place.tab = ModelSearchPolicy.COMMUNITY
-        place.queries = place.queries.with(ModelSearchPolicy.COMMUNITY, "胡桃")
-        place.open(plaza) { }
+        place.search(plaza, "胡桃")
         plaza.settle()
         place.queries = place.queries.with(ModelSearchPolicy.COMMUNITY, "原神")
         calls.clear()
@@ -134,9 +133,9 @@ class LibraryDraftTest {
         delay(10)
         assertEquals(emptyList<String>(), calls)
         assertEquals("字还在框里，列表还是搜过的那份", listOf("原神", "胡桃"), listOf(place.queries[ModelSearchPolicy.COMMUNITY], plaza.view.value.asked))
-        place.open(plaza) { }
-        plaza.settle()
-        assertEquals("以后自己切回来，照旧替人搜", "原神", plaza.view.value.asked)
+        wander(plaza)
+        assertEquals("以后切回来多少次，没点搜索就不替人搜", "胡桃", plaza.view.value.asked)
+        assertEquals(emptyList<String>(), calls.filter { "搜" in it })
     }
 
     @Test fun lookingAtMyVoicesMeanwhileKeepsTheDraft() = app { plaza ->

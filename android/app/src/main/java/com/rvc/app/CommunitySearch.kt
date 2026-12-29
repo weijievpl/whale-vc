@@ -129,15 +129,18 @@ data class CommunityResults(
      * 该问的几路同时去问，按 [sort] 合成一批接上。[search] 抛出的算那一路没答上来。
      *
      * 等了 [patienceMs] 还有没答的，就不让它拖着大家：已经有的先从 [early] 交出去，剩下的到了再接在后面。
+     * 过了 [deadlineMs] 还没答的，算它没答上来。[only] 不为空时只问那几路。
      */
     suspend fun next(
         sort: ModelScopeCatalog.SortBy,
         patienceMs: Long = PATIENCE_MS,
+        deadlineMs: Long = Long.MAX_VALUE,
+        only: Set<CommunityLane>? = null,
         early: (CommunityResults) -> Unit = {},
         search: suspend (CommunityAsk) -> ModelScopeCatalog.SearchResult,
     ): CommunityResults = coroutineScope {
-        val answers = due.associate { ask ->
-            ask.lane to async { attempt { search(ask) }.getOrElse { ModelScopeCatalog.SearchResult(emptyList(), listOf(it.message ?: it.javaClass.simpleName)) } }
+        val answers = due.filter { only == null || it.lane in only }.associate { ask ->
+            ask.lane to async { attempt { withTimeoutOrNull(deadlineMs) { search(ask) } ?: error("timeout") }.getOrElse { ModelScopeCatalog.SearchResult(emptyList(), listOf(it.message ?: it.javaClass.simpleName)) } }
         }
         withTimeoutOrNull(patienceMs) { answers.values.awaitAll() }
         var got = this@CommunityResults
@@ -183,6 +186,9 @@ data class CommunityResults(
     companion object {
         /** 一家等这么久还没答，就先把别家的摆出来。 */
         const val PATIENCE_MS = 2_500L
+
+        /** 打字搜的那一次，一家最多等这么久。 */
+        const val DEADLINE_MS = 8_000L
 
         fun of(lanes: List<CommunityLane>, aim: CommunityAim = CommunityAim.NONE) = CommunityResults(lanes = lanes.associateWith { CommunityPage() }, aim = aim)
 
