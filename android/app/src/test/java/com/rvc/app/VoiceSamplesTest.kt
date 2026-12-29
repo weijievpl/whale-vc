@@ -47,7 +47,7 @@ class VoiceSamplesTest {
         val said = VoiceSamples.read(
             page(
                 "null", "7", "\"x\"", "[]", row(id = "null", url = "$home/a/1.mp3"), row(id = "\" \"", url = "$home/a/2.mp3"), row(base = "Female", url = "$home/a/3.mp3"),
-                row(kind = "whisper", url = "$home/a/4.mp3"), row(pitch = "\"0\"", url = "$home/a/5.mp3"), row(pitch = "0.0", url = "$home/a/6.mp3"), row(pitch = 16, url = "$home/a/7.mp3"),
+                row(kind = "whisper", url = "$home/a/4.mp3"), row(pitch = "\"0\"", url = "$home/a/5.mp3", id = "\"5\""), row(pitch = "0.0", url = "$home/a/6.mp3"), row(pitch = 16, url = "$home/a/7.mp3"),
                 row(url = "https://evil.example/bbvoe3/8.mp3"), good, row(url = "$home/a/later.mp3"),
             ),
         )
