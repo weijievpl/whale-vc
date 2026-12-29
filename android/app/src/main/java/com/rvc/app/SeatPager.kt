@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.channels.ReceiveChannel
 
-/** 三席真正的那条横轨。位置只有 [PagerState] 这一份，底栏的胶囊也读它。 */
+/** 三席真正的那条横轨，位置就是 [PagerState] 那一份。 */
 internal class PagerRail(private val pager: PagerState) : SeatRail {
     override val at: Float get() = SeatMath.place(pager.currentPage, pager.currentPageOffsetFraction, pager.pageCount)
 
@@ -218,7 +218,7 @@ private fun Modifier.seatSwipe(flow: SeatFlow, guard: SwipeGuard, edges: SwipeEd
                     SwipeOwner.OTHERS -> if (!blind) break
                     SwipeOwner.PAGE -> {
                         finger.consume()
-                        drag = flow.grab(reach = 1).also { it.by(SeatMath.pageTravel(finger.position.x - referee.from, width, rtl)) }
+                        drag = flow.grab().also { it.by(SeatMath.pageTravel(finger.position.x - referee.from, width, rtl)) }
                     }
                 }
             }

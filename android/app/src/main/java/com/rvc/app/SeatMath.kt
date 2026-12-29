@@ -6,13 +6,14 @@ package com.rvc.app
 
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.roundToInt
 import kotlin.math.sign
 
 /**
  * T-197 三席横排的几何与落点（纯 JVM，可单测）。
  *
- * 全站只有一个位置 p：0 是第一席，1 是第二席，走在两席之间就是小数。页面、底栏胶囊、图标的亮暗都按它画，谁也不另走一段动画，
- * 所以怎么拖、怎么甩，胶囊都不会比页面慢半拍。
+ * 位置 p：0 是第一席，1 是第二席，走在两席之间就是小数。在页面上横滑时，页面、底栏胶囊、图标的亮暗都按同一个 p 画，
+ * 所以怎么拖、怎么甩，胶囊都不会比页面慢半拍。手在底栏上时只有胶囊和图标跟着走，页面不动，见 [SeatFlow]。
  */
 internal object SeatMath {
     /** 屏幕两边留给系统的返回手势：手机报多少就让多少，再少也让这么宽。 */
@@ -26,6 +27,9 @@ internal object SeatMath {
 
     /** 离开半页以上才翻过去，正好半页就回来。 */
     private const val HALF = .5f
+
+    /** 拖着胶囊过了两席正中间再多走这么一点，才算换到下一席：手在中间抖，不会一直震。 */
+    private const val PAST = .06f
 
     fun place(page: Int, offset: Float, count: Int): Float = (page + offset).coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
 
@@ -45,7 +49,7 @@ internal object SeatMath {
     /** 在页面上横着拖了 [dx]：手往左走，后一页进来。 */
     fun pageTravel(dx: Float, width: Float, rtl: Boolean): Float = if (width <= 0f) 0f else (if (rtl) dx else -dx) / width
 
-    /** 在底栏上拖了 [dx]：胶囊跟着手走，走过一席就是一页。 */
+    /** 在底栏上拖了 [dx]：胶囊跟着手走，一比一。 */
     fun barTravel(dx: Float, width: Float, count: Int, rtl: Boolean): Float = if (width <= 0f) 0f else (if (rtl) -dx else dx) * count / width
 
     /** 底栏上的手指动够了没有：越过门槛、而且主要是横着走，才算拖；不然还是点一下。 */
@@ -78,6 +82,9 @@ internal object SeatMath {
         }
         return seat.coerceIn(0, count - 1)
     }
+
+    /** 拖着的胶囊眼下算压在第几席上，[over] 是刚才那一席。 */
+    fun passed(p: Float, over: Int): Int = if (abs(p - over) > HALF + PAST) p.roundToInt() else over
 
     /** 越过门槛的那一刻从哪里开始算位移：扣掉门槛那一小段，页面和胶囊不会先跳一下。 */
     fun grabbedAt(down: Float, now: Float, slop: Float): Float = down + sign(now - down) * slop

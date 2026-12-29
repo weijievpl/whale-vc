@@ -98,6 +98,13 @@ class SeatMathTest {
         assertEquals(1 to 2, SeatMath.afterBar(1.5f, 0, 3) to SeatMath.afterBar(1.5f, 2, 3))
     }
 
+    /** 拖着胶囊过了正中间一点点才算换席；停在正中间、来回抖，都还是刚才那一席。 */
+    @Test fun theSeatUnderADraggedCapsuleChangesJustPastTheMiddle() {
+        for (over in 0..2) for (near in listOf(-.55f, -.5f, 0f, .5f, .55f)) assertEquals(over, SeatMath.passed(over + near, over))
+        assertEquals(1 to 0, SeatMath.passed(.57f, 0) to SeatMath.passed(.43f, 1))
+        assertEquals("一下拖过两席", 2 to 0, SeatMath.passed(1.9f, 0) to SeatMath.passed(.1f, 2))
+    }
+
     @Test fun onlyASidewaysPullDragsTheCapsule() {
         assertFalse("没过门槛还是点一下", SeatMath.dragsBar(8f, 0f, slop))
         assertTrue(SeatMath.dragsBar(-8.1f, 3f, slop))

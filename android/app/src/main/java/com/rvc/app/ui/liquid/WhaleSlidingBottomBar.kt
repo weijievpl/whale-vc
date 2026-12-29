@@ -61,10 +61,10 @@ import kotlin.math.round
 import kotlinx.coroutines.flow.first
 
 /**
- * 悬浮胶囊底栏。胶囊停在哪里只看 [flow] 的位置，也就是页面真正翻到了哪里：点一下、拖着走、在页面上横滑，三种都是同一个数，
+ * 悬浮胶囊底栏。胶囊停在哪里只看 [flow] 的位置：在页面上横滑时就是页面翻到了哪里，点底栏和拖胶囊时由 [flow] 另算，
  * 这里不另走一段动画（T-197）。涨大、拉长、折射还是它自己的。
  *
- * 点一下由 [onTap] 决定去哪；拖着胶囊走时页面跟着翻，松手落到最近的一席。按下去什么都不动，过了门槛才算拖。
+ * 点一下由 [onTap] 决定去哪；拖着胶囊走时页面不动，松手落到最近的一席，页面这时才换（T-200）。按下去什么都不动，过了门槛才算拖。
  */
 @Composable
 internal fun WhaleSlidingBottomBar(
@@ -99,7 +99,7 @@ internal fun WhaleSlidingBottomBar(
                     // 从屏幕边上按下的，多半是系统返回：还能点，不能拖。
                     val tapOnly = down.position.x < edges.left() || down.position.x > width - edges.right(width)
                     val speed = VelocityTracker().also { it.addPointerInputChange(down) }
-                    var drag: SeatFlow.Drag? = null
+                    var drag: SeatFlow.Scrub? = null
                     var from = down.position.x
                     var tapped = false
                     pressed = true
@@ -112,7 +112,7 @@ internal fun WhaleSlidingBottomBar(
                             val held = drag
                             if (!finger.pressed) {
                                 if (held == null) tapped = true
-                                else held.letGoOnBar(SeatMath.barTravel(speed.calculateVelocity().x, width, count, rtl))
+                                else held.letGo(SeatMath.barTravel(speed.calculateVelocity().x, width, count, rtl))
                                 finger.consume()
                                 break
                             }
@@ -121,7 +121,7 @@ internal fun WhaleSlidingBottomBar(
                             val now = finger.position
                             if (held == null && !tapOnly && SeatMath.dragsBar(now.x - down.position.x, now.y - down.position.y, viewConfiguration.touchSlop)) {
                                 from = SeatMath.grabbedAt(down.position.x, now.x, viewConfiguration.touchSlop)
-                                drag = flow.grab(reach = count)
+                                drag = flow.scrub()
                             }
                             drag?.by(SeatMath.barTravel(now.x - from, width, count, rtl))
                             finger.consume()
@@ -137,7 +137,7 @@ internal fun WhaleSlidingBottomBar(
         val itemWidth = maxWidth / count
         val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
         val slotWidthPx = widthPx / count
-        // 水滴左缘离底栏左边多远。只在图层里读，页面每挪一点，这里只改一层的位移。
+        // 水滴左缘离底栏左边多远。只在图层里读，每挪一点，这里只改一层的位移。
         val spot = remember(flow, widthPx, rtl) { { SeatMath.center(flow.at, widthPx, flow.count, rtl) - widthPx / flow.count / 2f } }
         LaunchedEffect(pressed, reduceMotion) {
             val rise = spring<Float>(dampingRatio = .55f, stiffness = 520f)
