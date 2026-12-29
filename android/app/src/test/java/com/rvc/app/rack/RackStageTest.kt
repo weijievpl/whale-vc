@@ -70,6 +70,7 @@ class RackStageTest {
 
     @Test fun theKernelPassesItsOwnSelfTestUnderSanitizers() {
         val (exit, log) = HostNativeBuild.runSanitizedRackProSelfTest()
+        if (exit != 0) HostNativeBuild.note("[T-205] 后级自测没过：\n${log.trim()}")
         assertEquals("ASan / UBSan / LSan 自测：\n$log", 0, exit)
         assertTrue(log, log.contains("rack pro selftest OK"))
         HostNativeBuild.note("[T-205] ${log.trim()}（AddressSanitizer + UBSan + LeakSanitizer）")
@@ -184,9 +185,9 @@ class RackStageTest {
     @Test fun matchingBringsBothSidesToTheSameLoudness() {
         val dry = voice(96_000, 160.0, 9L)
         val seen = RackReadings()
-        // 只补 4 dB、不压缩：响多少是算得出来的。
+        // 只补 4 dB、不压缩：响多少是算得出来的。补偿是慢慢加上来的，先放够一秒再量。
         open(off.copy(compOn = true, compRatio = 1f, compMakeupDb = 4f)).use { stage ->
-            stage.play(dry.copyOf(4_800))
+            stage.play(dry.copyOf(48_000))
             assertTrue(stage.read(seen))
             fun hear(side: RackSide): Double {
                 stage.compare(seen.epoch, side, match = true)
@@ -296,7 +297,7 @@ class RackStageTest {
         val dry = voice(9_600, 130.0, 6L)
         val expected = open(good).use { it.play(dry) }
         val bad = listOf(
-            good.copy(eqGains = listOf(0f, 0f, Float.NaN, 0f, 0f)), good.copy(eqHz = listOf(300f, 200f, 1_000f, 3_000f, 8_000f)),
+            good.copy(eqGains = listOf(0f, 0f, Float.NaN, 0f, 0f)), good.copy(eqHz = listOf(120f, 400f, 1_000f, 3_000f, 30_000f)),
             good.copy(eqQ = List(5) { 0f }), good.copy(compRatio = 0.5f), good.copy(compAttackMs = 0f), good.copy(compReleaseMs = Float.POSITIVE_INFINITY),
             good.copy(deesserHz = 30_000f), good.copy(reverbWetPercent = 90f), good.copy(highpassHz = -5f),
         )

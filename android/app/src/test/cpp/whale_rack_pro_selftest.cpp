@@ -59,21 +59,20 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr double kRate = 48000.0;
 
 int checks = 0;
+int failures = 0;
+
+/** 不对的接着往下查，一次把问题列全；同一处反复不对只留前面几十条。 */
+bool failed() { return ++failures <= 40; }
 
 void require(bool ok, const char* what) {
     ++checks;
-    if (!ok) {
-        std::fprintf(stderr, "FAILED: %s\n", what);
-        std::exit(1);
-    }
+    if (!ok && failed()) std::fprintf(stderr, "FAILED: %s\n", what);
 }
 
 void requireNear(double actual, double expected, double allowed, const char* what) {
     ++checks;
-    if (!(std::fabs(actual - expected) <= allowed)) {
+    if (!(std::fabs(actual - expected) <= allowed) && failed())
         std::fprintf(stderr, "FAILED: %s: %.6f, expected %.6f +- %.6f\n", what, actual, expected, allowed);
-        std::exit(1);
-    }
 }
 
 std::uint64_t randomState = 0x9E3779B97F4A7C15ULL;
@@ -781,7 +780,8 @@ void checkBlindLevels() {
         v[kCompressorRatio] = 1.0f;
         v[kCompressorMakeupDb] = c.makeup;
         const auto rack = rackWith(v);
-        Samples warm = tone(9600, 300.0, 0.2);
+        // 补偿是按释放时间慢慢加上来的：先放够一秒，再量响多少。
+        Samples warm = tone(48000, 300.0, 0.2);
         play(*rack, warm, 960);
         compare(*rack, kDry, true);
         Samples dry = tone(48000, 300.0, 0.2);
@@ -968,9 +968,10 @@ int bench() {
 
 int main(int argc, char** argv) {
     const char* const mode = argc > 1 ? argv[1] : "";
-    if (std::strcmp(mode, "race") == 0) return race();
-    if (std::strcmp(mode, "alloc") == 0) return countAllocations();
-    if (std::strcmp(mode, "bench") == 0) return bench();
+    const auto verdict = [](int code) { return failures > 0 ? 1 : code; };
+    if (std::strcmp(mode, "race") == 0) return verdict(race());
+    if (std::strcmp(mode, "alloc") == 0) return verdict(countAllocations());
+    if (std::strcmp(mode, "bench") == 0) return verdict(bench());
     checkPresetCurves();
     checkDynamics();
     checkLikeTheOldRack();
@@ -985,6 +986,10 @@ int main(int argc, char** argv) {
     checkBlindLevels();
     checkShedding();
     checkOffMeansOff();
+    if (failures > 0) {
+        std::fprintf(stderr, "rack pro selftest: %d of %d checks failed\n", failures, checks);
+        return 1;
+    }
     std::printf("rack pro selftest OK (%d checks)\n", checks);
     return 0;
 }
