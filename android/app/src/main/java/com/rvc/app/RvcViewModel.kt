@@ -947,6 +947,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 val at = System.currentTimeMillis()
                 updateRoleMeta { markUsed(id, at) }
             }
+
+            override fun say(text: String) {
+                _notice.value = text
+            }
         })
     }
 

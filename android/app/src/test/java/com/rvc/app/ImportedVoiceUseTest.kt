@@ -56,6 +56,12 @@ class ImportedVoiceUseTest {
         override fun used(id: String) {
             used += id
         }
+
+        val said = ArrayList<String>()
+
+        override fun say(text: String) {
+            said += text
+        }
     }
 
     private val phone = FakePhone()
@@ -76,7 +82,7 @@ class ImportedVoiceUseTest {
         phone.live = true
         use("new")
         confirm()
-        withTimeout(5_000) { while (phone.swaps == 0) delay(1) }
+        withTimeout(5_000) { while (phone.states.value !is NativeHotSwapState.Loading) delay(1) }
     }
 
     @Test fun whenIdleItIsOnlySelected() = run { use ->
@@ -138,6 +144,22 @@ class ImportedVoiceUseTest {
         assertEquals("停得干净，不自己重开", listOf(false, 1, 1), listOf(phone.live, phone.stops, phone.swaps))
         use.forget()
         assertNull("下一张卡上不再摆着这句", use.step.value.said)
+    }
+
+    @Test fun closingTheCardMidwayStillTellsYouItFailed() = run { use ->
+        use.begin()
+        use.forget()
+        assertEquals("关了卡，换音色接着走", "new", use.step.value.switching)
+        phone.states.value = NativeHotSwapState.Fallback("dir-new", "模型文件打不开")
+        phone.failed("模型文件打不开")
+        use.settle()
+        assertEquals(listOf("换音色失败：模型文件打不开；变声已停止，请重新开启"), phone.said)
+        assertNull("不留到下一张卡上", use.step.value.said)
+        assertEquals("old", phone.current)
+        use.begin()
+        phone.states.value = NativeHotSwapState.Applied("dir-new")
+        use.settle()
+        assertEquals("换成了就不用多说", 1, phone.said.size)
     }
 
     @Test fun theReasonMayArriveAfterItHasAlreadyStopped() = run { use ->

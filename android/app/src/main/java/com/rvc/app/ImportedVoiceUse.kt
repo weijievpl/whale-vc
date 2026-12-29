@@ -44,6 +44,9 @@ internal class ImportedVoiceUse(private val scope: CoroutineScope, private val p
 
         /** 真用上了。 */
         fun used(id: String)
+
+        /** 卡片已经关了，没换成这件事换个地方说。 */
+        fun say(text: String)
     }
 
     /** 接下的一次换音色：[target] 是那边怎么叫它，[states] 是那边走到哪了。 */
@@ -58,6 +61,9 @@ internal class ImportedVoiceUse(private val scope: CoroutineScope, private val p
         data class Failed(val why: String) : End
     }
 
+    /** 还没换完，卡片就关了。 */
+    private var away = false
+
     private val _step = MutableStateFlow(Step())
     val step: StateFlow<Step> = _step.asStateFlow()
 
@@ -71,9 +77,9 @@ internal class ImportedVoiceUse(private val scope: CoroutineScope, private val p
         if (_step.value.asking != null) _step.value = Step()
     }
 
-    /** 换了一张卡、关了卡：上次没成的话不留到下一张。 */
+    /** 换了一张卡、关了卡：上次没成的话不留到下一张。还在换的接着换，没换成也要让人知道。 */
     fun forget() {
-        if (_step.value.switching == null) _step.value = Step()
+        if (_step.value.switching == null) _step.value = Step() else away = true
     }
 
     fun confirm() {
@@ -85,24 +91,25 @@ internal class ImportedVoiceUse(private val scope: CoroutineScope, private val p
             _step.value = Step(said = why)
             return
         }
+        away = false
         _step.value = Step(switching = id)
         scope.launch {
             val failed = CompletableDeferred<String>()
             val swap = phone.swap(id) { failed.complete(it) }
             val end = swap?.let { settle(it, failed) }
-            _step.value = Step(
-                said = when (end) {
-                    End.Applied -> null.also { phone.used(id) }
-                    // 又换成别的了，或者人自己停了变声：以后来的为准，这里不再动。
-                    End.Dropped -> null
-                    null -> "现在换不过去，还是原来的音色".also { putBack(id, before) }
-                    is End.Failed -> {
-                        phone.stop()
-                        putBack(id, before)
-                        "换音色失败：${PlainWords.reason(end.why)}；变声已停止，请重新开启"
-                    }
-                },
-            )
+            val said = when (end) {
+                End.Applied -> null.also { phone.used(id) }
+                // 又换成别的了，或者人自己停了变声：以后来的为准，这里不再动。
+                End.Dropped -> null
+                null -> "现在换不过去，还是原来的音色".also { putBack(id, before) }
+                is End.Failed -> {
+                    phone.stop()
+                    putBack(id, before)
+                    "换音色失败：${PlainWords.reason(end.why)}；变声已停止，请重新开启"
+                }
+            }
+            if (away) said?.let(phone::say)
+            _step.value = Step(said = said.takeUnless { away })
         }
     }
 
