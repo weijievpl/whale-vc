@@ -858,22 +858,19 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      * （为了发现磁盘上已有的模型），这是**磁盘 IO**。之前它在主线程跑，
      * 每次切到模型页都要走一遍目录树 —— 外部存储慢的时候会明显掉帧。
      * 改成后台线程扫，结果回主线程写 StateFlow。
+     *
+     * [adopt]：选着的那个不在了，就换成第一个。刚导入完传 false：装了新音色，不等于要用它。
      */
-    fun refreshRoles(): kotlinx.coroutines.Job {
+    fun refreshRoles(adopt: Boolean = true): kotlinx.coroutines.Job {
         return viewModelScope.launch(Dispatchers.IO) {
             // 旧版缓存的内置封面，现在音色不配图，用不上了。
             File(getApplication<Application>().cacheDir, "model-covers").deleteRecursively()
             val list: List<RoleInfo> = runCatching<List<RoleInfo>> {
                 RoleManager.scanRoles(core.filesDir)
-            }.getOrElse { emptyList() }
+            }.getOrElse { if (adopt) emptyList() else _roles.value }
             val saved = RoleManager.currentRoleId(core.prefs)
-            val pick = when {
-                saved != null && list.any { it.modelId == saved } -> saved
-                list.isNotEmpty() -> list.first().modelId.also {
-                    RoleManager.setCurrentRole(core.prefs, it)
-                }
-                else -> null
-            }
+            val pick = ImportDesk.current(saved, list.map { it.modelId }, adopt)
+            if (pick != null && pick != saved) RoleManager.setCurrentRole(core.prefs, pick)
             val meta = runCatching { roleMetaStore.load() }.getOrDefault(emptyMap())
             val links = list.mapNotNull { r -> BuiltinVoiceLink.read(r.dir)?.let { it.catalogId to r.modelId } }.toMap()
             val issues = list.mapNotNull { r -> ModelIntegrity.reason(r.dir)?.let { r.modelId to it } }.toMap()
@@ -892,6 +889,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 _roleMeta.value = meta
                 _builtinLinks.value = links
                 _currentRoleId.value = pick
+                importDesk.renewed(list)
                 // 【v223.3 / P4】启动/刷新时载入当前模型的已保存参数。
                 restoreParams(pick)
             }
@@ -907,17 +905,76 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Select a native stream-qdq role; legacy role data remains visible but cannot run in M3. */
-    // T-133：刚导入的音色，音色库据此弹出它的体检身份证。
-    private val _importedVoice = MutableStateFlow<RoleInfo?>(null)
-    val importedVoice: StateFlow<RoleInfo?> = _importedVoice.asStateFlow()
+    // T-197：导入成功的卡片，全应用就这一张；本地、压缩包、社区、试机音色装完都走这里。
+    internal val importDesk = ImportDesk()
 
-    /** 要先刷新过角色列表。 */
-    fun showImported(roleId: String) {
-        _importedVoice.value = _roles.value.firstOrNull { it.modelId == roleId && it.passport != null }
+    /** 卡片上的「使用此音色」。 */
+    internal val importUse by lazy {
+        ImportedVoiceUse(viewModelScope, object : ImportedVoiceUse.Phone {
+            override val live: Boolean get() = _halActive.value || voiceStartJob?.isActive == true
+            override val current: String? get() = _currentRoleId.value
+
+            override fun choose(id: String): String? {
+                val role = _roles.value.firstOrNull { it.modelId == id }
+                return when {
+                    roleDeletionInProgress -> "正在删除音色，请稍后再换"
+                    role == null -> VOICE_GONE
+                    !RoleManager.isStreamQdqRole(role.dir) -> OLD_VOICE
+                    else -> null.also {
+                        persistParams()
+                        putBack(id)
+                    }
+                }
+            }
+
+            override fun swap(id: String, failed: (String) -> Unit): ImportedVoiceUse.Swap? {
+                val dir = _roles.value.firstOrNull { it.modelId == id }?.dir ?: return null
+                val states = AppAudioPreview.nativeHotSwapState() ?: return null
+                val now = params()
+                val taken = AppAudioPreview.requestNativeRoleHotSwap(dir, now.key, now.rms, now.idx, now.prot, now.formant, failed)
+                return if (taken) ImportedVoiceUse.Swap(dir.name, states) else null
+            }
+
+            override fun putBack(id: String?) {
+                RoleManager.setCurrentRole(core.prefs, id)
+                _currentRoleId.value = id
+                restoreParams(id)
+            }
+
+            override fun stop() = setHalActive(false, forceStop = true)
+
+            override fun used(id: String) {
+                val at = System.currentTimeMillis()
+                updateRoleMeta { markUsed(id, at) }
+            }
+        })
     }
 
-    fun dismissImported() {
-        _importedVoice.value = null
+    /**
+     * 一次导入到头了：先重读列表，再决定出不出卡片。返回该轻轻说的那句话；出了卡片的为 null。
+     * 新装的绝不替人换上，要用得自己点。
+     */
+    internal suspend fun finishImport(done: ImportDone): String? {
+        refreshRoles(adopt = false).join()
+        return importDesk.finish(done, _roles.value)
+    }
+
+    fun closeImportCard(op: String) {
+        importDesk.close(op)
+        importUse.forget()
+    }
+
+    /** 试机音色装好了。首次引导里点的是「下载并使用」，那就用上，不出卡片。 */
+    private suspend fun starterInstalled(done: VoicePlazaController.Installed) {
+        VoicePlazaController.consumeLastInstalledRole(done.roleId)
+        val made = ImportTally.Made(done.roleId, done.said.takeIf { done.renamed })
+        val tally = if (done.fresh) ImportTally(made = listOf(made)) else ImportTally(kept = 1)
+        if (done.use) {
+            refreshRoles(adopt = false).join()
+            setCurrentRole(done.roleId)
+        } else {
+            finishImport(ImportDone("试机${done.token}", ImportFrom.BUILTIN, tally, done.said))?.let { _notice.value = it }
+        }
     }
 
     // ---------------- 听自己的变声 → 用到别的应用 ----------------
@@ -1244,6 +1301,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _downloadProgress.value = 0
         _downloadState.value = "正在准备导入…"
         _pthImportCancellable.value = true
+        val op = importDesk.begin()
         pthImportJob = viewModelScope.launch {
             _importResult.value = null
             try {
@@ -1263,13 +1321,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 if (result != null) {
-                    refreshRoles().join()
-                    if (result.patched) {
-                        _importResult.value = result.note
-                    } else {
-                        showImported(result.id)
-                        _importResult.value = "音色已导入：${result.id}" + (result.note?.let { "；$it" } ?: "")
-                    }
+                    val tally = if (result.patched) ImportTally(patched = 1) else ImportTally(made = listOf(ImportTally.Made(result.id, result.note)))
+                    // 出了卡片就不再另外提示一遍。
+                    _importResult.value = finishImport(ImportDone(op, ImportFrom.LOCAL, tally, result.note.orEmpty()))
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 _importResult.value = "导入已取消"
@@ -1284,7 +1338,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 _pthImportCancellable.value = false
                 pthImportJob = null
                 _downloading.value = false
-                if (_importResult.value?.startsWith("音色已导入：") != true) _downloadProgress.value = 0
+                _downloadProgress.value = 0
                 _downloadState.value = null
             }
         }
@@ -1400,8 +1454,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** 一次能取消的导入。[cancel] 是用户按的取消；[isCancelled] 还包括页面整个关掉。 */
     private class ImportTask(val app: Application, val cancel: java.util.concurrent.atomic.AtomicBoolean, val isCancelled: () -> Boolean)
 
-    /** 导入结束时给用户看的话；[voice] 不为空就弹出它的体检身份证。 */
-    private class ImportEnd(val message: String, val voice: String? = null)
+    /** 导入结束：[message] 是不出卡片时说的话，[tally] 里有新装上的才出卡片。 */
+    private class ImportEnd(val message: String, val tally: ImportTally = ImportTally())
 
     /**
      * 批量导入：文件选择器多选的 .pth / .zip 按顺序排队转换（同一时刻只转一个，避免内存与 CPU 叠加）；
@@ -1425,12 +1479,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         installZip(task, uri, item.name, stage).plan.foldInto(plan, i)
                         null
                     }
-                    BatchImportPlan.Kind.PTH -> installVoice(task, pickedVoice(task.app, uri, indexOf[queue[i]]?.let { uris[it] }, item.name), stage).note
+                    BatchImportPlan.Kind.PTH -> installVoice(task, pickedVoice(task.app, uri, indexOf[queue[i]]?.let { uris[it] }, item.name), stage).also { plan.record(i, it) }.note
                 }
             }
-            ImportEnd(plan.summary())
+            ImportEnd(plan.summary(), plan.tally())
         }
     }
+
+    private fun BatchImportPlan.record(i: Int, done: VoiceDone) = if (done.patched) patched(i) else made(i, done.id)
 
     /** 转换并注册一个音色；不成功时抛出原因。 */
     private fun installVoice(task: ImportTask, source: VoiceSource, stage: (String, Int) -> Unit): VoiceDone {
@@ -1449,7 +1505,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 批量导入和压缩包导入的共同外壳：与别的下载、导入互斥，可以取消，收尾一定复位任务条。[work] 在 IO 线程上跑。 */
-    private fun startImport(firstStage: String, work: (ImportTask) -> ImportEnd) {
+    private fun startImport(firstStage: String, from: ImportFrom = ImportFrom.LOCAL, about: ImportAbout = ImportAbout(), work: (ImportTask) -> ImportEnd) {
         if (_downloading.value) {
             _importResult.value = BUSY
             _notice.value = BUSY
@@ -1462,10 +1518,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _importResult.value = null
         showProgress(firstStage, 0)
         val app = getApplication<Application>()
+        val op = importDesk.begin()
         pthImportJob = viewModelScope.launch {
-            var end = ImportEnd("导入已取消")
+            var said: String? = "导入已取消"
             try {
-                end = withContext(Dispatchers.IO) {
+                val end = withContext(Dispatchers.IO) {
                     val batchJob = coroutineContext[kotlinx.coroutines.Job]
                     val task = ImportTask(
                         app,
@@ -1474,8 +1531,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     work(task)
                 }
-                refreshRoles().join()
-                end.voice?.let { showImported(it) }
+                said = finishImport(ImportDone(op, from, end.tally, end.message, about))
             } finally {
                 batchCancel = null
                 _pthImportCancellable.value = false
@@ -1483,9 +1539,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 _downloading.value = false
                 _downloadProgress.value = 0
                 _downloadState.value = null
-                _importResult.value = end.message
-                // 模型页没有常驻结果区：结果同时走一次性提示，用户在音色库就能看到成功 / 失败明细。
-                _notice.value = end.message
+                // 出了卡片的，成败都写在卡片上；没出的走一次性提示，在哪一页都看得到。
+                _importResult.value = said
+                said?.let { _notice.value = it }
             }
         }
     }
@@ -1528,23 +1584,22 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             val safeUri = runCatching {
                 "${uri.scheme}://${uri.host ?: "?"}/${uri.lastPathSegment ?: ""}".take(120)
             }.getOrDefault(uri.toString().take(120))
-            // 从外面分享进来时用户未必在音色库，不弹窗，只提示。
-            endOfZip(task, safeUri, open = !outside) { installZip(task, uri, displayNameOf(task.app, uri), ::showProgress) }
+            endOfZip(task, safeUri) { installZip(task, uri, displayNameOf(task.app, uri), ::showProgress) }
         }
     }
 
-    /** 装一个压缩包，把结果说成一句话。[from] 只写进诊断；[open] 为真时弹出装好的那个音色的体检身份证。 */
-    private fun endOfZip(task: ImportTask, from: String, open: Boolean, install: () -> ZipResult): ImportEnd = try {
+    /** 装一个压缩包，把结果说成一句话。[from] 只写进诊断。 */
+    private fun endOfZip(task: ImportTask, from: String, install: () -> ZipResult): ImportEnd = try {
         val result = install()
         val only = result.ids.firstOrNull()
         when {
-            result.plan.size > 1 -> ImportEnd(result.plan.summary())
+            result.plan.size > 1 -> ImportEnd(result.plan.summary(), result.plan.tally())
             only == null && result.plan.outcome(0) == BatchImportPlan.Outcome.SKIPPED -> ImportEnd("没有导入：${result.plan.reason(0)}")
             // 没有新装的，但事情办成了：只给已有的音色补了一个文件。
             only == null && result.plan.outcome(0) == BatchImportPlan.Outcome.OK -> ImportEnd(result.plan.reason(0).orEmpty())
             only == null -> error(result.plan.reason(0) ?: "没能装上")
             only == "shared" -> ImportEnd("公共文件已导入")
-            else -> ImportEnd("音色已导入：$only" + (result.plan.reason(0)?.let { "；$it" } ?: ""), voice = only.takeIf { open })
+            else -> ImportEnd("音色已导入：$only" + (result.plan.reason(0)?.let { "；$it" } ?: ""), result.plan.tally())
         }
     } catch (c: java.util.concurrent.CancellationException) {
         if (!task.cancel.get()) throw c
@@ -1574,9 +1629,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 BatchImportPlan(listOf(BatchImportPlan.Item(uri.toString(), name))).apply {
                     try {
                         ids += RoleManager.importZipFile(zip, core.filesDir)
+                        ids.last().takeIf { it != "shared" }?.let { made(0, it) }
                         ok(0)
                     } catch (kept: VoiceKept) {
-                        skip(0, kept.message.orEmpty())
+                        keep(0, kept.message.orEmpty())
                     }
                 }
             } else {
@@ -1604,11 +1660,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      */
     internal fun importCommunityZip(order: ImportOrder) {
         val file = order.main
-        startImport("正在下载压缩包…") { task ->
+        startImport("正在下载压缩包…", ImportFrom.COMMUNITY, ImportAbout.of(order.card, plaza.view.value.asked)) { task ->
             // 同一时刻只有一个导入，用固定的文件夹：上次中途被杀掉留下的，这次开头就清了。
             val dir = File(task.app.cacheDir, "modelzip")
             try {
-                endOfZip(task, "${file.metadata.source.name.lowercase()}/${file.metadata.name}".take(120), open = true) {
+                endOfZip(task, "${file.metadata.source.name.lowercase()}/${file.metadata.name}".take(120)) {
                     var note: String? = null
                     var percent = 0
                     val zip = try {
@@ -1642,10 +1698,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 is VoicePackage.Pack -> {
                     report("正在解压…", 0)
                     ids += RoleManager.importZipFile(item.file, core.filesDir)
+                    ids.last().takeIf { it != "shared" }?.let { plan.made(i, it) }
                     null
                 }
                 is VoicePackage.Voice -> {
                     val done = installVoice(task, packedVoice(task.app, uri, item), report)
+                    plan.record(i, done)
                     // 只补了一个文件的那个本来就是用户的：不算新装的，封面也不换。
                     if (!done.patched) {
                         ids += done.id
@@ -5308,6 +5366,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         refreshRoles()
         refreshRetainedSharedSummary()
         viewModelScope.launch { keepWarm() }
+        viewModelScope.launch { VoicePlazaController.state.map { it.lastInstalled }.distinctUntilChanged().collect { it?.let { done -> starterInstalled(done) } } }
     }
 
     /**

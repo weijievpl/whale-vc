@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -84,7 +84,6 @@ internal fun GlassRealModelScreen(
     var sourceTab by place::tab
     var manageTarget by remember { mutableStateOf<RoleInfo?>(null) }
     var passportOf by remember { mutableStateOf<RoleInfo?>(null) }
-    val justImported by vm.importedVoice.collectAsStateWithLifecycle()
     var avatarTargetId by remember { mutableStateOf<String?>(null) }
     // T-116：等用户选原 .pth 的角色；系统选文件期间进程可能被回收，所以存进可恢复状态。
     var tail19TargetId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -145,11 +144,7 @@ internal fun GlassRealModelScreen(
     var showStarters by remember { mutableStateOf(false) }
     var starterSaid by remember { mutableStateOf<String?>(null) }
     var sourcesChanged by remember { mutableStateOf(false) }
-    // 【第二波 5b】只订阅需要的两样：安装完成的角色 ID，与按 5% 档位去重后的试机音色下载进度
-    // （下载器按数据块回调，旧版每块都会重组整页）。
-    val lastInstalledRoleId by remember {
-        VoicePlazaController.state.map { it.lastInstalledRoleId }.distinctUntilChanged()
-    }.collectAsState(initial = VoicePlazaController.state.value.lastInstalledRoleId)
+    // 【第二波 5b】只订阅按 5% 档位去重后的试机音色下载进度（下载器按数据块回调，旧版每块都会重组整页）。
     val builtinProgress by remember {
         VoicePlazaController.state
             .map { DownloadProgressPolicy.view(it.activeImport?.voiceId, it.activeImport?.percent) }
@@ -258,22 +253,20 @@ internal fun GlassRealModelScreen(
         vm.postNotice("已取消下载")
     }
 
-    LaunchedEffect(lastInstalledRoleId) {
-        val id = lastInstalledRoleId ?: return@LaunchedEffect
-        VoicePlazaController.consumeLastInstalledRole(id)
-        // 归属文件与目录标签已在安装事务里落盘（角色 ID 由显示名生成，不等于目录 ID）；这里只重扫并切过去。
-        vm.refreshRoles().join()
-        vm.pickVoice(id)
-        showStarters = false
-        starterSaid = null
-        vm.postNotice("安装完成，已经换成这个音色")
+    // 试机音色装好了：成功的卡片已经出来，底下这个抽屉就不用留着了。
+    val importCard by vm.importDesk.card.collectAsStateWithLifecycle()
+    LaunchedEffect(importCard?.op) {
+        if (importCard?.done?.from == ImportFrom.BUILTIN) {
+            showStarters = false
+            starterSaid = null
+        }
     }
     // 拿到目录或本地角色变化后对一次账：算「已安装」，并给老版本按显示名装下的内置角色回填归属 / 标签 / 参考基频。
     // 对账用全部认得的条目：不再摆出来的那几个，老用户装过的照样要认得。
     LaunchedEffect(catalogView.entries, catalogView.lastOfficial, roles) { vm.linkBuiltinCatalog(catalogView.known) }
-    LaunchedEffect(sourceTab) {
+    LaunchedEffect(sourceTab, place.drafting) {
         showFilters = false
-        if (sourceTab != ModelSearchPolicy.COMMUNITY) plaza.leave()
+        if (sourceTab != ModelSearchPolicy.COMMUNITY || place.drafting) plaza.leave()
         // 这一页会提前在后台搭好：真的打开之前，不联网也不读文件。
         lifecycleOwner.withStarted { }
         // 两个试机音色随安装包带着，先摆出来，不等网络。
@@ -281,13 +274,20 @@ internal fun GlassRealModelScreen(
             val bundled = withContext(Dispatchers.IO) { runCatching { StarterVoices.bundled(context) }.getOrDefault(emptyList()) }
             catalogView = CatalogSources.withBundled(catalogView, bundled)
         }
-        // 首次打开音色库静默拉一次官方目录，老用户以前装的音色才能及时对账回填。
-        if (catalogView.requestGen == 0L) refreshBuiltInModels()
-        if (sourceTab == ModelSearchPolicy.COMMUNITY) plaza.enter(queries[ModelSearchPolicy.COMMUNITY]) else plaza.warmUp()
+        // 首次打开音色库静默拉一次官方目录，老用户以前装的音色才能及时对账回填。搜索词只是填好、还没搜的时候，什么都不拉。
+        place.open(plaza) { if (catalogView.requestGen == 0L) refreshBuiltInModels() }
     }
     // 从别的页或别的应用回来：列表还是那份，放太久了才悄悄换新。
     LaunchedEffect(lifecycleOwner) {
-        lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { if (place.tab == ModelSearchPolicy.COMMUNITY) plaza.freshen() }
+        lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { place.back(plaza) }
+    }
+    // 卡片上点来的搜索词：页面停稳了，光标放进搜索框，等人自己点搜索。
+    val searchBox = remember { FocusRequester() }
+    LaunchedEffect(place.aiming) {
+        if (!place.aiming) return@LaunchedEffect
+        place.aiming = false
+        // 这一刻搜索框不在屏幕上的话，字已经填好了，点一下就能接着打。
+        if (place.drafting) runCatching { searchBox.requestFocus() }
     }
     LaunchedEffect(community.direct) {
         if (community.direct != null) plaza.takeDirect()?.let(vm.repos::open)
@@ -401,7 +401,7 @@ internal fun GlassRealModelScreen(
             verticalArrangement = Arrangement.spacedBy(ModelLibraryGeometry.GRID_SPACING_DP.dp),
         ) {
             fullSpan("header") {
-                ModelLibraryHeader(if (mine) "共 ${roles.size} 个音色" else CommunityCardText.header(community)) { GlobalChannelPill(vm, onClick = onGoVmic) }
+                ModelLibraryHeader(if (mine) "共 ${roles.size} 个音色" else if (place.drafting) "还没有搜索" else CommunityCardText.header(community)) { GlobalChannelPill(vm, onClick = onGoVmic) }
             }
             fullSpan("tabs") { WhaleSegmentedControl(ModelSearchPolicy.TABS, sourceTab, { sourceTab = it }) }
             // 【第二波 5a】标题下的控件由三行（Tab / 搜索 / 筛选胶囊排）压成两行：筛选收进搜索框右侧的一颗胶囊，
@@ -413,10 +413,13 @@ internal fun GlassRealModelScreen(
                         { queries = queries.with(sourceTab, it) },
                         ModelSearchPolicy.hint(sourceTab),
                         Modifier.weight(1f),
-                        onSearch = if (mine) null else ({ plaza.submit(queries[ModelSearchPolicy.COMMUNITY]) }),
-                        unsent = !mine && queries[sourceTab].isNotBlank() && ModelSearchPolicy.shouldAutoSearch(community.asked, queries[sourceTab]),
+                        onSearch = if (mine) null else ({ place.search(plaza, queries[ModelSearchPolicy.COMMUNITY]) }),
+                        unsent = !mine && queries[sourceTab].isNotBlank() && (place.drafting || ModelSearchPolicy.shouldAutoSearch(community.asked, queries[sourceTab])),
+                        focus = searchBox,
                     )
-                    if (!mine) {
+                    if (place.drafting) {
+                        ModelActionPill("取消", onClick = place::undraft)
+                    } else if (!mine) {
                         CommunityFilterButton(
                             pick = community.pick,
                             expanded = showFilters,
@@ -503,7 +506,9 @@ internal fun GlassRealModelScreen(
                             color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro)
                     }
                 }
-                else -> {
+                else -> if (place.drafting) {
+                    fullSpan("community-draft") { ModelEmptyCard("点搜索查看结果", "搜索词已经填好，点搜索才会上网查。") }
+                } else {
                     fullSpan("community-topics") {
                         val topics = CommunityTopic.entries
                         val lit = if (community.starsOpen) 0 else CommunityTopic.of(community.asked)?.let { topics.indexOf(it) + 1 } ?: -1
@@ -511,8 +516,7 @@ internal fun GlassRealModelScreen(
                             if (index == 0) {
                                 plaza.openStars(!community.starsOpen)
                             } else {
-                                queries = queries.with(ModelSearchPolicy.COMMUNITY, topics[index - 1].word)
-                                plaza.submit(topics[index - 1].word)
+                                place.search(plaza, topics[index - 1].word)
                             }
                         }
                     }
@@ -524,7 +528,7 @@ internal fun GlassRealModelScreen(
                     } else if (cards.isEmpty() && community.hidden > 0) {
                         fullSpan("community-error") { ModelEmptyCard("搜到的都导入不了", CommunityCardText.hidden(community).orEmpty()) }
                     } else if (cards.isNotEmpty()) {
-                        CommunityCardText.unsaid(community.results)?.let { fullSpan("community-unsaid") { Text(it, color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro) } }
+                        CommunityCardText.scene(community.results)?.let { fullSpan("community-scene") { Text(it, color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro) } }
                     }
                     val dated = community.pick.sort == ModelScopeCatalog.SortBy.UPDATED && !community.starsOpen
                     val open: (ModelScopeCatalog.ModelCard) -> Unit = { card ->
@@ -634,6 +638,8 @@ internal fun GlassRealModelScreen(
                     }
                     communityImporting = true
                     communityProgressPercent = 0
+                    val op = vm.importDesk.begin()
+                    val about = ImportAbout.of(order.card, community.asked)
                     communityImportJob = scope.launch {
                         var lastStage = ""
                         var lastBucket = -1
@@ -654,13 +660,13 @@ internal fun GlassRealModelScreen(
                                 },
                             )
                             val imported = result.imported
-                            if (imported == null) vm.repos.forget(order.card)
-                            vm.postNotice(result.error ?: "已导入，在「我的音色」里")
-                            if (imported != null) {
+                            if (imported == null) {
+                                vm.repos.forget(order.card)
+                                vm.postNotice(result.error ?: "没能装上，请再试一次")
+                            } else {
                                 vm.markCommunityVoices(listOf(imported.roleId))
-                                vm.refreshRoles().join()
-                                vm.setCurrentRole(imported.roleId)
-                                vm.showImported(imported.roleId)
+                                val tally = ImportTally(made = listOf(ImportTally.Made(imported.roleId)))
+                                vm.finishImport(ImportDone(op, ImportFrom.COMMUNITY, tally, "已导入，在「我的音色」里", about))?.let(vm::postNotice)
                             }
                         } catch (_: CancellationException) {
                             vm.postNotice("导入已取消")
@@ -707,18 +713,6 @@ internal fun GlassRealModelScreen(
     }
     passportOf?.let { role ->
         role.passport?.let { ModelPassportSheet(role.name, it, onDismiss = { passportOf = null }) }
-    }
-    // 刚导入完：先看体检结果，再决定要不要用。
-    justImported?.let { role ->
-        role.passport?.let { passport ->
-            ModelPassportSheet(
-                role.name, passport,
-                onDismiss = vm::dismissImported,
-                onUse = if (role.modelId == currentRole) null else {
-                    { vm.dismissImported(); vm.pickVoice(role.modelId) }
-                },
-            )
-        }
     }
     if (showSources && sourcesLoaded) {
         CatalogSourcesDialog(

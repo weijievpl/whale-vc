@@ -119,19 +119,27 @@ class CommunityRankingTest {
         assertEquals("第二页也照着排，但不往已经摆出来的前面挤", listOf("walnut-rvc", "Jeff-Singing-RVC2", "steady-rvc", "LEON-VOCALOID-RVC"), second.cards.map { it.name })
     }
 
-    @Test fun whenNobodyWritesItTheListSaysSo() = runBlocking {
+    /** T-197：说的是什么在前、什么在后，不再说谁没有写什么。 */
+    @Test fun theListSaysWhatComesFirst() = runBlocking {
         suspend fun search(words: String, vararg found: Pair<String, List<ModelScopeCatalog.ModelCard>>) =
             CommunityResults.of(words, listOf(CommunitySource.HUGGINGFACE)).next(SortBy.DOWNLOADS) { ask ->
                 val cards = found.toMap()[ask.lane.phrase].orEmpty()
                 ModelScopeCatalog.SearchResult(cards, emptyList(), received = cards.size, last = true)
             }
+        val everydayFirst = "已优先展示通用对话音色，纯歌唱、虚拟歌姬音色已后置。"
+        val talk = search("通用对话", "RVC" to listOf(diva, singer, both, everyday))
+        assertEquals("宽着搜，只管唱歌的沉到底；又能唱又全音域的不算只管唱歌", listOf("both-rvc", "walnut-rvc", "LEON-VOCALOID-RVC", "Jeff-Singing-RVC2"), talk.cards.map { it.name })
+        assertEquals(everydayFirst, CommunityCardText.scene(talk))
         val none = search("全音域", "RVC" to listOf(singer, everyday))
         assertEquals("不是一张空白页", listOf("walnut-rvc", "Jeff-Singing-RVC2"), none.cards.map { it.name })
-        assertTrue("也不冒充是全音域的", "没有作者在名字里写「全音域」" in CommunityCardText.unsaid(none).orEmpty())
+        assertEquals("一个都没写着，就不冒充是全音域的", everydayFirst, CommunityCardText.scene(none))
         val some = search("全音域", "rvc full range" to listOf(steady), "RVC" to listOf(everyday))
-        assertEquals("真有人写了就排在最前，也不再说没有", listOf("steady-rvc", "walnut-rvc") to null, some.cards.map { it.name } to CommunityCardText.unsaid(some))
-        assertNull("什么都没搜到时，说的是没搜到", CommunityCardText.unsaid(search("全音域")))
-        assertNull(CommunityCardText.unsaid(search("唱歌", "rvc sing" to listOf(everyday))))
+        assertEquals(listOf("steady-rvc", "walnut-rvc") to "写着全音域的排在最前，纯歌唱、虚拟歌姬音色已后置。", some.cards.map { it.name } to CommunityCardText.scene(some))
+        assertEquals("已优先展示唱歌翻唱音色。", CommunityCardText.scene(search("唱歌", "rvc sing" to listOf(everyday, singer))))
+        assertEquals("已优先展示虚拟歌姬音色。", CommunityCardText.scene(search("虚拟歌姬", "rvc vocaloid" to listOf(diva), "rvc utau" to listOf(everyday))))
+        assertNull("没有写着唱歌的，就不说优先摆了它", CommunityCardText.scene(search("唱歌", "rvc sing" to listOf(everyday))))
+        assertNull("什么都没搜到时，说的是没搜到", CommunityCardText.scene(search("通用对话")))
+        assertNull("别的词不说", CommunityCardText.scene(search("原神", "rvc genshin" to listOf(everyday))))
     }
 
     // ---- 小标签 ----

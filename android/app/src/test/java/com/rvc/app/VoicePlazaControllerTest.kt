@@ -118,6 +118,22 @@ class VoicePlazaControllerTest {
         assertNull(VoicePlazaController.state.value.lastInstalledRoleId)
     }
 
+    /** T-197：装好以后是出卡片、轻轻说一句，还是按「下载并使用」直接用上，都看这份记录。 */
+    @Test
+    fun theFinishedVoiceSaysWhetherItIsNewAndWhetherToUseIt() = runBlocking {
+        val said = VoicePlazaController.Installed("", fresh = false, said = "已经有了", use = true)
+        suspend fun install() = VoicePlazaController.runExclusiveImport("voice-u", onBusy = {}, describe = { said.copy(roleId = it) }) { "role-u" }
+        assertEquals("role-u", install())
+        val first = VoicePlazaController.state.value.lastInstalled!!
+        assertEquals(said.copy(roleId = "role-u", token = first.token), first)
+        VoicePlazaController.consumeLastInstalledRole("role-u")
+        assertNull("取走了就没有了", VoicePlazaController.state.value.lastInstalled)
+        install()
+        val second = VoicePlazaController.state.value.lastInstalled!!
+        assertNotEquals("同一个音色再装一次，算新的一次", first.token, second.token)
+        VoicePlazaController.consumeLastInstalledRole("role-u")
+    }
+
     @Test
     fun exclusiveImportPropagatesCancellationAndReleasesMutexForNextInstall() = runBlocking {
         val started = CompletableDeferred<Unit>()

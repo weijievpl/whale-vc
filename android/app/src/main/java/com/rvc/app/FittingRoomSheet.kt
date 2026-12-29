@@ -437,7 +437,7 @@ private fun RequiredFiles(vm: RvcViewModel, lacking: List<NativeBaseModels.Kind>
     }
 }
 
-/** 一个音色都没有：两个试机音色挑一个，点一下就装。它们随安装包带着，不用先联网读目录。 */
+/** 一个音色都没有：两个试机音色挑一个，点一下就装，装好就用它。它们随安装包带着，不用先联网读目录。 */
 @Composable
 private fun PickStarter(vm: RvcViewModel) {
     val context = LocalContext.current
@@ -447,13 +447,7 @@ private fun PickStarter(vm: RvcViewModel) {
     val plaza by VoicePlazaController.state.collectAsStateWithLifecycle()
     // 全局提示压在这个抽屉下面看不见，装不上的原因就写在这里。
     var said by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(plaza.lastInstalledRoleId) {
-        val id = plaza.lastInstalledRoleId ?: return@LaunchedEffect
-        VoicePlazaController.consumeLastInstalledRole(id)
-        vm.refreshRoles().join()
-        vm.setCurrentRole(id)
-    }
-    WhaleGroup(header = "先挑一个试机音色", footer = said ?: "合规开源，用来先把变声试通。更多音色在「音色」页，可以从社区广场挑，也可以导入自己的") {
+    WhaleGroup(header = "先挑一个试机音色", footer = said ?: "点一个，下载完就用它。合规开源，用来先把变声试通。更多音色在「音色」页，可以从社区广场挑，也可以导入自己的") {
         starters.forEachIndexed { i, entry ->
             val active = plaza.activeImport?.takeIf { it.voiceId == entry.id }
             WhaleRow(
@@ -463,9 +457,9 @@ private fun PickStarter(vm: RvcViewModel) {
                 // 一次只装一个；正在装时别的行先不能点。
                 onClick = if (plaza.activeImport != null) null else ({
                     said = null
-                    VoicePlazaController.launchInstall(context, entry) { said = it }
+                    VoicePlazaController.launchInstall(context, entry, use = true) { said = it }
                 }),
-                onClickLabel = "下载这个音色",
+                onClickLabel = "下载并使用这个音色",
                 last = i == starters.lastIndex,
             )
         }

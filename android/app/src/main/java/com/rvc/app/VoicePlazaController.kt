@@ -43,10 +43,25 @@ object VoicePlazaController {
         val percent: Int,
     )
 
+    /**
+     * 装好的一个。[fresh] 为 false：手机里本来就有，没新装。[renamed]：名字被占了，另存了一份。[said] 是给人看的那句话。
+     * [use]：点的那个按钮写明了装好就用。
+     */
+    data class Installed(
+        val roleId: String,
+        val token: Long = 0L,
+        val fresh: Boolean = true,
+        val renamed: Boolean = false,
+        val said: String = "",
+        val use: Boolean = false,
+    )
+
     data class PlazaState(
         val activeImport: ImportProgress? = null,
-        val lastInstalledRoleId: String? = null,
-    )
+        val lastInstalled: Installed? = null,
+    ) {
+        val lastInstalledRoleId: String? get() = lastInstalled?.roleId
+    }
 
     private val installMutex = Mutex()
     private val installSeq = AtomicLong(0L)
@@ -57,7 +72,7 @@ object VoicePlazaController {
 
     fun consumeLastInstalledRole(roleId: String) {
         _state.update { cur ->
-            if (cur.lastInstalledRoleId == roleId) cur.copy(lastInstalledRoleId = null) else cur
+            if (cur.lastInstalledRoleId == roleId) cur.copy(lastInstalled = null) else cur
         }
     }
 
@@ -70,16 +85,17 @@ object VoicePlazaController {
 
     /**
      * Application-lifetime launcher so navigating away from the Plaza tab mid-download keeps the
-     * install transaction coherent and surfaces [PlazaState.lastInstalledRoleId] upon completion.
+     * install transaction coherent and surfaces [PlazaState.lastInstalled] upon completion.
      */
     fun launchInstall(
         context: Context,
         entry: UniversalVoiceCatalog.UniversalVoiceEntry,
+        use: Boolean = false,
         onStatus: (String) -> Unit,
     ): Job {
         val appCtx = context.applicationContext
         return appScope.launch {
-            installVoice(appCtx, entry, onStatus)
+            installVoice(appCtx, entry, use, onStatus)
         }
     }
 
@@ -90,6 +106,7 @@ object VoicePlazaController {
     internal suspend fun runExclusiveImport(
         voiceId: String,
         onBusy: () -> Unit,
+        describe: (String) -> Installed = { Installed(it) },
         block: suspend (publish: (String, Int) -> Unit) -> String?,
     ): String? {
         if (!installMutex.tryLock()) {
@@ -113,7 +130,7 @@ object VoicePlazaController {
             val installedId = block(::publish)
             if (installedId != null) {
                 _state.update { cur ->
-                    if (cur.activeImport?.token == token) cur.copy(lastInstalledRoleId = installedId) else cur
+                    if (cur.activeImport?.token == token) cur.copy(lastInstalled = describe(installedId).copy(token = token)) else cur
                 }
             }
             return installedId
@@ -128,16 +145,20 @@ object VoicePlazaController {
     /**
      * End-to-end 1-tap download, SHA-256 verification, local quantization, and role registration.
      * Returns registered role ID on success, or null on failure (with user-readable [onStatus]).
+     * 装好了的话不走 [onStatus]：那句话跟着 [PlazaState.lastInstalled] 走，写在卡片上，不说两遍。
      */
     suspend fun installVoice(
         context: Context,
         entry: UniversalVoiceCatalog.UniversalVoiceEntry,
+        use: Boolean = false,
         onStatus: (String) -> Unit,
     ): String? = withContext(Dispatchers.IO) {
         val appCtx = context.applicationContext
+        var done = Installed("", use = use)
         runExclusiveImport(
             voiceId = entry.id,
             onBusy = { onStatus("正在下载别的音色，请等它完成") },
+            describe = { id -> done.copy(roleId = id) },
         ) { publish ->
             val plan = runCatching { UniversalVoiceImportPlan.build(entry, appCtx.filesDir) }
                 .getOrElse { err ->
@@ -277,7 +298,11 @@ object VoicePlazaController {
                     entry.defaultPreset?.let { PresetStore.saveBuiltin(appCtx, registeredId, it) }
                 }
                 publish("安装完成", 100)
-                onStatus(RoleRegistrationPolicy.installedNotice(entry.name, wanted = result.vid, done = registration, usedExisting = !writeMeta))
+                done = done.copy(
+                    fresh = registration.outcome != RoleRegistrationPolicy.Outcome.REUSED_SAME,
+                    renamed = registration.outcome == RoleRegistrationPolicy.Outcome.RENAMED_CONFLICT,
+                    said = RoleRegistrationPolicy.installedNotice(entry.name, wanted = result.vid, done = registration, usedExisting = !writeMeta),
+                )
                 registeredId
             } catch (ce: CancellationException) {
                 throw ce
