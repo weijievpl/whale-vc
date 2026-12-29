@@ -309,13 +309,13 @@ fun GlassAppShell(
     val pages = GlassTab.reachable
     val current = pages.indexOf(trail.current)
     val visitedTabs = remember { trail.pages.map { pages.indexOf(it) }.toMutableStateList() }
-    // T-197：三席排成一条横轨，左右滑、点底栏、拖胶囊都是同一个位置在动；机架与工坊没有席位，照旧淡入盖在上面。
+    // T-197：三席排成一条横轨，在页面上左右滑才跟着手走，点底栏、拖胶囊都是一下换过去；机架与工坊没有席位，照旧淡入盖在上面。
     val reduceMotion by vm.glassReduceMotion.collectAsStateWithLifecycle()
     val calm = rememberUpdatedState(reduceMotion)
     val seatScope = rememberCoroutineScope()
     val haptics = rememberWhaleHaptics()
     val pager = remember { PagerState(currentPage = tabs.indexOf(trail.seat)) { tabs.size } }
-    val flow = remember { SeatFlow(tabs.indexOf(trail.seat), tabs.size, PagerRail(pager), seatScope) { calm.value } }
+    val flow = remember { SeatFlow(tabs.indexOf(trail.seat), tabs.size, PagerRail(pager), seatScope, calm = { calm.value }, slide = ::slideHome) }
     // 三席合起来算第 0 层，工具页一页一层。
     val turn = remember { PageTurn(layerOf(trail.current)) }
     var pageDirection by remember { mutableIntStateOf(1) }
@@ -334,7 +334,7 @@ fun GlassAppShell(
     remember(flow) {
         flow.onReach = { seats -> seats.filter { it !in visitedTabs }.forEach(visitedTabs::add) }
         flow.onLeave = {
-            // 决定离开的那一刻就安静下来，不等页面滑到位。
+            // 决定离开的那一刻就安静下来，不等页面换好。
             BuiltinPreviewPlayer.stop()
             SamplePlayer.stop()
             goTo(trail.seated())
@@ -343,6 +343,7 @@ fun GlassAppShell(
             trail = trail.open(tabs[seat])
             if (byHand) haptics.perform(WhaleHaptic.PICK)
         }
+        flow.onPass = { haptics.perform(WhaleHaptic.TICK) }
         flow
     }
     val openTab: (GlassTab) -> Unit = remember(goTo) {
@@ -352,7 +353,7 @@ fun GlassAppShell(
                 flow.go(tabs.indexOf(tab), byHand = false)
             } else {
                 // 正在换席就先停回原来那一席，工具页盖在停稳的页面上。
-                flow.go(flow.home, byHand = false, snap = true)
+                flow.go(flow.home, byHand = false)
                 goTo(trail.open(tab))
             }
         }
@@ -392,7 +393,7 @@ fun GlassAppShell(
             prepare = { visitedTabs.add(it) },
             quiet = {
                 turn.settled()
-                snapshotFlow { flow.busy }.first { !it }
+                snapshotFlow { flow.still }.first { it }
                 awaitMainThreadIdle()
             },
         )
