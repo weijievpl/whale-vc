@@ -98,6 +98,8 @@ object AppAudioPreview {
         @Volatile var seat: com.rvc.app.nativeengine.EngineHandover<NativeRvcEngine>? = null
         /** 每台引擎的线程全退出、模型放完，对应的那把锁就开。它也是这台引擎进 [outlet] 的票。 */
         val exits = java.util.concurrent.ConcurrentHashMap<NativeRvcEngine, java.util.concurrent.CountDownLatch>()
+        /** T-205：播放线程上的人声后级；null = 这一次用旧位置，或者不分前后级。 */
+        @Volatile var rack: com.rvc.app.rack.RackStage? = null
         /** 系统最近一次报的热状态：换上来的引擎要接着知道。 */
         @Volatile var thermalStatus = 0
         /** B05：本机 AudioTrack 补写统计（播放线程单写者）；连续零进展后 suspended 置位，本机按静音走软件时钟。 */
@@ -850,15 +852,37 @@ object AppAudioPreview {
                 EchidnaRack.splitStages = core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, true)
                 val rackJson = core.rackJsonSafe()
                 var rack: EchidnaRack? = null
+                AudioTimelineTelemetry.shared.updateRackSummary { "没建起来，这一次不加工" }
                 // Keep a transparent native rack alive even when disabled at session start,
                 // so enable/disable and slider changes need no stop/restart or allocation on RT.
                 if (EchidnaRack.load()) {
                     if (EchidnaRack.ensureEngine(INPUT_RATE, 1, rackJson)) {
                         rack = EchidnaRack
                         // 后级只在合成线程上处理变声后的输出；建失败时照常运行（后级原样直通）。
-                        if (EchidnaRack.splitStages && !EchidnaRack.ensurePostEngine(OUTPUT_RATE, core.rackPostJsonSafe())) {
+                        // T-205：能在播放线程上跑就在那边跑，一段声音只在一处加工；建不起来或上次跟不上就用旧位置。
+                        val stage = when (
+                            com.rvc.app.rack.RackPlacement.choose(
+                                split = EchidnaRack.splitStages,
+                                wanted = core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RACK_PLAYBACK, true),
+                                overloaded = core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RACK_OVERLOADED, false),
+                            )
+                        ) {
+                            com.rvc.app.rack.RackPlacement.PLAYBACK -> com.rvc.app.rack.RackStage.open(OUTPUT_RATE, PLAY_BLOCK)
+                            else -> null
+                        }
+                        if (stage != null) {
+                            EchidnaRack.clearPostEngine()
+                            tripleSession.rack = stage
+                            com.rvc.app.rack.LiveRack.attach(stage) { EchidnaRack.fromPreferences(core.prefs) }
+                        } else if (EchidnaRack.splitStages && !EchidnaRack.ensurePostEngine(OUTPUT_RATE, core.rackPostJsonSafe())) {
                             core.logNative("[rack] 后级机架创建失败，本次后级直通")
                         }
+                        val where = when {
+                            stage != null -> null
+                            EchidnaRack.splitStages -> "跟着合成走，一次一整段"
+                            else -> "不分级，全部在变声前"
+                        }
+                        AudioTimelineTelemetry.shared.updateRackSummary { where ?: stage?.describe().orEmpty() }
                         onStatus("实时机架就绪（参数可无缝更新）")
                     } else {
                         onStatus("机架引擎创建失败，本次不启用机架")
@@ -1198,6 +1222,11 @@ object AppAudioPreview {
                     sess.interruptAndUnpark()
                     for (t2 in listOf(sess.captureThread, sess.playbackThread)) {
                         if (t2 != null && t2 !== Thread.currentThread()) runCatching { t2.join(1500) }
+                    }
+                    // T-205：播放线程停下以后才拆后级；真没停下来，它手里的那一块做完再拆。
+                    sess.rack?.let { stage ->
+                        com.rvc.app.rack.LiveRack.detach(stage)
+                        stage.close()
                     }
                     val captureAlive = sess.captureThread?.isAlive == true
                     val playbackAlive = sess.playbackThread?.isAlive == true
@@ -1945,6 +1974,11 @@ object AppAudioPreview {
                     // T-196：暂停、正在换引擎时这一块是真正的静音，不算断了一次，也不许垫麦克风来的环境音。
                     val voiced = readSamples != VoiceOutlet.SILENT
                     if (!voiced) outputLevel = 0f
+                    // T-205：后级只加工变声这一路，伴奏、音效、环境音在它后面才混进来。没有引擎在出声就把尾巴一起收掉。
+                    val polish = sess.rack
+                    if (polish != null) {
+                        if (voiced) polish.process(playBuf, playBuf.size, sess.outlet.turn, sess.outlet.position) else polish.hush()
+                    }
                     val ringUnderran = voiced && readSamples < playBuf.size
                     AudioMixBus.mixInPlace(playBuf, playBuf.size, seat.current?.lagP50Ms ?: 0L, voiced)
                     // T-117：收录最终成品（零分配、不取锁）；回听时不收，免得静音把片段顶掉。
@@ -2081,11 +2115,20 @@ object AppAudioPreview {
             start()
         }
         AudioTimelineTelemetry.shared.updateKeepAliveSummary { "${anchor.describe()} | ${starve.describeFreezes()}" }
+        var rackFellBehind = false
         try {
             while (!sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
                 // T-130：采集线程说连着蓝牙却一直全零，请这里看一眼现场（系统查询不能放进采集 / 播放线程）。
                 val lookTicket = bluetoothMic.lookTicket()
                 if (lookTicket != 0) bluetoothMic.answer(lookTicket, lookAtSilentMic(context, activeLocalRecRef.get()?.live))
+                // T-205：后级跟不上时播放线程自己已经退回没加工的变声；写日志、记住下次用旧位置放在这条线程上做。
+                val rackLoad = sess.rack?.load
+                if (!rackFellBehind && rackLoad?.overloaded == true) {
+                    rackFellBehind = true
+                    core.prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_RACK_OVERLOADED, true).apply()
+                    core.logNative("[rack] 后级跟不上（${rackLoad.describe()}），下次开启变声用旧位置")
+                    RvcDiagnostics.record("后级机架跟不上：${rackLoad.describe()}；下次开启变声用旧位置")
+                }
                 val nowNs = SystemClock.elapsedRealtimeNanos()
                 // T-187：正在换引擎、或者已经暂停：没有声音是预料之中的，别把通道关掉让对方听到原声。
                 when (starve.onTick(nowNs, engineProduced, seat.quiet(nowNs), seat.switching, VirtualMicEngine.isRunning())) {

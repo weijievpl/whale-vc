@@ -14,14 +14,20 @@ package com.rvc.app
 internal class VoiceOutlet(private val ring: OutputSpscRing) {
     private val writers = Any()
     private var onAir: Any? = null
-    /** 环里这个位置以前的都不再播。只在 [writers] 锁里改。 */
+    /** 环里这个位置以前的都不再播。只在 [writers] 锁里改，改完才加 [handovers]。 */
     @Volatile private var fence = 0L
+    /** 出声的换过几回。只比 [fence] 会漏：换的前后环里一个样本都没多写，那个数就没变。 */
+    @Volatile private var handovers = 0
     /** 拒收了几段迟到的，诊断用。 */
     @Volatile var refused = 0L
         private set
 
     // 以下只归播放线程。
-    private var cut = 0L
+    /** T-205：[read] 上一次取到的这一块，属于第几回、第一个样本是写进环里的第几个。 */
+    var turn = 0
+        private set
+    var position = 0L
+        private set
     private var waiting = true
 
     /** 从这一刻起轮到 [ticket] 出声，它之前写进环里的一概作废；null = 谁都不许出声。任意线程。 */
@@ -29,6 +35,7 @@ internal class VoiceOutlet(private val ring: OutputSpscRing) {
         if (onAir !== ticket) {
             onAir = ticket
             fence = ring.written()
+            handovers++
         }
     }
 
@@ -43,10 +50,10 @@ internal class VoiceOutlet(private val ring: OutputSpscRing) {
      * 正取着的时候被叫停，这一块也作废；已经交出去的收不回来，所以停下最多晚一块（约 20 毫秒）。
      */
     fun read(dst: FloatArray): Int {
-        val from = fence
-        if (from != cut) {
-            cut = from
-            ring.dropTo(from)
+        val now = handovers
+        if (now != turn) {
+            turn = now
+            ring.dropTo(fence)
             waiting = true
         }
         if (waiting) {
@@ -57,8 +64,9 @@ internal class VoiceOutlet(private val ring: OutputSpscRing) {
             }
             waiting = false
         }
+        position = ring.consumed()
         val got = ring.read(dst)
-        if (fence == cut) return got
+        if (handovers == turn) return got
         ring.hush()
         dst.fill(0f)
         return SILENT

@@ -227,5 +227,7 @@ object AudioMixBus {
         vinyl?.mixInPlace(buffer, length)
         // 【声学 A1】−3dBFS 以下逐位透明的拐点限幅；开发者开关关闭时保留旧的全程 tanh 作对照。
         if (playbackLimiter.enabled) playbackLimiter.process(buffer, length) else BgmSoftLimiter.limitInPlace(buffer, length)
+        // T-205：对照用的旧软削能到 -0.4 dBFS，交出去之前同样收在 -1 dBFS；上面那种本来就不会超。
+        if (!playbackLimiter.enabled) com.rvc.app.audio.OutputGuard.capInPlace(buffer, length)
     }
 }

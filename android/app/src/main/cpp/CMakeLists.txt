@@ -5,6 +5,7 @@ find_package(oboe REQUIRED CONFIG)
 
 add_library(whale_dsp SHARED
     whale_dsp_jni.cpp
+    whale_rack_pro_jni.cpp
     cpu_pin.cpp
     whale_audio_hotpath.cpp
     whale_audio_hotpath_jni.cpp
@@ -39,6 +40,8 @@ target_include_directories(whale_dsp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 #   -ffp-contract=off   禁止把乘加合成 FMA，保证与参考实现逐位一致。不得加 -ffast-math。
 set_source_files_properties(whale_dsp_jni.cpp whale_audio_hotpath.cpp whale_audio_hotpath_jni.cpp PROPERTIES
     COMPILE_OPTIONS "-O3;-ffp-contract=off")
+# T-205 播放线程上的人声后级：同样的优化与浮点语义。
+set_source_files_properties(whale_rack_pro_jni.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffp-contract=off")
 # T-187 G0 测速桩、T-189 声码器。半精度指令只开给两个 _half 文件，运行时先问芯片支不支持再进去；
 # 不写 armv8.2-a：那会连带打开新的原子指令，被链接器挑去给别的文件用，老芯片就崩了。
 set_source_files_properties(whale_g0_stage.cpp whale_g0_jni.cpp whale_decoder.cpp whale_decoder_jni.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffp-contract=off")

@@ -119,6 +119,13 @@ class AudioTimelineTelemetry(
         outputSummary = provider
     }
 
+    /** T-205：后级机架在哪条线程上、一块要多久（变声会话登记，生成报告时才拼）。 */
+    @Volatile private var rackSummary: () -> String = { "" }
+
+    fun updateRackSummary(provider: () -> String) {
+        rackSummary = provider
+    }
+
     /** T-198：退到后台时有没有被系统冻住、顶着的静音轨开得怎么样（变声会话登记，生成报告时才拼）。 */
     @Volatile private var keepAliveSummary: () -> String = { "" }
 
@@ -774,6 +781,8 @@ class AudioTimelineTelemetry(
                 .append(" 降噪=").append(runCatching { frontDenoiser() }.getOrDefault("").ifBlank { "未上报" })
                 .append(' ').append(RackTelemetryLabel.format(meta.rackReady, meta.rackMasterEnabled, meta.rackModules))
                 .append(" VAD=").append(meta.vadEnabled).append('\n')
+            val polish = runCatching { rackSummary() }.getOrDefault("")
+            if (polish.isNotBlank()) sb.append("- 后级机架: ").append(polish).append('\n')
             sb.append("- 降噪实况: ").append(runCatching { denoiseSummary() }.getOrDefault("").ifBlank { "未上报" }).append('\n')
             val heat = runCatching { thermalSummary() }.getOrDefault("")
             if (heat.isNotBlank()) sb.append("- 发热与降载: ").append(heat).append('\n')

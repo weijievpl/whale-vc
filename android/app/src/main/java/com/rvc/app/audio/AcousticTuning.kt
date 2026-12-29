@@ -27,6 +27,12 @@ object AcousticTuning {
     /** B1：机架拆成前级（高通 + 门）与后级（EQ / 压缩 / 混响，作用在变声后）。 */
     const val KEY_POST_RACK = "acoustic_post_rack"
 
+    /** T-205：后级在播放线程上跑，一次 20 毫秒（关 = 旧位置：合成线程，一次一整段）。 */
+    const val KEY_RACK_PLAYBACK = "acoustic_rack_playback"
+
+    /** T-205：上次在播放线程上跟不上，自动记下的；下次开启变声用旧位置，拨一下上面的开关就清掉。 */
+    const val KEY_RACK_OVERLOADED = "acoustic_rack_overloaded"
+
     /** C2：对数域音域软映射（角色模型锁舒适区）。 */
     const val KEY_RANGE_MAP = "acoustic_range_map"
 

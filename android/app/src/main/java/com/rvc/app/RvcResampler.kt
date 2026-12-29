@@ -80,7 +80,10 @@ object RvcResampler {
             val f = floatOut
             val produced = core.processInto(src, n, srcRate, f, cubicEnabled)
             val m = minOf(produced, out.size)
-            for (i in 0 until m) out[i] = clampToShort(f[i] * gain)
+            if (gain != 1f) for (i in 0 until m) f[i] *= gain
+            // T-205：乘过音量、变成整数之前收在 -1 dBFS 以内；先变整数再收就已经削平了。
+            com.rvc.app.audio.OutputGuard.capInPlace(f, m)
+            for (i in 0 until m) out[i] = clampToShort(f[i])
             return m
         }
 

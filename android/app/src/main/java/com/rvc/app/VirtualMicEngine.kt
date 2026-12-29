@@ -1,6 +1,5 @@
 package com.rvc.app
 
-import kotlin.math.roundToInt
 import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -1432,12 +1431,7 @@ object VirtualMicEngine {
         // 防"全零注入流被目标 App 判为麦克风被抢而中止"。有信号时叠加在信号之下。
         if (comfortNoiseEnabled && currentMode != InjectMode.SHIZUKU) {
             for (i in 0 until count) {
-                val v = dst[i] + (comfortNoise.next() * 32767f)
-                dst[i] = when {
-                    v > 32767f -> 32767.toShort()
-                    v < -32768f -> (-32768).toShort()
-                    else -> v.roundToInt().toShort()
-                }
+                dst[i] = com.rvc.app.audio.OutputGuard.toPcm16(dst[i] + comfortNoise.next() * 32767f)
             }
         }
         // 【v224 / C2】注入侧打点：write 前后各取一次 elapsedRealtimeNanos（仅 Debug）。

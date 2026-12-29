@@ -3987,6 +3987,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _deesserThresholdDb = MutableStateFlow(core.prefs.getFloat("rack_deess_th", -30f))
     val deesserThresholdDb: StateFlow<Float> = _deesserThresholdDb.asStateFlow()
 
+    /** T-205：均衡的频率和宽窄、压缩的快慢这些没有单独状态的几项，都从最近一次整台写入的那份里取。 */
+    @Volatile private var rackShape = EchidnaRack.fromPreferences(core.prefs)
+
     /** T-198：「自然清亮（去闷）」开没开，跟着机架的实时参数走。 */
     private val _clearVoice = MutableStateFlow(ClearVoice.isOn(rackParams()))
     val clearVoice: StateFlow<Boolean> = _clearVoice.asStateFlow()
@@ -4009,6 +4012,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         AppAudioPreview.updateRackConfiguration(rackJson() ?: return)
         // 【声学 B1】后级配置挂到信箱，由合成线程在下一块前应用。
         if (EchidnaRack.splitStages) EchidnaRack.requestPostConfiguration(rackParams().toPostJson())
+        // T-205：后级在播放线程上时走这里；没在变声就什么都不做，下次开始时会重新读。
+        com.rvc.app.rack.LiveRack.publish(rackParams())
     }
 
     fun setRackEnabled(v: Boolean) { _rackEnabled.value = v; core.prefs.edit().putBoolean("rack_enabled", v).apply(); publishRackConfiguration() }
@@ -4053,6 +4058,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _reverbWetPercent.value = p.reverbWetPercent
         _deesserOn.value = p.deesserOn
         _deesserThresholdDb.value = p.deesserThresholdDb
+        rackShape = p
         val edit = core.prefs.edit()
             .putBoolean("rack_enabled", p.masterEnabled)
             .putBoolean("rack_hpf_on", p.highpassOn).putFloat("rack_hpf_hz", p.highpassHz)
@@ -4063,6 +4069,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             .putBoolean("rack_reverb_on", p.reverbOn).putFloat("rack_reverb_wet", p.reverbWetPercent)
             .putBoolean("rack_deess_on", p.deesserOn).putFloat("rack_deess_th", p.deesserThresholdDb)
         p.eqGains.forEachIndexed { i, g -> edit.putFloat("rack_eq$i", g) }
+        EchidnaRack.writeShape(edit, p)
         edit.apply()
         publishRackConfiguration()
     }
@@ -4356,7 +4363,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     fun rackJson(): String? = EchidnaRack.captureJson(rackParams())
 
     private fun rackParams(): EchidnaRack.Params {
-        return EchidnaRack.Params(
+        return rackShape.copy(
             masterEnabled = _rackEnabled.value,
             gateOn = _gateOn.value,
             gateThresholdDb = _gateThresholdDb.value,
