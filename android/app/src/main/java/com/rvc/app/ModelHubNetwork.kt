@@ -221,16 +221,11 @@ object ModelHubNetwork {
         }
     }
 
-    /** 离线精标记着的那一个现在还在不在，不在为 null。VoiceModels 没有单查一条的接口，照角色的英文名搜一页，编号一样的才是。 */
+    /** 离线精标记着的那一个现在还在不在，不在为 null。 */
     internal suspend fun findLocalCard(card: LocalCard): ModelScopeCatalog.ModelCard? {
         if (card.source != CommunitySource.VOICE_MODELS) return findCommunityRepo(card.source, card.place.substringBefore('/'), card.place.substringAfter('/'))
-        val asks = CharacterNames.fiction[card.work to card.character]?.written.orEmpty()
-        for (phrase in asks) {
-            val got = searchCommunity(CommunityAsk(CommunityLane(card.source, phrase), 1), ModelScopeCatalog.SortBy.OVERALL)
-            if (got.failed) error(got.issues.first())
-            got.models.firstOrNull { it.repoId == card.repoId }?.let { return it }
-        }
-        return null
+        val phrases = CharacterNames.fiction[card.work to card.character]?.let(LocalLookup::phrases).orEmpty()
+        return LocalLookup.find(card, phrases) { searchCommunity(it, ModelScopeCatalog.SortBy.OVERALL) }
     }
 
     /** 官网问不通就问镜像。对方明确说没有的，换个地址也一样。 */

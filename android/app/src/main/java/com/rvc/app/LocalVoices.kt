@@ -31,7 +31,6 @@ internal class LocalVoices(
 
     private suspend fun ready(): IndexStore.Held? = turn.withLock {
         if (!tried) {
-            tried = true
             val from = System.nanoTime()
             held = withContext(disk) {
                 try {
@@ -42,6 +41,8 @@ internal class LocalVoices(
                     null.also { record("离线精标读不出来：${PlainWords.why(bad)}") }
                 }
             }
+            // 读到一半人又搜了别的，这一趟会被打断：那就不算读过，下次接着读。
+            tried = true
             held?.let { record("离线精标第 ${it.index.sequence} 版，${it.index.date}，${it.index.size} 条，读好用了 ${since(from)} ms") }
         }
         held
@@ -122,6 +123,33 @@ internal object LocalFusion {
     private fun home(source: CommunitySource, repoId: String): String = "$source:" + if (source == CommunitySource.HUGGINGFACE) repoId.lowercase(Locale.ROOT) else repoId
 }
 
+/**
+ * 照离线精标记着的编号，在 VoiceModels 的搜索结果里把那一条找回来（纯 JVM）。那边没有单查一条的接口，
+ * 只能照角色的英文名去搜，编号一样的才是。名字像、编号不一样的，不拿来顶替。
+ */
+internal object LocalLookup {
+    /** 一种写法最多翻几页，最多换几种写法。 */
+    const val PAGES = 3
+    const val PHRASES = 5
+
+    /** 拿哪几种写法去搜。日本名字在那边姓在前、名在前的都有。 */
+    fun phrases(who: CharacterNames.Person): List<String> =
+        (who.written + who.spellings + who.spellings.map { it.split(' ') }.filter { it.size == 2 }.map { (a, b) -> "$b $a" }).distinct().take(PHRASES)
+
+    /** 都翻完了还没有为 null；没翻完就停下的，抛出来说一声，不能当成没有。 */
+    suspend fun find(card: LocalCard, phrases: List<String>, ask: suspend (CommunityAsk) -> ModelScopeCatalog.SearchResult): ModelScopeCatalog.ModelCard? {
+        var whole = true
+        for (phrase in phrases) for (page in 1..PAGES) {
+            val got = ask(CommunityAsk(CommunityLane(card.source, phrase), page))
+            if (got.failed) throw IOException(got.issues.first())
+            got.models.firstOrNull { it.repoId == card.repoId }?.let { return it }
+            if (got.last != false) break
+            if (page == PAGES) whole = false
+        }
+        return if (whole) null else throw IOException("它排得太靠后，这次没翻到")
+    }
+}
+
 /** 离线精标那几张卡片上写的字（纯 JVM）。 */
 internal object LocalText {
     const val NAME = "离线精标"
@@ -143,7 +171,7 @@ internal object LocalText {
         val hits = view.local
         if (view.starsOpen || hits.date == null || hits.works.isNotEmpty()) return null
         if (view.offline.isNotEmpty()) return "$NAME · ${hits.found} 个 · 数据截至 ${hits.date}"
-        return hits.loosen?.let { (wish, count) -> "${NAME}里没有同时符合的，去掉「${wish.label}」有 $count 个。" }
+        return hits.loosen?.let { (wishes, count) -> "${NAME}里没有同时符合的，去掉${wishes.joinToString("") { "「${it.label}」" }}有 $count 个。" }
     }
 
     fun more(view: PlazaView): String? = (view.offline.size - FIRST).takeIf { it > 0 }?.let { if (view.localOpen) "收起离线精标" else "再看 $it 个离线精标" }

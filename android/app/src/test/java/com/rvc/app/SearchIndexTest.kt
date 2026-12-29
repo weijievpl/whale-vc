@@ -107,9 +107,11 @@ class SearchIndexTest {
     @Test fun whenNothingFitsItSaysWhichOneToDrop() {
         val none = find("胡桃 男声")
         assertEquals(0, none.cards.size)
-        val (wish, count) = checkNotNull(none.loosen)
-        assertEquals("劝人去掉男声，不是去掉胡桃", "男声", wish.value)
+        val (wishes, count) = checkNotNull(none.loosen)
+        assertEquals("劝人去掉男声，不是去掉胡桃", listOf("男声"), wishes.map { it.value })
         assertEquals("去掉以后真有这么多", find("胡桃").found, count)
+        val (either, left) = checkNotNull(find("胡桃，萝莉或者御姐").loosen)
+        assertEquals("说了两个的，数的是两个都去掉", listOf("御姐", "萝莉") to find("胡桃").found, either.map { it.value }.sorted() to left)
         assertNull("只有一个条件，没得劝", find("气泡音").loosen)
     }
 
@@ -132,6 +134,18 @@ class SearchIndexTest {
         fun order(text: String) = index.find(SearchReader.shared.read(text)).cards.map { it.character }
         assertEquals("用途最重，风格其次，再看多少人用，说了少一点的垫底", listOf("北斗", "丽莎", "凝光", "琴", "夜兰"), order("慵懒的御姐，打游戏用，别太甜"))
         assertEquals("说了不要的才拿掉", setOf("凝光", "琴", "丽莎", "北斗"), order("御姐，不要甜美").toSet())
+    }
+
+    /** 都是要少一点的，也分得出谁更少。 */
+    @Test fun whatIsLeastUnwantedComesFirst() {
+        val index = IndexKit.index(
+            listOf(
+                IndexKit.One(ms, "a/one", "1.pth", "原神", "可莉", styles = listOf("元气", "可爱", "甜美"), languages = listOf("中文")),
+                IndexKit.One(ms, "a/one", "2.pth", "原神", "芭芭拉", styles = listOf("元气", "可爱"), languages = listOf("中文")),
+            ),
+        )
+        val got = index.find(SearchReader.shared.read("中文，别太元气，别太可爱，别太甜美")).cards
+        assertEquals(listOf("芭芭拉", "可莉"), got.map { it.character })
     }
 
     /** 一个仓库里同一个角色的几份合成一张，写着有几个文件；只合条件对得上的那几个。 */

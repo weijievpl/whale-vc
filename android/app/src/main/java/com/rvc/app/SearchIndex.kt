@@ -180,8 +180,8 @@ internal data class LocalHits(
     val found: Int = 0,
     /** 数据是哪天的；null 是没去找。 */
     val date: String? = null,
-    /** 一张都没有时，去掉哪个条件就有、有几张。 */
-    val loosen: Pair<Wish, Int>? = null,
+    /** 一张都没有时，去掉哪个条件就有、有几张。用「或者」连着的几个要一起去掉。 */
+    val loosen: Pair<List<Wish>, Int>? = null,
     /** 什么都没搜时摆的：每部作品有几个角色，多的在前。 */
     val works: List<Pair<String, Int>> = emptyList(),
     /** 一共收了多少个文件。 */
@@ -275,7 +275,7 @@ internal class SearchIndex private constructor(
         if (got.isEmpty()) {
             // 先劝人去掉不要紧的那个：说了是谁，谁就最要紧。
             val loosen = if (must.size < 2) null else LOOSE.filter { it in must }.firstNotNullOfOrNull { field ->
-                gather(meeting(field), emptyList()).size.takeIf { it > 0 }?.let { must.getValue(field).first() to it }
+                gather(meeting(field), emptyList()).size.takeIf { it > 0 }?.let { must.getValue(field) to it }
             }
             return none.copy(loosen = loosen)
         }
@@ -292,7 +292,9 @@ internal class SearchIndex private constructor(
     /** 同一个仓库里同一个角色的几个文件，是一张。 */
     private class Group(val first: Int, val order: Int) {
         val rows = ArrayList<Int>(2)
-        var points = 0
+
+        /** 全是「少一点」的能减到零以下，所以不能从零比起。 */
+        var points = Int.MIN_VALUE
 
         /** 这个角色的第几张。每个角色先摆一张，不让同一个角色的好几份占满头几格。 */
         var turn = 0

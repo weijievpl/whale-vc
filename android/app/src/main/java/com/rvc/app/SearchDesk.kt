@@ -123,8 +123,11 @@ internal class SearchDesk(
     /** 点了离线精标里的一部作品：就搜这部作品。「索尼克」这种和角色同名的，说的是作品，不是那个角色。 */
     fun ask(title: String) {
         aside = null
+        val was = _view.value.text
         scope.launch {
             val heard = withContext(work) { reader().read(title).heard }
+            // 这一眨眼的工夫，人已经在打别的了：听他的。
+            if (_view.value.text != was) return@launch
             val edits = WishEdits(dropped = heard.mapTo(LinkedHashSet()) { it.drop }, picked = listOf(Wish(WishField.WORK, title, proof = Proof.PICKED)))
             _view.update { SearchView(title, edits = edits, past = it.past) }
             put(title)
@@ -212,7 +215,9 @@ internal class SearchDesk(
             }
             if (_view.value.text == now.text) close()
             send(now.text, SearchOrder(intent, raw))
-            if (!raw) keep { history.remember(it, intent) }
+            // 历史里只有字：点「索尼克」这部作品搜的，下次照字念出来成了那个角色，就不记。
+            val works = intent.wanted(WishField.WORK)
+            if (!raw && (works.isEmpty() || withContext(work) { reader().read(intent.words).wanted(WishField.WORK) } == works)) keep { history.remember(it, intent) }
         }
     }
 

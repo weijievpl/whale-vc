@@ -7,13 +7,19 @@ package com.rvc.app
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -63,7 +69,7 @@ class LocalPlazaTest {
 
     private fun registered(id: String) = card(vm, VoiceModelsCatalog.repoId(id), downloads = null).copy(link = VoiceLink.Hosted("dave", "voice-$id", "voice.zip"))
 
-    private fun voices() = LocalVoices(IndexStore({ File(root, "index") }, { baseline() }, emptyMap()), IndexSync("", emptyMap(), IndexStore({ File(root, "index") }, { baseline() }, emptyMap()), { _, _, _ -> error("没配下载源，不该来") }), { noted += it }, work = Dispatchers.Unconfined, disk = Dispatchers.Unconfined)
+    private fun voices(disk: CoroutineDispatcher = Dispatchers.Unconfined) = LocalVoices(IndexStore({ File(root, "index") }, { baseline() }, emptyMap()), IndexSync("", emptyMap(), IndexStore({ File(root, "index") }, { baseline() }, emptyMap()), { _, _, _ -> error("没配下载源，不该来") }), { noted += it }, work = Dispatchers.Unconfined, disk = disk)
 
     private fun app(use: suspend (CommunityPlaza) -> Unit) = runBlocking {
         val scope = CoroutineScope(coroutineContext + Job())
@@ -290,6 +296,44 @@ class LocalPlazaTest {
         until("搜完") { plaza.now.cards.isNotEmpty() && !plaza.now.searching }
         assertEquals(emptyList<String>(), plaza.offline)
         assertTrue(noted.toString(), noted.single().startsWith("离线精标读不出来"))
+    }
+
+    /** 头一次读到一半，人又搜了别的：下一次照样读得出来，不是从此就没有了。 */
+    @Test fun beingInterruptedWhileReadingIsNotTheEnd() = runBlocking {
+        val queue = ArrayDeque<Runnable>()
+        val slow = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                queue += block
+            }
+        }
+        val local = voices(disk = slow)
+        val first = launch(start = CoroutineStart.UNDISPATCHED) { local.find("胡桃", null, CommunitySource.entries) }
+        assertEquals("正要去读", 1, queue.size)
+        first.cancel()
+        while (queue.isNotEmpty()) queue.removeFirst().run()
+        first.join()
+        val second = async(start = CoroutineStart.UNDISPATCHED) { local.find("胡桃", null, CommunitySource.entries) }
+        while (queue.isNotEmpty()) queue.removeFirst().run()
+        assertEquals(3, second.await().cards.size)
+    }
+
+    /** VoiceModels 只能搜名字再对编号：翻得到后面几页，换得了写法；没翻完不说没有，编号不一样的不拿来顶替。 */
+    @Test fun aRegisteredVoiceIsFoundByItsNumber() = runBlocking {
+        val card = IndexKit.index(rows).find(SearchReader.shared.read("胡桃"), listOf(vm)).cards.single()
+        val calls = ArrayList<Pair<String, Int>>()
+        suspend fun look(vararg phrases: String, answer: (String, Int) -> ModelScopeCatalog.SearchResult): ModelScopeCatalog.ModelCard? {
+            calls.clear()
+            return LocalLookup.find(card, phrases.toList()) { ask -> calls += ask.lane.phrase to ask.page; answer(ask.lane.phrase, ask.page) }
+        }
+        val other = found(registered("abc124")).copy(last = false)
+        assertEquals("在第二页", card.repoId, look("hutao") { _, page -> if (page == 2) found(registered("abc123")) else other }?.repoId)
+        assertEquals("换一种写法才有", card.repoId, look("hutao", "hu tao") { phrase, _ -> if (phrase == "hu tao") found(registered("abc123")) else found(registered("abc124")) }?.repoId)
+        assertEquals(listOf("hutao" to 1, "hu tao" to 1), calls)
+        assertNull("翻完了都不是它", look("hutao") { _, _ -> found(registered("abc124")) })
+        assertTrue("还有很多页，不能说没有", runCatching { look("hutao") { _, _ -> other } }.exceptionOrNull() is IOException)
+        assertEquals(LocalLookup.PAGES, calls.size)
+        val aya = checkNotNull(CharacterNames.fiction["东方Project" to "射命丸文"])
+        assertTrue("那边先写名后写姓", "aya shameimaru" in LocalLookup.phrases(aya))
     }
 
     /** 诊断报告里只记花了多久、对上几张，不记搜了什么。 */
