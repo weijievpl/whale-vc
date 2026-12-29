@@ -46,6 +46,10 @@ object ModelHubNetwork {
     private const val CONNECT_TIMEOUT_MS = 7_000
     private const val SHORT_CONNECT_TIMEOUT_MS = 4_000
     private const val READ_TIMEOUT_MS = 10_000
+
+    /** 点了「试听」是在等着听，连不上早点说。 */
+    private const val SAMPLE_CONNECT_TIMEOUT_MS = 5_000
+    private const val SAMPLE_READ_TIMEOUT_MS = 10_000
     private const val MAX_REDIRECTS = 5
     private const val SHA256 = "^[0-9a-fA-F]{64}$"
 
