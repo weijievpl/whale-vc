@@ -5490,10 +5490,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * 读 `dumpsys audio` 里的录音活动段。
      *
-     * 为什么截取 `Events log: recording activity` 之后到 `AudioDeviceBroker` 之前：
-     *   dumpsys audio 输出很长（>1000 行），全量读会拖慢轮询。
+     * 只截录音记录那一段：dumpsys audio 输出很长（>1000 行），全量读会拖慢轮询。
      *   这一段就是权威的录音事件流，实测包含 start/update/stop、
-     *   uid、包名、音频源、是否被静音。
+     *   uid、包名、音频源、是否被静音。截哪一段、标题各代怎么写，见 [InjectRecordCommandPolicy]。
      *
      * 【v0.4.13a / P0-05 修复】必须走 DeviceGuard.suExec，不能裸 `su -c`：
      *   Chaquopy 把 App 的 libc++_shared.so 注入 LD_LIBRARY_PATH，
@@ -5505,25 +5504,17 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      *   DeviceGuard.suExec 内部统一加 `unset LD_LIBRARY_PATH LD_PRELOAD LD_DEBUG`。
      */
     private fun readRecordActivity(): List<String>? {
-        val out = if (_injectMode.value == InjectMode.SHIZUKU) {
-            val command = "timeout 3 dumpsys audio 2>/dev/null | sed -n '/Events log: recording activity/,/AudioDeviceBroker/p'; rc=\$?; echo __WVC_RC__=\$rc"
-            val shellOutput = runCatching { WhaleShizukuLauncher.shellCmd(command) }.getOrNull() ?: return null
-            when (val parsed = InjectRecordCommandPolicy.parse(shellOutput)) {
-                is InjectRecordReadPolicy.Result.Success -> return parsed.lines
-                InjectRecordReadPolicy.Result.Unavailable -> return null
-            }
+        val read = if (_injectMode.value == InjectMode.SHIZUKU) {
+            val command = InjectRecordCommandPolicy.COMMAND_TELLING_STATUS
+            InjectRecordCommandPolicy.parse(runCatching { WhaleShizukuLauncher.shellCmd(command) }.getOrNull() ?: return null)
         } else {
-            val (rc, text) = runCatching {
-                DeviceGuard.suExec(
-                    "timeout 3 dumpsys audio 2>/dev/null | " +
-                        "sed -n \"/Events log: recording activity/,/AudioDeviceBroker/p\"",
-                    maxOutputBytes = 1 shl 20,
-                )
-            }.getOrNull() ?: return null
-            if (rc != 0 || !text.contains("Events log: recording activity") || !text.contains("AudioDeviceBroker")) return null
-            text
+            val (rc, text) = runCatching { DeviceGuard.suExec(InjectRecordCommandPolicy.COMMAND, maxOutputBytes = 1 shl 20) }.getOrNull() ?: return null
+            InjectRecordCommandPolicy.parse(rc, text)
         }
-        return out.lines().filter { it.contains(" rec ") }
+        return when (read) {
+            is InjectRecordReadPolicy.Result.Success -> read.lines
+            InjectRecordReadPolicy.Result.Unavailable -> return null
+        }
     }
 
     /** 注入实时吞吐（每秒刷新）。 */

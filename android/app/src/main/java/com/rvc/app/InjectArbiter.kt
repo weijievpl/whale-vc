@@ -12,6 +12,7 @@ package com.rvc.app
  *   11-10 08:23:17 rec update riid:2713367 uid:10318 src:MIC not silenced pack:com.tencent.mm
  *   11-10 08:24:27 rec update riid:2713391 uid:10327 src:MIC not silenced pack:com.sohu.inputmethod.sogou
  *   11-10 08:22:26 rec start  riid:2713239 uid:10344 src:VOICE_RECOGNITION not silenced pack:com.rvc.app
+ * Android 17 换了这一段的标题，每一行的写法没变（见 [InjectRecordCommandPolicy]）。
  * 每行都带 uid / 包名 / 音频源 / 是否被静音，且 start/update/stop 齐全 ——
  * 这就是「谁在录、什么时候停」的权威依据。
  *
