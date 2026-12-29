@@ -70,7 +70,11 @@ object PthConvert {
 
     internal fun featureDim(version: String): Int = if (version == "v2") 768 else 256
 
-    /** 只转换模型；[VoiceSource.convertIndex] 由调用方在注册前执行。 */
+    /**
+     * 只转换模型；[VoiceSource.convertIndex] 由调用方在注册前执行。
+     * T-196：[patchVoice] 不为空 = 手机里已经有同名的音色，这一趟只为给它做快速声码器。
+     * 从 .pth 里读出来的不是同一个音色、或者做不了，当场就停，不让人白等一两分钟。
+     */
     internal fun run(
         ctx: Context,
         source: VoiceSource,
@@ -79,9 +83,10 @@ object PthConvert {
         preferredTier: String = "std",
         buildBothTiers: Boolean = false,
         isCancelled: () -> Boolean = { false },
+        patchVoice: String? = null,
     ): PthImportResult? {
         require(preferredTier == "std" || preferredTier == "b50") { "preferredTier 必须为 std 或 b50" }
-        return runOnce(ctx, source.request, source.displayName, progress, onFail, preferredTier, buildBothTiers, indexFile = null, isCancelled = isCancelled) { output ->
+        return runOnce(ctx, source.request, source.displayName, progress, onFail, preferredTier, buildBothTiers, indexFile = null, isCancelled = isCancelled, patchVoice = patchVoice) { output ->
             source.open()?.use { input ->
                 copyCancellable(input, output, isCancelled)
                 true
@@ -187,6 +192,7 @@ object PthConvert {
         buildBothTiers: Boolean,
         indexFile: File?,
         isCancelled: () -> Boolean,
+        patchVoice: String? = null,
         stageInput: (java.io.OutputStream) -> Boolean,
     ): PthImportResult? {
         val appCtx = ctx.applicationContext
@@ -206,9 +212,9 @@ object PthConvert {
             }
             val key = buildKeyFor(pthSha, indexFile?.let(::sha256Of), displayName, preferredTier, buildBothTiers)
             // 请求标签与旧入口 invalidate(uri, name) 同口径，只用于清理，不参与判定。
-            result = PthInstall.convertOnce(key, "$request|$displayName") {
+            result = PthInstall.convertOnce(key, "$request|$displayName", reuse = patchVoice == null) {
                 try {
-                    convert(appCtx, displayName, work, progress, onFail, preferredTier, buildBothTiers, indexFile, isCancelled, inPth) { staged = it }
+                    convert(appCtx, displayName, work, progress, onFail, preferredTier, buildBothTiers, indexFile, isCancelled, inPth, patchVoice) { staged = it }
                         ?.copy(buildKey = key)
                 } catch (_: ImportFailed) {
                     null
@@ -239,6 +245,7 @@ object PthConvert {
         indexFile: File?,
         isCancelled: () -> Boolean,
         inPth: File,
+        patchVoice: String?,
         onStaged: (File) -> Unit,
     ): PthImportResult? {
         fun fail(reason: String, found: String? = null): Nothing {
@@ -295,6 +302,13 @@ object PthConvert {
             }
             // T-189：快速声码器的权重两档共用，跟着第一档做一次。
             val decoder = DecoderImport.start(staged, info.vocoder, info.f0 != 0, DecoderShape.of(base))
+            /** 只补快速声码器时，每收一张权重看一眼：做不成了、或者不是同一个音色，就到此为止。 */
+            fun worthGoingOn() {
+                if (patchVoice == null) return
+                decoder.problem?.let { fail(PthImportErrors.patchFailed(it)) }
+                if (decoder.voice.let { it != null && it != patchVoice }) fail(PthImportErrors.ERR_VOICE_EXISTS)
+            }
+            worthGoingOn()
             for ((tierIndex, tierAndSuffix) in tiers.withIndex()) {
                 val (tier, suffix) = tierAndSuffix
                 val tierName = if (tier == "std") "标准档" else "省电档 / 高音质档"
@@ -304,7 +318,11 @@ object PthConvert {
                 val tmp = File(work, "tmp_f32.onnx")
                 val out = File(staged, vid + suffix)
                 PthImport.build(
-                    env, plan, { sink -> PthImport.weightsToSink(pth, plan, if (tierIndex == 0) decoder.beside(sink) else sink) },
+                    env, plan,
+                    { sink ->
+                        val beside = if (tierIndex == 0) decoder.beside(sink) else sink
+                        PthImport.weightsToSink(pth, plan) { name, data, dims -> beside.onWeight(name, data, dims); worthGoingOn() }
+                    },
                     kit.tplF32(tier), kit.tplQdq(tier), cal, emb, tmp, out, threads, decoder::measured,
                 ) { _, fraction ->
                     progress(buildLabel, if (buildBothTiers) PthImportProgress.tierPercent(tierIndex, fraction) else PthTierPolicy.singleTierPercent(fraction))

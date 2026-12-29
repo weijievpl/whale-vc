@@ -78,7 +78,7 @@ internal data class ChannelTrack(
     fun failed(raw: String?): ChannelTrack {
         val said = raw.orEmpty()
         val fault = when {
-            said == InputDeadFuse.ENGINE_STARVE_REASON -> ChannelFault.ENGINE
+            said == InputDeadFuse.ENGINE_STARVE_REASON || said == StarveFuse.SWITCH_STUCK_REASON -> ChannelFault.ENGINE
             said == InputDeadFuse.INPUT_DEAD_REASON || said == BluetoothMicGuard.FUSE_REASON -> ChannelFault.MIC
             else -> ChannelFault.FAILED
         }

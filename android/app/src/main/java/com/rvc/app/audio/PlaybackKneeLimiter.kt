@@ -40,6 +40,12 @@ class PlaybackKneeLimiter(sampleRate: Int = 48_000) {
 
     fun requestReset() = reset.request()
 
+    /** T-196，播放线程调：变声停了，忘掉刚才那段话有多响；统计留着。 */
+    fun forget() {
+        level = 0f
+        gain = 1f
+    }
+
     /** 原地处理前 [length] 个采样。 */
     fun process(buffer: FloatArray, length: Int) {
         if (reset.consume()) {

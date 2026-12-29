@@ -36,5 +36,9 @@ internal object RealtimeCopy {
     fun switched(lighter: Boolean): String =
         if (lighter) "已换到省电档，变声继续；想换回来，停止变声后到设置里改" else "没能换到省电档，继续用原来那一档"
 
+    /** 换省电档时卡住了，只能停下重开。 */
+    fun stuck(connected: Boolean): String =
+        "没能换到省电档，变声停在这里了；请停止变声再重新开启" + if (connected) "。这会儿对方听到的是安静，不是你的原声" else ""
+
     private fun seconds(ms: Long): String = String.format(Locale.US, "%.1f", ms / 1000.0)
 }

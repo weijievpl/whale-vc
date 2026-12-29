@@ -129,6 +129,71 @@ class CoreSplitRealChipsTest {
         assertEquals(octaA53.big, CpuTopology.bigCoreIds(read(octaA53)))
     }
 
+    /** T-196：读不全型号的手机上，每颗核自己找线索。以前没读到型号的小核会被当成大核，生成器就绑上去了。 */
+    @Test
+    fun aLittleCoreNeverSlipsInBecauseItsModelIsMissing() {
+        fun ids(cores: List<CpuCore>) = CpuTopology.bigCoreIds(cores)
+        fun List<CpuCore>.forget(ids: IntRange, model: Boolean = true, frequency: Boolean = false, capacity: Boolean = false) = map {
+            if (it.id !in ids) it else it.copy(
+                model = if (model) null else it.model, maxFrequencyKHz = if (frequency) null else it.maxFrequencyKHz,
+                capacity = if (capacity) null else it.capacity,
+            )
+        }
+        val graded = read(sd4Gen4) { if (it.ids.first == 0) 380 else 1024 }
+        val flat = read(sd4Gen4) { 1024 }
+        val table = listOf(
+            "T-191 反例一：1–5 号没有型号" to graded.forget(1..5),
+            "T-191 反例二：0 号没有型号和频率" to graded.forget(0..0, frequency = true),
+            "算力值全一样，靠频率" to flat.forget(1..5),
+            "什么线索都没有的那颗，保守不用" to flat.forget(0..0, frequency = true, capacity = true),
+            "小核一颗型号都没读到" to graded.forget(0..5),
+            "小核的型号和算力都没有" to flat.forget(0..5, capacity = true),
+            "大核的型号没读到，靠算力" to graded.forget(6..7),
+            "大核的型号没读到，靠频率" to flat.forget(6..7),
+            "大核里有一颗没读到" to flat.forget(7..7),
+        )
+        for ((case, cores) in table) {
+            assertEquals(case, listOf(6, 7), ids(cores))
+            val plan = CpuTopology.planHomogeneousStages(cores)
+            assertEquals(case, setOf(6, 7), (plan.featCores + plan.synCores).toSet())
+        }
+    }
+
+    @Test
+    fun whatCannotBeToldIsSaidOutLoudAndUsedOnlyAsALastResort() {
+        val cores = read(sd4Gen4)
+        val blind = cores.map { if (it.id == 3) CpuCore(3, null) else it }
+        assertEquals(listOf(3), CpuTopology.split(blind).unsure.map { it.id })
+        assertTrue(CpuTopology.describe(blind).endsWith("大核=[6, 7] 小核=[0, 1, 2, 3, 4, 5] 说不准=[3]"))
+        assertEquals(emptyList<CpuCore>(), CpuTopology.split(cores).unsure)
+
+        // 同一簇共用缓存或频率的，认出一颗就等于认出整簇。
+        val paired = cores.map { if (it.id >= 6) it.copy(l2ClusterKey = "l2:6-7") else it.copy(l2ClusterKey = "l2:0-5") }
+        val oneOfEach = paired.map { if (it.id in listOf(2, 7)) CpuCore(it.id, null, it.l2ClusterKey) else it }
+        assertEquals(listOf(6, 7), CpuTopology.bigCoreIds(oneOfEach))
+        assertEquals(emptyList<CpuCore>(), CpuTopology.split(oneOfEach).unsure)
+
+        // 认得出的全是小核，剩下两颗一点线索都没有：也只能是它们，但要写清楚说不准。
+        val onlyLittleKnown = cores.map { if (it.id >= 6) CpuCore(it.id, null) else it }
+        assertEquals(listOf(6, 7), CpuTopology.bigCoreIds(onlyLittleKnown))
+        assertTrue(CpuTopology.describe(onlyLittleKnown).endsWith("说不准=[6, 7]"))
+
+        // 只有一颗读得到频率，不能因为「它最快」就只用它。
+        assertEquals((0..7).toList(), CpuTopology.bigCoreIds((0..7).map { CpuCore(it, if (it == 0) 1_958_400L else null) }))
+    }
+
+    /** 大核的算力值没读到时，读到的里面最高的那个不是满分：小核不能互相比着比成大核。 */
+    @Test
+    fun halfReadCapacitiesNeverPromoteTheLittleCores() {
+        val cores = listOf(
+            CpuCore(0, 1_958_400L, "l2:0", null, 330), CpuCore(1, 1_958_400L, "l2:1", null, 380),
+            CpuCore(2, 2_304_000L, "l2:2", 0x41D41, null), CpuCore(3, 2_304_000L, "l2:3", 0x41D41, null),
+        )
+        assertEquals(listOf(2, 3), CpuTopology.bigCoreIds(cores))
+        assertEquals("大核的型号也没读到，靠频率", listOf(2, 3), CpuTopology.bigCoreIds(cores.map { it.copy(model = null) }))
+        assertEquals("读全了，照样是这两颗", listOf(2, 3), CpuTopology.bigCoreIds(cores.map { it.copy(model = null, capacity = it.capacity ?: 1024) }))
+    }
+
     @Test
     fun halfWrittenCpuInfoIsIgnoredPerCore() {
         val text = "processor : 0\nCPU implementer : 0x41\nCPU part : 0xd05\n\nprocessor : 1\nCPU part : 0xd41\n\n" +

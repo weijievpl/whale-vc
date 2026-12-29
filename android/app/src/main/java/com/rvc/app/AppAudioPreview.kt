@@ -56,8 +56,8 @@ object AppAudioPreview {
     /** Native output and playback quantum: 20ms @48k. */
     private const val PLAY_BLOCK = 960
     private const val PLAY_BLOCK_NANOS = 20_000_000L
-    /** 换引擎时等旧的把模型放完，最多这么久；还没放完新的自己会等额度。 */
-    private const val RETIRE_WAIT_MS = 6_000L
+    /** 换引擎时等旧的把模型放完，最多这么久；还没放完就不开新的，两台挤在一起内存不够（T-196）。 */
+    private const val RETIRE_WAIT_MS = 15_000L
 
     @Volatile private var running = false
     @Volatile var localPlaybackGain: Float = 1.0f
@@ -78,6 +78,8 @@ object AppAudioPreview {
         val input: InputSpscRing = InputSpscRing(),
         val output: OutputSpscRing = OutputSpscRing(),
     ) {
+        /** 引擎写、播放线程读，都从这里过：没有引擎该出声时送出去的是真正的静音。 */
+        val outlet = VoiceOutlet(output)
         val rackConfig = RackConfigMailbox()
         @Volatile var stopping = false
         val fatalReported = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -91,7 +93,7 @@ object AppAudioPreview {
         @Volatile var hopSamples = 14_400
         /** 正在出声的那台引擎的座位：换引擎、暂停都经过它。 */
         @Volatile var seat: com.rvc.app.nativeengine.EngineHandover<NativeRvcEngine>? = null
-        /** 每台引擎的线程全退出、模型放完，对应的那把锁就开。 */
+        /** 每台引擎的线程全退出、模型放完，对应的那把锁就开。它也是这台引擎进 [outlet] 的票。 */
         val exits = java.util.concurrent.ConcurrentHashMap<NativeRvcEngine, java.util.concurrent.CountDownLatch>()
         /** 系统最近一次报的热状态：换上来的引擎要接着知道。 */
         @Volatile var thermalStatus = 0
@@ -614,13 +616,16 @@ object AppAudioPreview {
                 // 合成线程上来的：换档和暂停都只是记一笔、另开线程去做，当场返回。
                 val pressure = if (strain == null) null else object : com.rvc.app.nativeengine.StrainListener {
                     override fun measured(workMs: Long, blockMs: Int) = strain.measured(workMs, blockMs)
-                    override fun eased(step: com.rvc.app.nativeengine.Relief) {
-                        when (step) {
+                    override fun take(step: com.rvc.app.nativeengine.Relief): com.rvc.app.nativeengine.ReliefReply {
+                        val seat = tripleSession.seat ?: return com.rvc.app.nativeengine.ReliefReply.LATER
+                        val reply = when (step) {
                             // 先说「正在换」再动手：换得快时，「换好了」不能抢在它前面。
-                            com.rvc.app.nativeengine.Relief.POWER_SAVE -> tripleSession.seat?.switchToLighter { strain.eased(step) }
-                            com.rvc.app.nativeengine.Relief.PAUSE -> if (tripleSession.seat?.pause() == true) strain.eased(step)
-                            else -> strain.eased(step)
+                            com.rvc.app.nativeengine.Relief.POWER_SAVE -> return seat.switchToLighter { strain.eased(step) }
+                            com.rvc.app.nativeengine.Relief.PAUSE -> seat.pause()
+                            else -> com.rvc.app.nativeengine.ReliefReply.TAKEN
                         }
+                        if (reply == com.rvc.app.nativeengine.ReliefReply.TAKEN) strain.eased(step)
+                        return reply
                     }
                 }
                 val reliefLog = com.rvc.app.nativeengine.ReliefLog()
@@ -630,8 +635,9 @@ object AppAudioPreview {
                         config = wanted,
                         filesDir = context.filesDir,
                         onOutput = { output ->
-                            // Native synExec callback is the only output-ring writer（换引擎时旧的线程全退了才开新的）.
-                            val written = tripleSession?.output?.write(output) ?: 0
+                            // 已经暂停、或者被换掉的那台，迟到的这一段一个样本都不收，也不算它出过声。
+                            val written = tripleSession.outlet.write(gone, output)
+                            if (written == VoiceOutlet.REFUSED) return@NativeRvcEngine 0
                             steps.firstOutput()
                             engineProduced += output.size.toLong()
                             if (output.isNotEmpty()) {
@@ -1022,13 +1028,15 @@ object AppAudioPreview {
                         return EngineStartFailure.tierPreflight(ready.generatorFrames(ready.generatorFor(saving)), saving) == null
                     }
 
-                    override fun retire(engine: NativeRvcEngine) {
+                    override fun onAir(engine: NativeRvcEngine?) = tripleSession.outlet.admit(engine?.let { tripleSession.exits[it] })
+
+                    override fun retire(engine: NativeRvcEngine): Boolean {
                         val (nowDir, nowVoice) = engine.voiceNow()
                         dir = nowDir
                         voice = nowVoice
                         f0 = if (engine.f0BackendName() == "FCPE") 1 else 0
                         engine.stop(silent = true)
-                        tripleSession.exits[engine]?.await(RETIRE_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                        return tripleSession.exits[engine]?.await(RETIRE_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS) ?: true
                     }
 
                     override fun create(lighter: Boolean): NativeRvcEngine = engineFor(
@@ -1048,13 +1056,21 @@ object AppAudioPreview {
                         engine.onThermalStatus(tripleSession.thermalStatus)
                         com.rvc.app.audio.PitchRangeSession.forRole(dir)?.let(engine::updateRoleRange)
                         AudioTimelineTelemetry.shared.updateSessionTier(if (lighter) NativeEngineConfig.Tier.POWER_SAVE else tier)
-                        core.logNative("[relief] 已接上新引擎 lighter=$lighter")
+                        if (!lighter) reliefLog.undone(com.rvc.app.nativeengine.Relief.POWER_SAVE)
+                        core.logNative("[relief] 已接上新引擎 lighter=$lighter，拒收旧引擎迟到的 ${tripleSession.outlet.refused} 段")
                         strain?.switched(lighter)
                     }
 
                     override fun kept() {
+                        reliefLog.undone(com.rvc.app.nativeengine.Relief.POWER_SAVE)
                         core.logNative("[relief] 备不出省电档要用的模型，继续用原来那一档")
                         strain?.switched(false)
+                    }
+
+                    override fun stuck() {
+                        reliefLog.undone(com.rvc.app.nativeengine.Relief.POWER_SAVE)
+                        core.logNative("[relief] 等了 ${RETIRE_WAIT_MS / 1000} 秒旧引擎还没退干净，不再开新的，继续送静音")
+                        strain?.stuck()
                     }
 
                     override fun failed(error: Throwable) {
@@ -1664,6 +1680,7 @@ object AppAudioPreview {
                     val rms = kotlin.math.sqrt(s / n)
                     inputLevel = rms.toFloat()
                     val fuseGen = VirtualMicEngine.runningGeneration()
+                    inputDeadFuse.held = seat.paused
                     if (inputDeadFuse.onBlock(silent = pk < 1e-4, injectGen = fuseGen)) {
                         releaseInjectAsync(
                             context, core,
@@ -1902,9 +1919,12 @@ object AppAudioPreview {
                         )
                         if (staleSamples > 0) sess.output.discardOldest(staleSamples)
                     }
-                    val readSamples = sess.output.read(playBuf, 0, playBuf.size)
-                    val ringUnderran = readSamples < playBuf.size
-                    AudioMixBus.mixInPlace(playBuf, playBuf.size, seat.current?.lagP50Ms ?: 0L)
+                    val readSamples = sess.outlet.read(playBuf)
+                    // T-196：暂停、正在换引擎时这一块是真正的静音，不算断了一次，也不许垫麦克风来的环境音。
+                    val voiced = readSamples != VoiceOutlet.SILENT
+                    if (!voiced) outputLevel = 0f
+                    val ringUnderran = voiced && readSamples < playBuf.size
+                    AudioMixBus.mixInPlace(playBuf, playBuf.size, seat.current?.lagP50Ms ?: 0L, voiced)
                     // T-117：收录最终成品（零分配、不取锁）；回听时不收，免得静音把片段顶掉。
                     if (replaying) replayWriter.skip() else replayWriter.write(playBuf, playBuf.size)
                     val localGain = localOutputGain()
@@ -2024,14 +2044,8 @@ object AppAudioPreview {
         onStatus("三线程原生音频管线已启动")
 
         var fed = seat.current
-        var hop = FloatArray(sess.hopSamples)
-        var hopLen = 0
-        var breaksHeard = 0L
-        var nextHopAt = 0L
-        var lastOutputCount = engineProduced
-        var lastOutputAtNs = SystemClock.elapsedRealtimeNanos()
-        var starvationReleased = false
-        val starveTimeoutNs = 5_000_000_000L
+        val hops = HopAssembler(sess.hopSamples)
+        val starve = StarveFuse()
         try {
             while (!sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
                 // T-130：采集线程说连着蓝牙却一直全零，请这里看一眼现场（系统查询不能放进采集 / 播放线程）。
@@ -2039,20 +2053,22 @@ object AppAudioPreview {
                 if (lookTicket != 0) bluetoothMic.answer(lookTicket, lookAtSilentMic(context, activeLocalRecRef.get()?.live))
                 val nowNs = SystemClock.elapsedRealtimeNanos()
                 // T-187：正在换引擎、或者已经暂停：没有声音是预料之中的，别把通道关掉让对方听到原声。
-                if (seat.quiet(nowNs)) lastOutputAtNs = nowNs
-                val producedNow = engineProduced
-                if (producedNow != lastOutputCount) {
-                    lastOutputCount = producedNow
-                    lastOutputAtNs = nowNs
-                    starvationReleased = false
-                } else if (!starvationReleased && nowNs - lastOutputAtNs >= starveTimeoutNs && VirtualMicEngine.isRunning()) {
-                    starvationReleased = true
-                    val reason = "[starve] 原生引擎连续 5s 零输出"
-                    releaseInjectAsync(
-                        context, core, reason,
-                        VirtualMicEngine.runningGeneration(), InputDeadFuse.ENGINE_STARVE_REASON,
-                    )
-                    onStatus("$reason —— 已自动关闭注入并恢复原始麦克风。")
+                when (starve.onTick(nowNs, engineProduced, seat.quiet(nowNs), seat.switching, VirtualMicEngine.isRunning())) {
+                    StarveFuse.Verdict.FINE -> Unit
+                    StarveFuse.Verdict.ENGINE_SILENT -> {
+                        val reason = "[starve] 原生引擎连续 5s 零输出"
+                        releaseInjectAsync(
+                            context, core, reason,
+                            VirtualMicEngine.runningGeneration(), InputDeadFuse.ENGINE_STARVE_REASON,
+                        )
+                        onStatus("$reason —— 已自动关闭注入并恢复原始麦克风。")
+                    }
+                    StarveFuse.Verdict.SWITCH_STUCK -> {
+                        releaseInjectAsync(
+                            context, core, "[starve] 换省电档超时", VirtualMicEngine.runningGeneration(), StarveFuse.SWITCH_STUCK_REASON,
+                        )
+                        onStatus(StarveFuse.SWITCH_STUCK_REASON)
+                    }
                 }
                 if (sess.input.bufferedSlots() >= 32) sess.input.skipOldest()
                 val n = sess.input.poll(inferBuf)
@@ -2064,32 +2080,21 @@ object AppAudioPreview {
                 if (engine !== fed) {
                     // 换上来的那台一段的长度可能不一样，从头攒；中间没有引擎时录到的丢掉，不攒成一堆旧话。
                     fed = engine
-                    hopLen = 0
                     if (engine != null) {
-                        hop = FloatArray(engine.tierBlockMsSnapshot() * INPUT_RATE / 1000)
-                        sess.hopSamples = hop.size
+                        sess.hopSamples = engine.tierBlockMsSnapshot() * INPUT_RATE / 1000
+                        hops.restart(sess.hopSamples)
                     }
                 }
+                // T-189：录音缺了一截，声码器不能接着上一段算；T-196：缺口之前攒的半段也不要了，不和后面的拼成一段。
+                if (hops.broke(sess.input.breaks)) engine?.captureBroken()
                 if (engine == null) continue
                 var off = 0
                 while (off < n) {
-                    val take = minOf(hop.size - hopLen, n - off)
-                    System.arraycopy(inferBuf, off, hop, hopLen, take)
-                    hopLen += take
-                    off += take
-                    if (hopLen == hop.size) {
-                        // Use System.nanoTime() so submitHop and NativeRvcEngine share CLOCK_MONOTONIC
-                        // (fixes -56 min boot-vs-monotonic clock skew after device sleep).
-                        nextHopAt = System.nanoTime()
-                        // T-189：这一段里或者它前面缺了一截，声码器不能接着上一段算。
-                        if (sess.input.breaks != breaksHeard) {
-                            breaksHeard = sess.input.breaks
-                            engine.captureBroken()
-                        }
-                        // 审查 B07：直传 hop——引擎在 submitHop 内同步拷进历史窗口、异步闭包只用长度，返回后即可复写。
-                        engine.submitHop(hop, nextHopAt)
-                        hopLen = 0
-                    }
+                    off += hops.take(inferBuf, off, n)
+                    // Use System.nanoTime() so submitHop and NativeRvcEngine share CLOCK_MONOTONIC
+                    // (fixes -56 min boot-vs-monotonic clock skew after device sleep).
+                    // 审查 B07：直传整段——引擎在 submitHop 内同步拷进历史窗口、异步闭包只用长度，返回后即可复写。
+                    hops.whole()?.let { engine.submitHop(it, System.nanoTime()) }
                 }
             }
         } finally {

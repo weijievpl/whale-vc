@@ -68,6 +68,8 @@ internal class DecoderPack(private val shape: DecoderShape, private val file: Fi
     private val preBiasAt: Long
     private val size: Long
     private var voice: ByteArray? = null
+    /** 认音色的那张权重收到了没有，收到了是哪个音色的；口径同 [Opened.voice]。 */
+    internal val voiceSoFar: String? get() = voice?.joinToString("") { "%02x".format(it) }
 
     init {
         var at = halvesAt(shape)

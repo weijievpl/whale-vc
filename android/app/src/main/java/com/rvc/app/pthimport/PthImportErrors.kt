@@ -18,6 +18,9 @@ object PthImportErrors {
     const val ERR_TEMPLATE_MISSING = "安装包不完整，请重新安装鲸变"
     const val ERR_VOICE_EXISTS = "你已经有同名的音色了，原来的没动；要换成这一个，先删掉原来的"
 
+    /** T-196：同名的那个好好的，本来想给它补上快速声码器，没补成。 */
+    fun patchFailed(why: String?): String = "你已经有这个音色了，原来的没动；快速声码器没补上：${PlainWords.reason(why)}"
+
     /** 不管是哪一步发现转不成，给用户的都是这一句；查到的原因另外记进诊断报告。 */
     const val ERR_CONVERT = "转换中途出错，请再试一次"
     const val ERR_BAD_RESULT = "转换出来的音色用不了，请换一个 .pth 试试"

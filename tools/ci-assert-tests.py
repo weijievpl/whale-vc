@@ -265,7 +265,8 @@ import xml.etree.ElementTree as ET
 # T-189 PR 2：导入时做两档共用的半精度权重、装不下就记原因、旧音色重新导入只多一个文件、前半张图切得干净
 # T-189 PR 3：实时引擎接上快速声码器，分块和整段对得上、七种断开之后逐位等于全新的、准入与回退、报告说明走哪条路
 # T-192：特征按 ORT 真实给法（普通内存）喂也解得出、NPU 没用起来不挡快速声码器、没开 NPU 不说回退
-DEFAULT_MIN_TESTS = 3224
+# T-196 PR 1：暂停和换引擎时只送静音、记录坏了的音色不被盖掉、只补快速声码器、断口不拼、被拒的暂停能再来、不认识的核不当大核
+DEFAULT_MIN_TESTS = 3255
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

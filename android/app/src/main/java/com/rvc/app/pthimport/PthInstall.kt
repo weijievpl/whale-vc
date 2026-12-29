@@ -11,6 +11,8 @@ package com.rvc.app.pthimport
  * 完整许可证见仓库根目录 LICENSE。
  */
 
+import com.rvc.app.ArchivePathSafety
+import com.rvc.app.RoleRegistrationPolicy
 import com.rvc.app.SafeZipInstaller
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -62,9 +64,11 @@ internal object PthInstall {
      * 同一份内容（.pth / 索引摘要、角色 ID、配方、导出器修订完全一致）只转换一次。
      * [request] 只用来兼容旧的 `invalidate(uri, name)`，不参与判定：同 URI 换了权重 / 索引 / 档位就是新键。
      * 命中时重验文件与摘要（[resolveBuilt]），任何不符都当未命中重新转换。
+     * [reuse] = false：给已经装好的音色补东西，要的是新做出来的那一份；命中只会给回装好的那个文件夹，里面没有要补的。
      */
-    fun convertOnce(key: BuildKey, request: String, work: () -> PthImportResult?): PthImportResult? {
+    fun convertOnce(key: BuildKey, request: String, reuse: Boolean = true, work: () -> PthImportResult?): PthImportResult? {
         synchronized(conversion) {
+            if (!reuse) return work()
             byRequest[request] = key
             built[key]?.let { entry ->
                 resolveBuilt(entry)?.let { return it }
@@ -148,8 +152,21 @@ internal object PthInstall {
         }
     }
 
+    private val backupName = Regex("""\.backup-(.+)-\d{13}""")
+
+    /**
+     * T-196：[id] 这个名字底下有没有用户的东西。文件夹里只要有内容就算，记录认不认得出来都一样；
+     * 旧音色还躺在备份里没放回来的也算。空文件夹不算。
+     */
+    internal fun occupied(rolesDir: File, id: String): Boolean {
+        fun holdsSomething(dir: File) = dir.exists() && dir.list()?.isEmpty() != true
+        return holdsSomething(File(rolesDir, id)) ||
+            rolesDir.listFiles { f -> backupName.matchEntire(f.name)?.groupValues?.get(1) == id }.orEmpty().any(::holdsSomething)
+    }
+
+    /** 换上去，返回最后装在哪个名字底下：那个名字已经有东西时会另起一个，见 [recover]。 */
     @Synchronized
-    fun publish(rolesDir: File, staged: File, vid: String) {
+    fun publish(rolesDir: File, staged: File, vid: String): String {
         require(voiceId.matches(vid)) { "非法音色 id：$vid" }
         require(staged.isDirectory) { "暂存目录不存在：${staged.name}" }
         require(staged.canonicalFile.parentFile == rolesDir.canonicalFile) { "暂存目录必须直接位于目标目录内" }
@@ -161,18 +178,21 @@ internal object PthInstall {
         recover(rolesDir)
         File(staged, MARKER_NAME).writeText(vid)
         Files.move(staged.toPath(), File(rolesDir, READY_DIR_NAME).toPath(), ATOMIC_MOVE)
-        recover(rolesDir)
-        runCatching { File(File(rolesDir, vid), MARKER_NAME).delete() }
+        return recover(rolesDir) ?: vid
     }
 
+    /**
+     * 上次提交到一半的包接着装完，返回装在哪个名字底下；没有这样的包返回 null。
+     * T-196：那个名字底下已经有东西就另起一个，绝不盖上去——原来的记录坏了、丢了，里面的模型和封面也还是用户的。
+     */
     @Synchronized
-    fun recover(rolesDir: File) {
+    fun recover(rolesDir: File): String? {
         val cutoff = System.currentTimeMillis() - STALE_STAGE_AGE_MS
         rolesDir.listFiles { file -> file.isDirectory && file.name.startsWith(STAGE_PREFIX) }
             ?.filter { it.lastModified() <= cutoff }
             ?.forEach { runCatching { it.deleteRecursively() } }
         val ready = File(rolesDir, READY_DIR_NAME)
-        if (!ready.isDirectory) return
+        if (!ready.isDirectory) return null
         val marker = File(ready, MARKER_NAME)
         val vid = if (marker.isFile) {
             marker.readText().trim().also { check(voiceId.matches(it)) { "已提交的音色标记无效" } }
@@ -181,7 +201,7 @@ internal object PthInstall {
             if (fromManifest == null) {
                 if (ready.list()?.isEmpty() == true) {
                     Files.delete(ready.toPath())
-                    return
+                    return null
                 }
                 throw IllegalStateException("无法识别的已提交导入包：${ready.name}（既无 voice 标记又无合法 manifest.json），请手动处理")
             }
@@ -191,10 +211,40 @@ internal object PthInstall {
             check(f.isFile && f.length() > 0) { "缺少已转换的生成器 ${f.name}" }
         }
         check(File(ready, "manifest.json").isFile) { "已提交包缺少 manifest.json" }
-        val dest = File(rolesDir, vid)
-        val backup = File(rolesDir, ".backup-$vid-${System.currentTimeMillis()}")
+        val id = if (occupied(rolesDir, vid)) freeId(rolesDir, vid) else vid
+        if (id != vid) renameTo(File(ready, "manifest.json"), id)
+        val dest = File(rolesDir, id)
+        val backup = File(rolesDir, ".backup-$id-${System.currentTimeMillis()}")
         SafeZipInstaller.promoteDirectoryTransactionally(staging = ready, destination = dest, backup = backup)
         runCatching { File(dest, MARKER_NAME).delete() }
+        return id
+    }
+
+    /** 占着 [base] 的东西不动，给新来的找一个空着的名字。 */
+    internal fun freeId(rolesDir: File, base: String): String = RoleRegistrationPolicy.uniqueId(roomForSuffix(base)) { candidate ->
+        runCatching { ArchivePathSafety.validateModelId(candidate) }.isFailure || File(rolesDir, candidate).exists() || occupied(rolesDir, candidate)
+    }
+
+    /** 名字本来就顶到长度上限的，先让出「_99」的位置，按整个字往回收。 */
+    private fun roomForSuffix(base: String): String {
+        val limit = ArchivePathSafety.MAX_MODEL_ID_UTF8_BYTES - "_${RoleRegistrationPolicy.MAX_SUFFIX}".length
+        var end = base.length
+        while (end > 0 && base.substring(0, end).toByteArray(Charsets.UTF_8).size > limit) end = base.offsetByCodePoints(end, -1)
+        return base.substring(0, end)
+    }
+
+    /**
+     * 把记录里的名字改成 [id]，模型文件不改名。整个文件一次换掉：换之前被杀掉，下次从头来过；
+     * 换之后被杀掉，提交标记上还是原来的名字，下次会再走到这里，算出来的结果一样。
+     */
+    internal fun renameTo(manifest: File, id: String) {
+        val json = JSONObject(readBounded(manifest, MAX_MANIFEST_BYTES).toString(Charsets.UTF_8))
+        val old = json.optString("model_id")
+        if (json.optString("name").let { it.isBlank() || it == old }) json.put("name", id)
+        json.put("model_id", id)
+        val written = File(manifest.parentFile, "manifest.json.tmp")
+        written.outputStream().use { it.write(json.toString().toByteArray(Charsets.UTF_8)); it.fd.sync() }
+        Files.move(written.toPath(), manifest.toPath(), ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
     }
 
     private fun readManifestModelId(manifestFile: File): String {

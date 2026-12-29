@@ -142,6 +142,12 @@ class VariantContractTest {
             assertEquals("solo_2", hit!!.vid)
             assertEquals(File(final, "solo_2_stream_qdq.onnx"), hit.generatorStd)
             assertEquals(1, runs)
+            // 给装好的音色补快速声码器：要新做的那一份，给回装好的文件夹就没东西可补了。
+            val fresh = result.copy(generatorStd = File(roles, ".pth-stage-solo-2/solo_stream_qdq.onnx"))
+            assertEquals(fresh, PthInstall.convertOnce(key, "req|solo", reuse = false) { runs++; fresh })
+            assertEquals(2, runs)
+            assertEquals("补的那一趟不顶掉原来记着的", "solo_2", PthInstall.convertOnce(key, "req|solo") { runs++; null }?.vid)
+            assertEquals(2, runs)
             PthInstall.invalidate(key)
         } finally {
             roles.deleteRecursively()
@@ -244,7 +250,7 @@ class VariantContractTest {
         assertFalse("文件入口不再按路径 / 时间戳拼键", convert.contains("lastModified()}"))
         val vm = src("RvcViewModel.kt")
         assertTrue(vm.contains("converted.buildKey?.let { PthInstall.bindFinal(it, finalId) }"))
-        assertTrue("提示用最终 ID", vm.contains("return finalId to warning"))
+        assertTrue("提示用最终 ID", vm.contains("return VoiceDone(finalId, "))
         assertTrue(src("ModelHubNetwork.kt").contains("converted.buildKey?.let { com.rvc.app.pthimport.PthInstall.bindFinal(it, finalId) }"))
     }
 }

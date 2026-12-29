@@ -105,7 +105,7 @@ class RealtimeThreadIsolationSourceGuardTest {
             }
         }
         assertFalse("推理线程不再逐块复制 hop（每标准块 57,600 B）", preview.contains("hop.copyOf()"))
-        assertTrue(preview.contains("engine.submitHop(hop, nextHopAt)"))
+        assertTrue(preview.contains("hops.whole()?.let { engine.submitHop(it, "))
     }
 
     @Test fun sessionResetIsRequestedOnlyByTheOwningSession() {

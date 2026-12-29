@@ -61,44 +61,64 @@ internal object CpuTopology {
     /** 算力不到最强核一半的算小核；只在型号认不出时用。 */
     const val LITTLE_CORE_BELOW_PERCENT_OF_CAPACITY = 50
 
-    /** 小核 [little] 和离最快核太远的能效核都不在 [big] 里。 */
-    data class CoreSplit(val big: List<CpuCore>, val little: List<CpuCore>, val basis: CoreBasis)
+    /** 内核给最强的那颗核打的分。有几颗没读到时，不能拿读到的里面最高的当满分。 */
+    const val FULL_CAPACITY = 1024
+
+    /** 小核 [little] 和离最快核太远的能效核都不在 [big] 里。[unsure] 是什么线索都没有的，见 [split]。 */
+    data class CoreSplit(val big: List<CpuCore>, val little: List<CpuCore>, val basis: CoreBasis, val unsure: List<CpuCore> = emptyList())
 
     /**
      * 分大小核。先认型号：A55 标多高的频率都是小核。型号认不出再看内核给的算力值，都没有才看频率。
      *
      * T-187：以前只看频率，“达到最快核 85%”就算大核。骁龙 4 Gen 4 的 A55 是 1,958,400，A78 是 2,304,000 kHz，
      * 正好 85.000%，八颗核全成了大核，生成器被绑到小核上。Helio G99、天玑 700 这类（A55 标到大核的九成）同样中招。
+     *
+     * T-196：一颗一颗地认。以前只要有一颗认出是小核，其余没读到型号的就全当大核。现在没读到型号的那颗自己看算力值，
+     * 再看频率，再看和它同一簇的是什么；都没有就算说不准，不拿它跑重活。一颗大核都认不出来时，才用说不准的那些。
      */
     fun split(cores: List<CpuCore>): CoreSplit {
-        val strongest = cores.mapNotNull { it.capacity }.maxOrNull()
-        val basis = when {
-            cores.isEmpty() -> CoreBasis.FREQUENCY
-            cores.any { CoreModels.isLittle(it.model) } && cores.any { !CoreModels.isLittle(it.model) } -> CoreBasis.MODEL
-            cores.all { CoreModels.isPerformance(it.model) } -> CoreBasis.MODEL
-            strongest != null && cores.all { it.capacity != null } && cores.any { it.capacity != strongest } -> CoreBasis.CAPACITY
-            else -> CoreBasis.FREQUENCY
+        val strongest = (cores.mapNotNull { it.capacity }.maxOrNull() ?: 0).let { if (cores.all { core -> core.capacity != null }) it else maxOf(it, FULL_CAPACITY) }
+        val graded = cores.any { it.capacity != null && it.capacity != strongest }
+        // 八颗都是小核的芯片，型号分不出快慢。
+        val onlyLittle = cores.all { CoreModels.isLittle(it.model) }
+        val frequencies = cores.mapNotNull { it.maxFrequencyKHz }
+        val highest = frequencies.maxOrNull() ?: 0L
+        val lowest = frequencies.minOrNull() ?: 0L
+        val fastestLittle = if (onlyLittle) 0L else cores.filter { CoreModels.isLittle(it.model) }.mapNotNull { it.maxFrequencyKHz }.maxOrNull() ?: 0L
+
+        fun byModel(core: CpuCore): Boolean? = when {
+            onlyLittle -> null
+            CoreModels.isLittle(core.model) -> false
+            CoreModels.isPerformance(core.model) -> true
+            else -> null
         }
-        val highest = cores.mapNotNull { it.maxFrequencyKHz }.maxOrNull()
-        val lowest = cores.mapNotNull { it.maxFrequencyKHz }.minOrNull()
-        fun fastEnough(core: CpuCore): Boolean {
-            val frequency = core.maxFrequencyKHz ?: return true
-            if (highest == null || lowest == null) return true
-            if (frequency * 100 < highest * LITTLE_CORE_BELOW_PERCENT_OF_MAX) return false
-            if (basis != CoreBasis.FREQUENCY) return true
-            // 只剩频率可看：不到 2.25 GHz 又是全机最慢的一档，就是小核，离最快核再近也不算。
+        fun byCapacity(core: CpuCore): Boolean? =
+            if (graded) core.capacity?.let { it * 100 >= strongest * LITTLE_CORE_BELOW_PERCENT_OF_CAPACITY } else null
+        fun byFrequency(core: CpuCore): Boolean? {
+            val frequency = core.maxFrequencyKHz ?: return null
+            // 读到的都一样、又有几颗没读到：说「它最快」没有意义。
+            if (highest == lowest && frequencies.size < cores.size) return null
+            if (frequency <= fastestLittle) return false
+            // 不到 2.25 GHz 又是全机最慢的一档，就是小核，离最快核再近也不算。
             return frequency >= BIG_CORE_MIN_KHZ || frequency == highest ||
                 (frequency > lowest && frequency * 100 >= highest * BIG_CORE_MIN_PERCENT_OF_MAX)
         }
-        val big = cores.filter { core ->
-            val able = when (basis) {
-                CoreBasis.MODEL -> !CoreModels.isLittle(core.model)
-                CoreBasis.CAPACITY -> (core.capacity ?: 0) * 100 >= (strongest ?: 0) * LITTLE_CORE_BELOW_PERCENT_OF_CAPACITY
-                CoreBasis.FREQUENCY -> true
-            }
-            able && fastEnough(core)
-        }.sortedBy { it.id }
-        return CoreSplit(big, cores.filter { it !in big }.sortedBy { it.id }, basis)
+        fun tooSlow(core: CpuCore): Boolean =
+            core.maxFrequencyKHz.let { it != null && it * 100 < highest * LITTLE_CORE_BELOW_PERCENT_OF_MAX }
+
+        val told = cores.associate { core -> core.id to (byModel(core) ?: byCapacity(core) ?: byFrequency(core))?.let { it && !tooSlow(core) } }
+        fun verdict(core: CpuCore): Boolean? = told[core.id]
+            ?: cores.firstOrNull { it.l2ClusterKey != null && it.l2ClusterKey == core.l2ClusterKey && told[it.id] != null }?.let { told[it.id] }
+
+        val sorted = cores.sortedBy { it.id }
+        val unsure = sorted.filter { verdict(it) == null }
+        val big = sorted.filter { verdict(it) == true }.ifEmpty { unsure }
+        val basis = when {
+            cores.any { byModel(it) != null } -> CoreBasis.MODEL
+            graded -> CoreBasis.CAPACITY
+            else -> CoreBasis.FREQUENCY
+        }
+        return CoreSplit(big, sorted.filter { it !in big }, basis, unsure)
     }
 
     /** Performance-class cores ordered by CPU ID; see [split]. */
@@ -112,7 +132,8 @@ internal object CpuTopology {
             "cpu${core.id}:${core.maxFrequencyKHz?.div(1000L) ?: "?"}M" +
                 (CoreModels.name(core.model)?.let { "/$it" } ?: "") + (core.capacity?.let { "/算力$it" } ?: "")
         }
-        return "$each | 识别依据=${split.basis.label} 大核=${split.big.map { it.id }} 小核=${split.little.map { it.id }}"
+        return "$each | 识别依据=${split.basis.label} 大核=${split.big.map { it.id }} 小核=${split.little.map { it.id }}" +
+            if (split.unsure.isEmpty()) "" else " 说不准=${split.unsure.map { it.id }}"
     }
 
     fun bigCoreIds(cores: List<CpuCore>): List<Int> = bigCores(cores).map { it.id }

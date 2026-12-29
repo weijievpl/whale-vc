@@ -189,7 +189,7 @@ class ModelPassportTest {
     @Test fun theCardOpensAfterAnImportAndFromTheMenu() {
         val vm = src("RvcViewModel.kt")
         val single = vm.substringAfter("fun importPth(uri: Uri, indexUri: Uri?, displayName: String) {").substringBefore("fun cancelPthImport()")
-        assertTrue("先刷新列表再找它", single.indexOf("refreshRoles().join()") in 0 until single.indexOf("showImported(result.first)"))
+        assertTrue("先刷新列表再找它", single.indexOf("refreshRoles().join()") in 0 until single.indexOf("showImported(result.id)"))
         val screen = src("GlassRealModelScreen.kt")
         assertTrue(screen.contains("onShowPassport = { passportOf = role },") && screen.contains("onUse = if (role.modelId == currentRole) null else {"))
         val menu = src("GlassModelLibrary.kt").substringAfter("internal fun RoleCardMenuDialog(")

@@ -201,7 +201,7 @@ class PrBAudioStabilityPolicyTest {
             return candidates.firstOrNull { it.isFile }?.readText() ?: error("missing $rel")
         }
         val preview = source("AppAudioPreview.kt")
-        assertTrue("submitHop 必须使用与 NativeRvcEngine 同源的 System.nanoTime()", preview.contains("nextHopAt = System.nanoTime()"))
+        assertTrue("submitHop 必须使用与 NativeRvcEngine 同源的 System.nanoTime()", preview.contains("engine.submitHop(it, System.nanoTime())"))
         assertTrue("rvc-playback 必须等待起播预充后再 track.play()", preview.contains("PlaybackPacingPolicy.shouldFinishPreRoll("))
         assertTrue("rvc-playback 必须使用单时钟节拍策略", preview.contains("PlaybackPacingPolicy.computeParkNanos("))
 
