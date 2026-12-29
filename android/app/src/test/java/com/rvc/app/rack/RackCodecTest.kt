@@ -102,7 +102,7 @@ class RackCodecTest {
 
     companion object {
         /** 和界面存的是同一组键。 */
-        fun save(prefs: MemoryPrefs, p: EchidnaRack.Params) {
+        internal fun save(prefs: MemoryPrefs, p: EchidnaRack.Params) {
             val edit = prefs.edit()
                 .putBoolean("rack_enabled", p.masterEnabled)
                 .putBoolean("rack_hpf_on", p.highpassOn).putFloat("rack_hpf_hz", p.highpassHz)
