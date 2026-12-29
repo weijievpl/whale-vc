@@ -12,6 +12,7 @@ import com.rvc.app.OfflineLeaseRelease
 import com.rvc.app.PreviewSession
 import com.rvc.app.ReplayPlayer
 import com.rvc.app.RvcCore
+import com.rvc.app.SamplePlayer
 import com.rvc.app.TakeDenoiser
 import com.rvc.app.VoiceCalibrationCapture
 import com.rvc.app.audio.AcousticTuning
