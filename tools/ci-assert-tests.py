@@ -281,7 +281,7 @@ import xml.etree.ElementTree as ET
 # T-205 PR 2：每个音色记着自己的机架（切换、重启、同名换模型、删了重装）、画布的坐标和手势、频响对公式、空气感三档真过后级、对比和盲听的作废与揭晓、换音色不早不晚
 # T-206 PR 1：50 句口语拆条件（不要、少一点、改口、或者）、拼音首字母错字联想、打字全程不联网、搜索历史、真人隔离、每家一句的搜索计划和扩大
 # T-206 PR 2：离线精标（带的那份条条找得到、没有真人、坏的整份不要、大小上限）、签名更新（换钥匙、重放、增量、写到一半）、和三家搜到的并成一张、头一次打开不上网、查来源
-DEFAULT_MIN_TESTS = 3654
+DEFAULT_MIN_TESTS = 3655
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

@@ -134,15 +134,44 @@ class LocalPlazaTest {
         assertEquals(listOf("new/repo"), plaza.now.cards.map { it.repoId })
     }
 
-    @Test fun onlyTheSameThingIsMerged() = app { plaza ->
-        answer = { ask ->
-            when (ask.lane.source) {
-                ms -> found(card(ms, "a/one", downloads = 77), card(ms, "a/hutao"))
-                // 仓库名只差大小写；另一个只是名字和文件名像。
-                hf -> found(card(hf, "bob/Two").copy(sole = "KR/hutao.zip"), card(hf, "carol/two").copy(sole = "KR/hutao.zip"))
-                else -> found(registered("abc123"), registered("abc124"))
+    /** 三家各自搜到的胡桃，有几个手机里也记着。 */
+    private fun online(source: CommunitySource) = when (source) {
+        ms -> found(card(ms, "a/one", downloads = 77), card(ms, "a/hutao"))
+        // 仓库名只差大小写；另一个只是名字和文件名像。
+        hf -> found(card(hf, "bob/Two").copy(sole = "KR/hutao.zip"), card(hf, "carol/two").copy(sole = "KR/hutao.zip"))
+        else -> found(registered("abc123"), registered("abc124"))
+    }
+
+    /** 三家谁先答都一样：手机里的那几张从头到尾不挪位置，最后并成的、剩下的都是那些。 */
+    @Test fun whoeverAnswersFirstTheEndIsTheSame() {
+        val all = CommunitySource.entries
+        val orders = all.flatMap { a -> (all - a).map { b -> listOf(a, b) + (all - a - b) } }
+        assertEquals(6, orders.distinct().size)
+        val ends = orders.map { order ->
+            File(root, "lists").deleteRecursively()
+            val end = ArrayList<Any>()
+            app { plaza ->
+                val gates = order.associateWith { CompletableDeferred<Unit>() }
+                answer = { ask -> gates.getValue(ask.lane.source).await(); online(ask.lane.source) }
+                plaza.submit(SearchOrder(SearchReader.shared.read("胡桃")))
+                until("先摆手机里的") { plaza.offline.size == 3 }
+                val first = plaza.offline
+                for (source in order) {
+                    gates.getValue(source).complete(Unit)
+                    delay(10)
+                    assertEquals("${source.label} 答了以后", first, plaza.offline)
+                }
+                plaza.settle()
+                end += plaza.now.offline.map { it.key to it.merged }
+                end += plaza.now.cards.map { it.key }.toSet()
             }
+            end
         }
+        assertEquals(ends.toString(), 1, ends.distinct().size)
+    }
+
+    @Test fun onlyTheSameThingIsMerged() = app { plaza ->
+        answer = { ask -> online(ask.lane.source) }
         plaza.ask("胡桃")
         val byKind = plaza.now.offline.associateBy { it.card.source }
         assertTrue("编号一样、文件一样的并成一张", byKind.getValue(vm).merged && byKind.getValue(hf).merged)
