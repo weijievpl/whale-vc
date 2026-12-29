@@ -119,6 +119,26 @@ class LibraryDraftTest {
         assertNull(plaza.view.value.asked)
     }
 
+    /** 框里原来就有没搜过的字：取消只是放回去，不顺手替人搜了。 */
+    @Test fun cancellingDoesNotSearchWhatWasOnlyTyped() = app { plaza ->
+        place.tab = ModelSearchPolicy.COMMUNITY
+        place.queries = place.queries.with(ModelSearchPolicy.COMMUNITY, "胡桃")
+        place.open(plaza) { }
+        plaza.settle()
+        place.queries = place.queries.with(ModelSearchPolicy.COMMUNITY, "原神")
+        calls.clear()
+        place.draft("少女 古风")
+        place.open(plaza) { calls += "官方目录" }
+        place.undraft()
+        place.open(plaza) { calls += "官方目录" }
+        delay(10)
+        assertEquals(emptyList<String>(), calls)
+        assertEquals("字还在框里，列表还是搜过的那份", listOf("原神", "胡桃"), listOf(place.queries[ModelSearchPolicy.COMMUNITY], plaza.view.value.asked))
+        place.open(plaza) { }
+        plaza.settle()
+        assertEquals("以后自己切回来，照旧替人搜", "原神", plaza.view.value.asked)
+    }
+
     @Test fun lookingAtMyVoicesMeanwhileKeepsTheDraft() = app { plaza ->
         place.draft("原神")
         place.tab = ModelSearchPolicy.MINE

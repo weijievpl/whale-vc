@@ -28,11 +28,18 @@ internal enum class FileRefusal(val note: String) {
         /** 训练工具存的底稿：`G_2333333.pth`、`d_latest.PTH`。 */
         private val drafts = Regex("^[gd]_.*[.]pth$")
 
-        /** 「无密码」「未加密」说的是反话，不算。 */
-        private val locked = Regex(
-            "$HEAD(?<!no[-_ ])(?<!without[-_ ])(?:password|passwd|encrypted)$TAIL|" +
-                "(?<![无免没])(?<!没有|不用|不需|无需|不需要|去除|取消)密码|(?<![未不无非没免去])(?<!没有|不是|不用|不需|不需要|无需|不再|未经|取消|解除)加密",
+        /** 「无解压密码」「未加密」「解压密码：无」「password-free」说的都是反话。「密码：无名」不是，后面还连着字。 */
+        private val denials = Regex(
+            "(?:没有|没|不用|不需要?|不再?|无需|无|免|非|未经?|去除?|取消|解除)(?:任何|设置?|解压|压缩包)*(?:密码|口令|加密)|" +
+                "(?:密码|口令|解压码)[\\s:：=是为_-]*(?:(?:没有|无|空)(?![\\p{L}\\p{N}])|不需要|不用|无需)|" +
+                "$HEAD(?:no|not|non|without)[-_ ]+(?:(?:a|any|zip|archive|extraction)[-_ ]+)*(?:password|passwd|encrypted|encryption)$TAIL|" +
+                "$HEAD(?:password|passwd|encryption)[-_ ]?(?:free|less)$TAIL|" +
+                "$HEAD(?:password|passwd)[\\s:：=_-]*(?:is[ ]+)?(?:none|not[ ]+(?:required|needed))$TAIL",
         )
+        private val locked = Regex("$HEAD(?:password|passwd|encrypted)$TAIL|密码|加密")
+
+        /** 去掉说反话的那几处，剩下的再看有没有提到密码。 */
+        fun withoutDenials(text: String): String = denials.replace(text.lowercase(Locale.ROOT), " ")
 
         /** 这个文件为什么不用试了；看不出毛病的为 null。 */
         fun of(path: String): FileRefusal? {
@@ -41,7 +48,7 @@ internal enum class FileRefusal(val note: String) {
                 !name.endsWith(".pth") && !name.endsWith(".zip") -> WRONG_KIND
                 drafts.matches(name) || VoiceNames.checkpoint(name) -> CHECKPOINT
                 mentionsEngine(name) -> OTHER_ENGINE
-                locked.containsMatchIn(name) -> LOCKED
+                locked.containsMatchIn(withoutDenials(name)) -> LOCKED
                 else -> null
             }
         }

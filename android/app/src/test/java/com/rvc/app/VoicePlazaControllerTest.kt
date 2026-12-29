@@ -118,6 +118,17 @@ class VoicePlazaControllerTest {
         assertNull(VoicePlazaController.state.value.lastInstalledRoleId)
     }
 
+    /** 前一个还没来得及取，后一个又装好了：一个都不丢，按装好的先后取。 */
+    @Test
+    fun finishingTwoInARowLosesNeither() = runBlocking {
+        for (id in listOf("role-1", "role-2")) VoicePlazaController.runExclusiveImport("voice-$id", onBusy = {}) { id }
+        assertEquals(listOf("role-1", "role-2"), VoicePlazaController.state.value.installed.map { it.roleId })
+        VoicePlazaController.consumeLastInstalledRole("role-1")
+        assertEquals(listOf("role-2"), VoicePlazaController.state.value.installed.map { it.roleId })
+        VoicePlazaController.consumeLastInstalledRole("role-2")
+        assertNull(VoicePlazaController.state.value.lastInstalled)
+    }
+
     /** T-197：装好以后是出卡片、轻轻说一句，还是按「下载并使用」直接用上，都看这份记录。 */
     @Test
     fun theFinishedVoiceSaysWhetherItIsNewAndWhetherToUseIt() = runBlocking {

@@ -183,6 +183,19 @@ class ImportedVoiceUseTest {
         assertTrue(phone.used.isEmpty())
     }
 
+    /** 这次没换成的消息来得晚，人已经换成别的在用了：不能拿旧的失败去停新的。 */
+    @Test fun aLateFailureNeverStopsTheVoicePickedAfterIt() = run { use ->
+        use.begin()
+        phone.states.value = NativeHotSwapState.Fallback("dir-new", "模型文件打不开")
+        delay(5)
+        phone.putBack("other")
+        phone.states.value = NativeHotSwapState.Applied("dir-other")
+        use.settle()
+        assertEquals(listOf("other", 3), listOf(phone.current, phone.key))
+        assertEquals("变声没断", listOf(true, 0), listOf(phone.live, phone.stops))
+        assertNull(use.step.value.said)
+    }
+
     @Test fun stoppingByHandIsNotAFailure() = run { use ->
         use.begin()
         phone.live = false

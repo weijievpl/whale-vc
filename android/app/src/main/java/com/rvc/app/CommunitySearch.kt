@@ -113,9 +113,6 @@ data class CommunityResults(
     /** 搜的人要的是哪一类，新来的每一批照它调先后。 */
     val aim: CommunityAim = CommunityAim.NONE,
 ) {
-    /** 摆出来的这些里，有没有写着正好是要找的那一类。 */
-    val hits: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) { aim.scene?.let { scene -> cards.any { scene.label in CommunityWords.labels(it) } } == true }
-
     /** 接下来该问哪几路的第几页：还没问过的、后面还有的、上次没答上来的。 */
     val due: List<CommunityAsk>
         get() = lanes.filter { (lane, got) -> got.page == 0 || got.more || lane in issues }.map { (lane, got) -> CommunityAsk(lane, got.page + 1, got.cursor) }
@@ -357,13 +354,20 @@ internal object CommunityCardText {
         .map { (source, said) -> "${names(setOf(source))}没搜成：${PlainWords.reason(said.first().value)}" }
         .joinToString("\n").ifEmpty { null }
 
-    /** 按用途找的时候，列表上面那行：什么在前，什么在后。没有写着这一类的，就不说优先摆了它。 */
-    fun scene(results: CommunityResults): String? = when (results.aim.scene.takeIf { results.cards.isNotEmpty() }) {
-        null -> null
-        CommunityAim.Scene.FULL_RANGE -> "${if (results.hits) "写着全音域的排在最前" else "已优先展示通用对话音色"}，纯歌唱、虚拟歌姬音色已后置。"
-        CommunityAim.Scene.TALK -> "已优先展示通用对话音色，纯歌唱、虚拟歌姬音色已后置。"
-        CommunityAim.Scene.SINGING -> "已优先展示唱歌翻唱音色。".takeIf { results.hits }
-        CommunityAim.Scene.DIVA -> "已优先展示虚拟歌姬音色。".takeIf { results.hits }
+    /**
+     * 按用途找的时候，列表上面那行：什么在前，什么在后。[shown] 是真摆出来的那些，藏起来的不算。
+     * 里面没有写着这一类的，就不说优先摆了它；几样一起打、唱歌的并没有往后放的（「全音域 唱歌」），也不说。
+     */
+    fun scene(results: CommunityResults, shown: List<ModelScopeCatalog.ModelCard> = results.cards): String? {
+        val scene = results.aim.scene?.takeIf { shown.isNotEmpty() } ?: return null
+        val hits = shown.any { scene.label in CommunityWords.labels(it) }
+        val singingLast = listOf(CommunityAim.Scene.SINGING, CommunityAim.Scene.DIVA).all { (results.aim.weights[it.label] ?: 0) < 0 }
+        return when (scene) {
+            CommunityAim.Scene.FULL_RANGE -> "${if (hits) "写着全音域的排在最前" else "已优先展示通用对话音色"}，纯歌唱、虚拟歌姬音色已后置。".takeIf { singingLast }
+            CommunityAim.Scene.TALK -> "已优先展示通用对话音色，纯歌唱、虚拟歌姬音色已后置。"
+            CommunityAim.Scene.SINGING -> "已优先展示唱歌翻唱音色。".takeIf { hits }
+            CommunityAim.Scene.DIVA -> "已优先展示虚拟歌姬音色。".takeIf { hits }
+        }
     }
 
     /** 折起来的那一位作者，卡片底下那颗胶囊上写的。 */

@@ -47,8 +47,17 @@ class ImportHintsTest {
         assertTrue(ImportHints.words("某某", listOf("原神", "少女", "古风", "元气", "慵懒"), about).size <= ImportHints.MOST)
     }
 
-    /** 给出去的每一个词，点了搜索都真的搜得动：词表整句认得。 */
+    /** 给出去的每一个词，点了搜索都真的搜得动：换得成对方看得懂的写法。 */
     @Test fun everySuggestionIsSomethingTheSearchUnderstands() {
-        for (word in words("神里绫华") + words("某某", "少女", "古风", "元气", "慵懒")) assertTrue(word, CommunityWords.knows(word))
+        for (word in words("神里绫华") + words("某某", "少女", "古风", "元气", "慵懒")) assertTrue(word, CommunityWords.phrases(word, CommunitySource.HUGGINGFACE)!!.isNotEmpty())
+    }
+
+    /** 词表里没有的作品给英文名，搜的时候也不会被换成更宽的「虚拟主播」。 */
+    @Test fun aWorkKeepsItsOwnNameWhenSearched() {
+        assertEquals(listOf("hololive", "hololive 唱歌"), words("Gawr Gura"))
+        assertEquals("rvc hololive", CommunityWords.phrases("hololive", CommunitySource.HUGGINGFACE)!!.first())
+        assertEquals("rvc hololive sing", CommunityWords.phrases("hololive 唱歌", CommunitySource.HUGGINGFACE)!!.first())
+        assertEquals(listOf("hololive sing", "hololive"), CommunityWords.phrases("hololive 唱歌", CommunitySource.VOICE_MODELS))
+        assertTrue(CommunityWords.isTitle("原神") && !CommunityWords.isTitle("Hololive 虚拟主播") && !CommunityWords.isTitle("原神 女声") && !CommunityWords.isTitle(""))
     }
 }

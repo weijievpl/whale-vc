@@ -281,7 +281,19 @@ internal fun GlassRealModelScreen(
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { place.back(plaza) }
     }
-    // 卡片上点来的搜索词：页面停稳了，光标放进搜索框，等人自己点搜索。
+    // 卡片上点来了搜索词：这一页自己开着的抽屉、弹窗都收起来，别挡着搜索框。
+    LaunchedEffect(place.draft) {
+        if (place.draft == null) return@LaunchedEffect
+        showParams = false
+        showStarters = false
+        showSources = false
+        showImportChooser = false
+        manageTarget = null
+        passportOf = null
+        confirming = null
+        pthUri = null
+    }
+    // 页面停稳了，光标放进搜索框，等人自己点搜索。
     val searchBox = remember { FocusRequester() }
     LaunchedEffect(place.aiming) {
         if (!place.aiming) return@LaunchedEffect
@@ -528,7 +540,7 @@ internal fun GlassRealModelScreen(
                     } else if (cards.isEmpty() && community.hidden > 0) {
                         fullSpan("community-error") { ModelEmptyCard("搜到的都导入不了", CommunityCardText.hidden(community).orEmpty()) }
                     } else if (cards.isNotEmpty()) {
-                        CommunityCardText.scene(community.results)?.let { fullSpan("community-scene") { Text(it, color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro) } }
+                        CommunityCardText.scene(community.results, community.listed)?.let { fullSpan("community-scene") { Text(it, color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro) } }
                     }
                     val dated = community.pick.sort == ModelScopeCatalog.SortBy.UPDATED && !community.starsOpen
                     val open: (ModelScopeCatalog.ModelCard) -> Unit = { card ->

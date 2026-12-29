@@ -191,8 +191,8 @@ internal object CommunityWords {
     /** 找平时聊天用的。两样都写着的（全音域、又能唱）不算只管唱歌，不往后放。 */
     private val TALK = CommunityAim(mapOf(FULL_RANGE to 3, SINGING to -2, DIVA to -2), CommunityAim.Scene.TALK)
 
-    /** 整句都是认得的词，搜的时候换得成两种写法。 */
-    fun knows(words: String): Boolean = read(words)?.any { it.term != null } == true
+    /** 整句就是一部作品的名字，搜的时候中英文都问得到它。「Hololive 虚拟主播」只认得出是虚拟主播，不算。 */
+    fun isTitle(words: String): Boolean = read(words)?.let { parts -> parts.isNotEmpty() && parts.all { it.term?.title == true } } == true
 
     private val voices = setOf("女声", "男声", "童声")
 
@@ -215,7 +215,8 @@ internal object CommunityWords {
         val chinese = listOf(parts.joinToString(" ") { part -> if (part.term == null || part.chinese) part.said else part.term.zh.first() }) + (parts.singleOrNull()?.term?.wider.orEmpty())
         val english = if (parts.size == 1) listOfNotNull(parts.single().said.takeIf { !parts.single().chinese }) + terms.singleOrNull()?.en.orEmpty()
         // 单独再问一次的：先问是谁，再问出自哪里。
-        else listOf(parts.joinToString(" ") { it.term?.en?.first() ?: it.said }) + terms.filter { it.title }.sortedBy { it.tag }.map { it.en.first() }
+        // 自己打的英文原样留着：hololive 不换成更宽的 vtuber。
+        else listOf(parts.joinToString(" ", transform = ::inEnglish)) + terms.filter { it.title }.sortedBy { it.tag }.map { it.en.first() }
         return when (source) {
             CommunitySource.MODELSCOPE -> chinese.map { "RVC $it" } + english.map { "rvc $it" }
             CommunitySource.HUGGINGFACE -> english.map { "rvc $it" }
@@ -233,11 +234,13 @@ internal object CommunityWords {
         val asked = when {
             typed.isNotEmpty() -> listOf(typed)
             else -> (terms.firstOrNull { it.title && !it.tag } ?: terms.firstOrNull { it.title })?.en
-                ?: (listOf(terms.joinToString(" ") { it.en.first() }) + terms.first().en)
+                ?: (listOf(parts.joinToString(" ", transform = ::inEnglish)) + inEnglish(parts.first()) + terms.first().en)
         }
         // raiden 搜得到的已经包括 raiden shogun，不用再问一遍。
         return asked.filterIndexed { i, long -> asked.withIndex().none { (j, short) -> j != i && short != long && long.startsWith(short) } }.distinct().take(MAX_PLAIN)
     }
+
+    private fun inEnglish(part: Part): String = if (part.term == null || !part.chinese) part.said else part.term.en.first()
 
     private const val MAX_PLAIN = 2
     private val RVC_WORD = Regex("(?<![A-Za-z0-9])rvc(?![A-Za-z0-9])", RegexOption.IGNORE_CASE)

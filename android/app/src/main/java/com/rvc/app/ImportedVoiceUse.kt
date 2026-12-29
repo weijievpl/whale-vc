@@ -7,7 +7,6 @@ package com.rvc.app
 import com.rvc.app.nativeengine.NativeHotSwapState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,7 +49,7 @@ internal class ImportedVoiceUse(private val scope: CoroutineScope, private val p
     }
 
     /** 接下的一次换音色：[target] 是那边怎么叫它，[states] 是那边走到哪了。 */
-    class Swap(val target: String, val states: Flow<NativeHotSwapState>)
+    class Swap(val target: String, val states: StateFlow<NativeHotSwapState>)
 
     /** [asking] 是等人点头的那个，[switching] 是正在换过去的那个，[said] 是没成时要说的话。 */
     data class Step(val asking: String? = null, val switching: String? = null, val said: String? = null)
@@ -96,7 +95,7 @@ internal class ImportedVoiceUse(private val scope: CoroutineScope, private val p
         scope.launch {
             val failed = CompletableDeferred<String>()
             val swap = phone.swap(id) { failed.complete(it) }
-            val end = swap?.let { settle(it, failed) }
+            val end = swap?.let { settle(id, it, failed) }
             val said = when (end) {
                 End.Applied -> null.also { phone.used(id) }
                 // 又换成别的了，或者人自己停了变声：以后来的为准，这里不再动。
@@ -124,13 +123,16 @@ internal class ImportedVoiceUse(private val scope: CoroutineScope, private val p
     }
 
     /** 等到有结果。接下请求时那边已经在装 [Swap.target]，所以看到别的，就是又有人换了。 */
-    private suspend fun settle(swap: Swap, failed: CompletableDeferred<String>): End {
+    private suspend fun settle(id: String, swap: Swap, failed: CompletableDeferred<String>): End {
         val state = swap.states.first { it !is NativeHotSwapState.Loading || it.targetRoleId != swap.target }
         if (state == NativeHotSwapState.Applied(swap.target)) return End.Applied
         val broke = (state as? NativeHotSwapState.Fallback)?.takeIf { it.roleId == swap.target }
         if (broke == null && state !is NativeHotSwapState.Idle) return End.Dropped
         // 换不成的时候那边先停下、再来说原因，可能只看得到它停了：等一下那句话。
         val why = withTimeoutOrNull(waitMs) { failed.await() } ?: broke?.reason
+        // 等的这会儿又换了别的、又装起来了：那是后来的事，不能拿这次的失败去停它。
+        val now = swap.states.value
+        if (phone.current != id || now is NativeHotSwapState.Loading || now is NativeHotSwapState.Applied) return End.Dropped
         return why?.let(End::Failed) ?: End.Dropped
     }
 }

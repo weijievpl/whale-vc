@@ -58,8 +58,10 @@ object VoicePlazaController {
 
     data class PlazaState(
         val activeImport: ImportProgress? = null,
-        val lastInstalled: Installed? = null,
+        /** 装好了、还没人来取的，按装好的先后。连着装好几个，前面的也不会被后面的盖掉。 */
+        val installed: List<Installed> = emptyList(),
     ) {
+        val lastInstalled: Installed? get() = installed.lastOrNull()
         val lastInstalledRoleId: String? get() = lastInstalled?.roleId
     }
 
@@ -72,7 +74,8 @@ object VoicePlazaController {
 
     fun consumeLastInstalledRole(roleId: String) {
         _state.update { cur ->
-            if (cur.lastInstalledRoleId == roleId) cur.copy(lastInstalled = null) else cur
+            val at = cur.installed.indexOfFirst { it.roleId == roleId }
+            if (at < 0) cur else cur.copy(installed = cur.installed.filterIndexed { i, _ -> i != at })
         }
     }
 
@@ -85,7 +88,7 @@ object VoicePlazaController {
 
     /**
      * Application-lifetime launcher so navigating away from the Plaza tab mid-download keeps the
-     * install transaction coherent and surfaces [PlazaState.lastInstalled] upon completion.
+     * install transaction coherent and surfaces [PlazaState.installed] upon completion.
      */
     fun launchInstall(
         context: Context,
@@ -130,7 +133,7 @@ object VoicePlazaController {
             val installedId = block(::publish)
             if (installedId != null) {
                 _state.update { cur ->
-                    if (cur.activeImport?.token == token) cur.copy(lastInstalled = describe(installedId).copy(token = token)) else cur
+                    if (cur.activeImport?.token == token) cur.copy(installed = cur.installed + describe(installedId).copy(token = token)) else cur
                 }
             }
             return installedId
@@ -145,7 +148,7 @@ object VoicePlazaController {
     /**
      * End-to-end 1-tap download, SHA-256 verification, local quantization, and role registration.
      * Returns registered role ID on success, or null on failure (with user-readable [onStatus]).
-     * 装好了的话不走 [onStatus]：那句话跟着 [PlazaState.lastInstalled] 走，写在卡片上，不说两遍。
+     * 装好了的话不走 [onStatus]：那句话跟着 [PlazaState.installed] 走，写在卡片上，不说两遍。
      */
     suspend fun installVoice(
         context: Context,

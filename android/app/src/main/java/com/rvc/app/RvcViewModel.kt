@@ -5370,7 +5370,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         refreshRoles()
         refreshRetainedSharedSummary()
         viewModelScope.launch { keepWarm() }
-        viewModelScope.launch { VoicePlazaController.state.map { it.lastInstalled }.distinctUntilChanged().collect { it?.let { done -> starterInstalled(done) } } }
+        viewModelScope.launch { VoicePlazaController.state.map { it.installed.firstOrNull() }.distinctUntilChanged().collect { it?.let { done -> starterInstalled(done) } } }
     }
 
     /**

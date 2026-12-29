@@ -60,7 +60,7 @@ internal object CommunityFit {
     private val rounds = Regex("(?<![a-z0-9])(?:e\\d+|\\d+e)(?![a-z0-9])|epoch", RegexOption.IGNORE_CASE)
     private val generation = Regex("rvc[ _.-]*v?[12](?![0-9])|(?<![a-z0-9])v[12](?![a-z0-9])", RegexOption.IGNORE_CASE)
     private val conditions = Regex("加群|进群|口令|(?<![不未无非免])(?<!无需|不用|不需要)付费")
-    private val zipPassword = Regex("(?<![无免没])(?<!没有|不用|无需|不需要)(?:解压(?:密码|口令|码)|压缩包密码)|(?<!no )(?:zip|archive|unzip|extract\\w*|rar)\\s+password", RegexOption.IGNORE_CASE)
+    private val zipPassword = Regex("解压(?:密码|口令|码)|压缩包密码|(?:zip|archive|unzip|extract\\w*|rar)\\s+password")
 
     /** 一份文件列表里，别的文件和仓库本身说明了什么。整份列表只算一次。[whole] 为 false 是没列全。 */
     class Around(private val card: ModelScopeCatalog.ModelCard, files: List<ModelScopeCatalog.ModelFile>, val whole: Boolean) {
@@ -99,7 +99,7 @@ internal object CommunityFit {
     /** 一定不让下的那一种；只看这个文件自己，和作者明说的解压密码。 */
     private fun block(file: ModelScopeCatalog.ModelFile, card: ModelScopeCatalog.ModelCard): Doubt? =
         FileRefusal.of(file.path)?.let(Doubt::of)
-            ?: Doubt.ZIP_PASSWORD.takeIf { file.kind == ModelScopeCatalog.FileKind.ZIP && card.description?.let(zipPassword::containsMatchIn) == true }
+            ?: Doubt.ZIP_PASSWORD.takeIf { file.kind == ModelScopeCatalog.FileKind.ZIP && card.description?.let { zipPassword.containsMatchIn(FileRefusal.withoutDenials(it)) } == true }
 
     /** 文件夹、仓库名里的写法更随便，`sovits5`、`GPT-SOVITS-5` 也算；反正只是提醒。 */
     private fun otherEngine(name: String): Boolean = "sovits" in letters(name) || FileRefusal.mentionsEngine(name)

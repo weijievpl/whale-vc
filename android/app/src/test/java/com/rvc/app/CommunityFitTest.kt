@@ -218,12 +218,16 @@ class CommunityFitTest {
     }
 
     @Test fun lockedArchivesAreStopped() {
-        for (name in listOf("密码.zip", "解压密码123.zip", "加密版.zip", "alice_password_1.zip", "passwd.zip", "Encrypted-Alice.pth")) assertEquals(name, Doubt.LOCKED, doubt(name))
-        for (name in listOf("无密码.zip", "未加密.pth", "alice (no password).zip", "passwords2.zip", "密码/alice.zip")) assertFalse(name, doubts(name).any { it.blocks })
+        for (name in listOf("密码.zip", "解压密码123.zip", "加密版.zip", "alice_password_1.zip", "passwd.zip", "Encrypted-Alice.pth", "密码无名.zip", "未加密说明 密码123.zip")) assertEquals(name, Doubt.LOCKED, doubt(name))
+        for (name in listOf(
+            "无密码.zip", "未加密.pth", "alice (no password).zip", "passwords2.zip", "密码/alice.zip", "无解压密码.zip", "免解压密码.zip", "没有设置密码.zip", "解压密码：无.zip", "已去除密码.zip",
+            "password-free.zip", "alice (not encrypted).pth", "no zip password.zip", "alice_password_none.zip",
+        )) assertFalse(name, doubts(name).any { it.blocks })
         val said = card("voices").copy(description = "解压密码：1234")
         assertEquals("作者说了有解压密码", Doubt.ZIP_PASSWORD, doubt("a.zip", said))
         assertNull("单个的 .pth 用不着解压", doubt("a.pth", said))
-        assertNull(doubt("a.zip", said.copy(description = "无解压密码")))
+        for (none in listOf("无解压密码", "解压密码：无。直接解压", "不需要解压密码", "ZIP password: none", "ZIP password is not required", "No zip password")) assertNull(none, doubt("a.zip", said.copy(description = none)))
+        for (has in listOf("解压密码：无名", "Zip Password: 1234", "本体未加密，压缩包密码 666")) assertEquals(has, Doubt.ZIP_PASSWORD, doubt("a.zip", said.copy(description = has)))
     }
 
     /** 拦下的一个请求都不发；压缩包和单个文件走的是同一份规矩。 */

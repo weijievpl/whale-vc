@@ -43,10 +43,14 @@ internal class LibraryPlace {
         tab = ModelSearchPolicy.COMMUNITY
     }
 
+    /** 刚取消回到社区：原来那份照摆着就行，框里没搜过的字也不替人搜。 */
+    private var untouched = false
+
     /** 不搜了：回到原来那一段，框里还是原来的字。 */
     fun undraft() {
         val was = draft ?: return
         draft = null
+        untouched = was.tab == ModelSearchPolicy.COMMUNITY
         queries = queries.with(ModelSearchPolicy.COMMUNITY, was.typed)
         tab = was.tab
     }
@@ -55,6 +59,7 @@ internal class LibraryPlace {
     fun search(plaza: CommunityPlaza, words: String) {
         if (draft != null) fromTop = true
         draft = null
+        untouched = false
         queries = queries.with(ModelSearchPolicy.COMMUNITY, words)
         plaza.submit(words)
     }
@@ -62,6 +67,9 @@ internal class LibraryPlace {
     /** 打开这一页、换了一段。[catalog] 是去看官方目录有没有变。 */
     fun open(plaza: CommunityPlaza, catalog: () -> Unit) {
         if (drafting) return
+        val still = untouched && tab == ModelSearchPolicy.COMMUNITY && plaza.view.value.asked != null
+        untouched = false
+        if (still) return
         catalog()
         if (tab == ModelSearchPolicy.COMMUNITY) plaza.enter(queries[ModelSearchPolicy.COMMUNITY]) else plaza.warmUp()
     }

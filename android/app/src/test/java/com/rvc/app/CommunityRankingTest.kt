@@ -142,6 +142,17 @@ class CommunityRankingTest {
         assertNull("别的词不说", CommunityCardText.scene(search("原神", "rvc genshin" to listOf(everyday))))
     }
 
+    /** 顶上那句说的是眼前这些：藏起来的不算，几样一起打、并没有往后放的也不说。 */
+    @Test fun theLineOnTopOnlySaysWhatIsTrueOfTheListBelow() {
+        fun line(words: String, cards: List<ModelScopeCatalog.ModelCard>, shown: List<ModelScopeCatalog.ModelCard> = cards) =
+            CommunityCardText.scene(CommunityResults(cards, aim = CommunityWords.aim(words)), shown)
+        assertEquals("已优先展示虚拟歌姬音色。", line("虚拟歌姬", listOf(diva, everyday)))
+        assertNull("写着歌姬的那个没列出来，就不说优先摆了它", line("虚拟歌姬", listOf(diva, everyday), shown = listOf(everyday)))
+        assertNull("全都藏起来了", line("通用对话", listOf(diva), shown = emptyList()))
+        assertNull("两样都要，唱歌的没有往后放", line("全音域 唱歌", listOf(steady, singer)))
+        assertEquals("写着全音域的排在最前，纯歌唱、虚拟歌姬音色已后置。", line("全音域", listOf(steady, singer)))
+    }
+
     // ---- 小标签 ----
 
     @Test fun badgesComeOnlyFromWhatTheCardSays() {

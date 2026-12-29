@@ -350,7 +350,7 @@ internal object CharacterNames {
      */
     fun asWords(label: String): String? {
         val work = WORKS.firstOrNull { it.label == label && it.asks } ?: return null
-        return label.takeIf { CommunityWords.knows(it) } ?: work.names.first()
+        return label.takeIf(CommunityWords::isTitle) ?: work.names.first()
     }
 
     /** 只留字母、数字和汉字，小写。`Ch'en`、`D.Va` 这种照样认。 */

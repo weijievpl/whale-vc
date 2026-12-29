@@ -78,7 +78,7 @@ internal class RepoSift private constructor(
          * 大家都套在同一个文件夹里的，那一层不算分文件夹。
          */
         fun of(voices: List<RepoVoice>, whole: Boolean, flat: Boolean): RepoSift? {
-            if (!whole || !flat || voices.filterNot { it.blocked }.distinctBy { it.key }.size <= MORE_THAN) return null
+            if (!whole || !flat || voices.filterNot { it.blocked || it.main.sha256.isNullOrBlank() }.distinctBy { it.key }.size <= MORE_THAN) return null
             val marks = voices.map { voice -> Row.entries.map { row -> marked(voice.title, row).ifEmpty { setOf(UNMARKED) } } }
             val choices = Row.entries.map { row ->
                 val total = HashMap<String, Int>()
