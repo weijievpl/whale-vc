@@ -96,7 +96,7 @@ class WorkshopAndScenesTest {
 
     // ---------- 机架场景 ----------
 
-    @Test fun fourCommonScenesPlusTheRestMakeAllNine() {
+    @Test fun fourCommonScenesPlusTheRestMakeAllTen() {
         val featured = RackScenes.featured.map { it.id }
         assertEquals(
             listOf(EchidnaRackPresets.Id.M2F, EchidnaRackPresets.Id.F2M, EchidnaRackPresets.Id.ANCHOR, EchidnaRackPresets.Id.GAME_NOISE), featured,
@@ -104,7 +104,7 @@ class WorkshopAndScenesTest {
         assertEquals("2×2", 2 * RackScenes.COLUMNS, featured.size)
         val all = featured + RackScenes.others.map { it.id }
         assertEquals("「全部」里没有漏掉也没有重复", EchidnaRackPresets.all.map { it.id }.toSet(), all.toSet())
-        assertEquals(9, all.size)
+        assertEquals(10, all.size)
         assertEquals("抽屉里先是页面上那四款，再是其余的", all, RackScenes.all.map { it.id })
         for (preset in RackScenes.featured) assertEquals("参数就是预设本身", EchidnaRackPresets.all.first { it.id == preset.id }, preset)
     }
@@ -114,7 +114,7 @@ class WorkshopAndScenesTest {
         val card = rack.substringAfter("private fun ScenePresetCard(").substringBefore("\n}\n")
         val sheet = card.substringAfter("if (allOpen) {")
         assertTrue("「全部」打开底部抽屉", card.contains("onAction = { allOpen = true }") && sheet.contains("WhaleSheet(") && sheet.contains("scrollable = true,"))
-        assertTrue("九款都在抽屉里", sheet.contains("RackScenes.all.forEachIndexed { index, preset ->"))
+        assertTrue("十款都在抽屉里", sheet.contains("RackScenes.all.forEachIndexed { index, preset ->"))
         assertTrue("选完就收起，套用后的说明才看得见", sheet.contains("onPick(preset)\n                            allOpen = false"))
         assertFalse("页面上不再原地展开列表", card.substringBefore("if (allOpen) {").contains("SceneRow("))
         assertTrue("现在用的是哪一款只在总控卡里写一次", rack.contains("text = if (rackEnabled) RackGuidePolicy.badge(activePreset) else "))

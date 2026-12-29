@@ -186,6 +186,7 @@ fun GlassRackScreen(
                     GlassSwitch(rackEnabled) { vm.setRackEnabled(it) }
                 }
                 RackChain(listOf("高通", "噪声门", "均衡", "去齿音", "压缩").mapIndexed { i, name -> name to (rackEnabled && rackModules[i]) })
+                Column(Modifier.fillMaxWidth().padding(horizontal = RackGeometry.CARD_PADDING_DP.dp)) { ClearVoiceRow(vm) }
             }
         }
         GlassEntrance(1) {
@@ -512,7 +513,7 @@ private fun RackChain(modules: List<Pair<String, Boolean>>) {
 }
 
 /**
- * T-119 场景预设：四款常用场景 2×2 摆开；全部九款在底部抽屉里挑（T-120），不在页面原地撑开一长墙。
+ * T-119 场景预设：四款常用场景 2×2 摆开；全部十款在底部抽屉里挑（T-120），不在页面原地撑开一长墙。
  * 点一下一步到位——机架参数 + （场景预设带的）检索 / 保护 / 包络 + 按个人声纹算出的移调，套用后由通知说明为什么这么调。
  * 选中态只看实时参数反查，手改任何一个滑杆就回到「自定义」；现在用的是哪一款写在上面的总控卡里。
  */

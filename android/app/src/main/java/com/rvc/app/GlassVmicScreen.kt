@@ -351,7 +351,7 @@ private fun VmicSheetBody(vm: RvcViewModel, onGuide: () -> Unit) {
 }
 
 @Composable
-private fun VmicSwitchRow(title: String, note: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun VmicSwitchRow(title: String, note: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

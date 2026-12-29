@@ -319,7 +319,24 @@ internal fun BusVoiceDeck(vm: RvcViewModel, voice: RoleInfo?, onOpenAll: () -> U
                 color = GlassPalette.Ink2,
             )
         }
+        if (voice != null) {
+            Column(Modifier.padding(start = BusHomeGeometry.CARD_PADDING_DP.dp, end = BusHomeGeometry.CARD_PADDING_DP.dp, bottom = 4.dp)) {
+                ClearVoiceRow(vm)
+            }
+        }
     }
+}
+
+/** T-198：「自然清亮（去闷）」一键开关，首页和机架页是同一个。 */
+@Composable
+internal fun ClearVoiceRow(vm: RvcViewModel) {
+    val on by vm.clearVoice.collectAsStateWithLifecycle()
+    VmicSwitchRow(
+        title = ClearVoice.preset.title,
+        note = if (on) "收掉一点闷，咬字清楚些。关掉就回到原来的机架" else "听着像隔了一层就打开试试",
+        checked = on,
+        onChange = vm::setClearVoice,
+    )
 }
 
 /** T-196：「男生原声 / 女生原声」。亮着的那颗就是现在的音调；自己拖到别的位置就都不亮。 */
