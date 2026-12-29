@@ -112,6 +112,13 @@ class AudioTimelineTelemetry(
         outputSummary = provider
     }
 
+    /** T-198：退到后台时有没有被系统冻住、顶着的静音轨开得怎么样（变声会话登记，生成报告时才拼）。 */
+    @Volatile private var keepAliveSummary: () -> String = { "" }
+
+    fun updateKeepAliveSummary(provider: () -> String) {
+        keepAliveSummary = provider
+    }
+
     data class SessionMeta(
         val startedAtMs: Long = 0L,
         val deviceModel: String = "",
@@ -754,6 +761,8 @@ class AudioTimelineTelemetry(
                 .append("(running=").append(meta.injectRunning).append(")\n")
             val output = runCatching { outputSummary() }.getOrDefault("")
             if (output.isNotBlank()) sb.append("- Oboe 输出: ").append(output).append('\n')
+            val keepAlive = runCatching { keepAliveSummary() }.getOrDefault("")
+            if (keepAlive.isNotBlank()) sb.append("- 后台保活: ").append(keepAlive).append('\n')
             sb.append("- 前端 DSP: AEC=").append(meta.aecEnabled)
                 .append(" NS=").append(meta.nsEnabled)
                 .append(" AGC=").append(meta.agcEnabled)

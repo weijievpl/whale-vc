@@ -89,6 +89,9 @@ object AppAudioPreview {
         @Volatile var inputRate = 48_000
         @Volatile var outputRate = 48_000
         @Volatile var localOutputMuted = false
+        /** T-198：这一刻本机有没有在出声（播放线程写）；没有的话由静音轨顶着，见 [SilentAnchor]。 */
+        @Volatile var heardHere = false
+        @Volatile var anchorThread: Thread? = null
         /** 引擎一段有多长；换了档位跟着变。 */
         @Volatile var hopSamples = 14_400
         /** 正在出声的那台引擎的座位：换引擎、暂停都经过它。 */
@@ -119,7 +122,7 @@ object AppAudioPreview {
         )
         fun interruptAndUnpark() {
             stopping = true
-            listOf(captureThread, playbackThread, inferenceThread).forEach { t ->
+            listOf(captureThread, playbackThread, inferenceThread, anchorThread).forEach { t ->
                 if (t != null) { t.interrupt(); java.util.concurrent.locks.LockSupport.unpark(t) }
             }
         }
@@ -1426,6 +1429,7 @@ object AppAudioPreview {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             // 只统计「同一代注入开着」期间的连续全零（注入关闭 / 重建期间被系统静音的全零不计）。
             val inputDeadFuse = InputDeadFuse(SILENT_LIMIT)
+            val freeze = FreezeWatch()
             var echoScore = 0
             var echoWarned = false
             var rackBad = 0
@@ -1537,6 +1541,13 @@ object AppAudioPreview {
             try {
                 while (!sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
                     val nowMs = SystemClock.elapsedRealtime()
+                    // T-198：整个进程刚被系统放开。冻住的那几秒不算远端没回话，也不接着数全零；录音也确实缺了一截。
+                    if (freeze.onBeat(nowMs * 1_000_000L) > 0L) {
+                        shellReader.thawed()
+                        shellPendingSinceMs = nowMs
+                        inputDeadFuse.thawed()
+                        sess.input.tear()
+                    }
                     if (ShellMicHandoffPolicy.shouldAttemptShellMic(
                             injectMode = VirtualMicEngine.currentMode,
                             injectRunning = VirtualMicEngine.isRunning(),
@@ -1915,6 +1926,7 @@ object AppAudioPreview {
                     val replaying = replayHold.active()
                     val effectiveMuted = muteLocalPlayback || sess.localOutputMuted || sess.localWrite.suspended ||
                         oboeHandover.pending || replaying
+                    sess.heardHere = !effectiveMuted
                     if (effectiveMuted) {
                         val staleSamples = PlaybackPacingPolicy.mutedBacklogTrimSamples(
                             sess.output.bufferedSamples(), playBuf.size, sess.hopSamples,
@@ -2048,6 +2060,19 @@ object AppAudioPreview {
         var fed = seat.current
         val hops = HopAssembler(sess.hopSamples)
         val starve = StarveFuse()
+        val anchor = SilentAnchor(SilentAnchorTrack())
+        sess.anchorThread = Thread({
+            anchor.keep(
+                alive = { !sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid) },
+                wanted = { VirtualMicEngine.isRunning() && !sess.heardHere },
+                nowNs = SystemClock::elapsedRealtimeNanos,
+                rest = { java.util.concurrent.locks.LockSupport.parkNanos(SilentAnchor.LOOK_NS) },
+            )
+        }, "rvc-anchor").apply {
+            isDaemon = true
+            start()
+        }
+        AudioTimelineTelemetry.shared.updateKeepAliveSummary { "${anchor.describe()} | ${starve.describeFreezes()}" }
         try {
             while (!sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
                 // T-130：采集线程说连着蓝牙却一直全零，请这里看一眼现场（系统查询不能放进采集 / 播放线程）。
@@ -2057,6 +2082,9 @@ object AppAudioPreview {
                 // T-187：正在换引擎、或者已经暂停：没有声音是预料之中的，别把通道关掉让对方听到原声。
                 when (starve.onTick(nowNs, engineProduced, seat.quiet(nowNs), seat.switching, VirtualMicEngine.isRunning())) {
                     StarveFuse.Verdict.FINE -> Unit
+                    StarveFuse.Verdict.THAWED -> RvcDiagnostics.record(
+                        "进程停了 ${starve.lastFreezeMs} ms 才继续（第 ${starve.freezes} 次），没出声的时间从头数；${anchor.describe()}",
+                    )
                     StarveFuse.Verdict.ENGINE_SILENT -> {
                         val reason = "[starve] 原生引擎连续 5s 零输出"
                         releaseInjectAsync(

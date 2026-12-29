@@ -271,7 +271,9 @@ import xml.etree.ElementTree as ET
 # T-197 PR 1：页面和胶囊同一个位置、一次触摸归谁、松手落到哪一席、换席只报停稳的那一次、图标矢量不出安全圆（换下旧的胶囊拖动策略单测）
 # T-197 PR 2：分四段下载的记账 / 续传 / 退回整份、样音页解析、样音只进内存、试听的先后和抢占（换下旧的单路续传单测）
 # T-197 PR 3：选中的文件能不能导入、大仓库本地筛选、按场景排先后、导入成功卡片只出一次、换音色真换成才算、点搜索词不联网
-DEFAULT_MIN_TESTS = 3407
+# T-198 PR 1：进程被系统冻住再放开不算引擎哑了 / 远端没回话 / 麦克风全零、静音轨开关成对和退让、省电提示什么时候说
+# T-198 PR 1：播放器先收了场、样音还没收完，说播放器的原因，不说成网络不好
+DEFAULT_MIN_TESTS = 3421
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

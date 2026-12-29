@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rvc.app.nativeengine.VoiceParamDefaults
 import com.rvc.app.ui.design.WhaleGlyph
@@ -142,6 +143,35 @@ internal fun MicCheckCard(vm: RvcViewModel, onlyBroken: Boolean = false, onFix: 
                 }
             }
         }
+        if (!onlyBroken) PowerHintRow(vm, inDrawer = false)
+    }
+}
+
+/** T-198：退到后台可能被系统冻住。只说一句，点按去系统的应用信息页，那里能改省电策略。 */
+@Composable
+internal fun PowerHintRow(vm: RvcViewModel, inDrawer: Boolean) {
+    val context = LocalContext.current
+    val mode by vm.injectMode.collectAsStateWithLifecycle()
+    val visited by vm.powerHintVisited.collectAsStateWithLifecycle()
+    var exempt by remember { mutableStateOf<Boolean?>(null) }
+    LifecycleResumeEffect(context) {
+        exempt = AppPermissions.background(context)
+        onPauseOrDispose { }
+    }
+    if (!PowerHint.show(mode, exempt, visited, inDrawer)) return
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(PowerHint.TEXT, Modifier.weight(1f), fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+        WhaleButton(
+            PowerHint.ACTION,
+            onClick = { vm.openPowerSettings(context) },
+            tier = WhaleButtonTier.SMALL,
+            style = WhaleButtonStyle.PLAIN,
+            onClickLabel = "打开鲸变的应用信息，把省电策略改成无限制",
+        )
     }
 }
 

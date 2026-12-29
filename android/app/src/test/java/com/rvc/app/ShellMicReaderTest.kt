@@ -126,6 +126,28 @@ class ShellMicReaderTest {
         r.shutdown()
     }
 
+    /** T-198：进程被冻住 40 秒再放开，读取线程和采集线程一样没在跑，不能当成远端没回话退回本机麦。 */
+    @Test fun aFrozenProcessDoesNotLookLikeAHungService() {
+        val clock = java.util.concurrent.atomic.AtomicLong(1_000_000_000L)
+        val release = CountDownLatch(1)
+        val r = ShellMicReader(
+            { _, _, _, _ -> release.await(); 0 }, ByteArray(960 * 2),
+            nanoClock = clock::get, budget = ShellMicThreadBudget(8),
+        )
+        val limit = ShellMicHandoffPolicy.REPLY_TIMEOUT_NS
+        val gen = r.arm(9L)
+        clock.addAndGet(40_000_000_000L)
+        assertTrue("不说一声的话就会被当成没回话", r.replyOverdue(gen, limit))
+        r.thawed()
+        assertFalse(r.replyOverdue(gen, limit))
+        clock.addAndGet(limit)
+        assertFalse(r.replyOverdue(gen, limit))
+        clock.addAndGet(1L)
+        assertTrue("放开以后还是不回话，那就是真的挂住了", r.replyOverdue(gen, limit))
+        release.countDown()
+        r.shutdown()
+    }
+
     @Test fun handoffWaitsForTheFirstRealPacketAndErrorsStopPulling() {
         val calls = AtomicInteger()
         val r = reader { _, _, _, _ -> if (calls.incrementAndGet() < 3) 0 else -1 }

@@ -72,6 +72,7 @@ internal class ShellMicReader(
     private val generation: Long get() = genCounter.get()
     @Volatile private var token = 0L
     @Volatile private var armNs = 0L
+    @Volatile private var thawNs = Long.MIN_VALUE
     @Volatile private var running = true
     @Volatile private var thread: Thread? = null
     private val threadLock = Any()
@@ -148,8 +149,13 @@ internal class ShellMicReader(
     /** 当前代际已超过 [timeoutNs] 没有任何回复（远端调用挂住）；还没有回复时从 [arm] 起算。 */
     fun replyOverdue(gen: Long, timeoutNs: Long): Boolean {
         if (generation != gen || token <= 0L) return false
-        val since = if (lastReplyGen == gen) lastReplyNs else armNs
+        val since = maxOf(if (lastReplyGen == gen) lastReplyNs else armNs, thawNs)
         return nanoClock() - since > timeoutNs
+    }
+
+    /** T-198：整个进程被系统冻住过又放开。冻住时谁都没在跑，不算远端没回话，从现在重新计时。 */
+    fun thawed() {
+        thawNs = nanoClock()
     }
 
     /** 当前代际的连续远端空回复数（只计真实远端，消费端队空不计）。 */
