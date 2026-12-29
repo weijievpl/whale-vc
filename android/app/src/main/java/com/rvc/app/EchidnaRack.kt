@@ -39,6 +39,12 @@ object EchidnaRack {
 
     /** 后级一次处理整块合成输出：最大档位（省电 500ms）为 24,000 个采样。 */
     const val POST_MAX_FRAMES = 24_000
+    /** T-205：五段均衡原来写死的频率和宽窄；没有单独记过的机架都按它。 */
+    val EQ_HZ = listOf(120f, 400f, 1000f, 3000f, 8000f)
+    val EQ_Q = List(5) { 0.9f }
+    /** 压缩原来写死的快慢（毫秒）。 */
+    const val COMP_ATTACK_MS = 5f
+    const val COMP_RELEASE_MS = 100f
     /** 【声学 B2】去齿音分频点与最大压低量（与 whale_dsp_rack.hpp 的默认值一致）。 */
     /** 去齿音分频点：女声齿音主能量在 6–8kHz；6.5kHz 起压，5.5–6.5kHz 的清亮感不再被一起压掉（触发时也不发闷）。 */
     const val DEESSER_HZ = 6500f
@@ -48,7 +54,7 @@ object EchidnaRack {
     @Volatile var splitStages: Boolean = true
 
     /** 送给前级（采集线程）的配置：拆分时只含高通 + 门，否则为旧的全量配置。 */
-    fun captureJson(p: Params): String = if (splitStages) p.toPreJson() else p.toJson()
+    fun captureJson(p: Params): String = if (splitStages) p.toPreJson() else p.unsplit().toJson()
 
     val available: Boolean get() = loaded
 
@@ -127,6 +133,12 @@ object EchidnaRack {
         }
     }
 
+    /** T-205：后级改在播放线程上跑时，合成线程这边一个句柄都不留：一段声音只加工一次。 */
+    fun clearPostEngine() = synchronized(lifecycleLock) {
+        postEngine.clear()
+        postPending.set(null)
+    }
+
     /** 配置线程：挂起一份后级配置，合成线程下一块处理前应用（不与处理并发改系数）。 */
     fun requestPostConfiguration(json: String) {
         postPending.set(json)
@@ -196,6 +208,9 @@ object EchidnaRack {
         return if (h == 0L) null else Detached(h, maxFrames)
     }
 
+    /** T-205：参数格式的版本。1 = 均衡频率、压缩快慢还写死的时候，没有这个字段。 */
+    const val SCHEMA = 2
+
     /** Rack controls serialized as the stable native DSP configuration schema. */
     data class Params(
         val masterEnabled: Boolean = true,
@@ -216,7 +231,30 @@ object EchidnaRack {
         /** 【声学 B2】去齿音：5.5kHz 以上的齿音带超过门限时按 4:1 压低，最多 10dB；未触发时完全透明。 */
         val deesserOn: Boolean = false,
         val deesserThresholdDb: Float = -30f,
+        /** T-205：以下几项原来写死在 C++ 里，默认值就是原来的数。 */
+        val eqHz: List<Float> = EQ_HZ,
+        val eqQ: List<Float> = EQ_Q,
+        val deesserHz: Float = DEESSER_HZ,
+        val deesserMaxCutDb: Float = DEESSER_MAX_CUT_DB,
+        val compAttackMs: Float = COMP_ATTACK_MS,
+        val compReleaseMs: Float = COMP_RELEASE_MS,
+        /** 麦克风那一头的高通单独记（0 = 关）；null = 按旧规矩，从 [highpassHz] 里分一份。 */
+        val captureHighpassHz: Float? = null,
     ) {
+        /** 麦克风那一头真正用的高通，0 = 关。 */
+        val captureHz: Float
+            get() = captureHighpassHz ?: if (highpassOn) minOf(highpassHz, PRE_HIGHPASS_MAX_HZ) else 0f
+
+        /** 变声后那一头真正用的高通，0 = 关。 */
+        val postHz: Float
+            get() = if (highpassOn && (captureHighpassHz != null || highpassHz > PRE_HIGHPASS_MAX_HZ)) highpassHz else 0f
+
+        /** 不分前后级时只有一个高通：取高的那个。旧参数算出来就是它自己。 */
+        internal fun unsplit(): Params {
+            val one = maxOf(captureHz, postHz)
+            return copy(highpassOn = one > 0f, highpassHz = if (one > 0f) one else highpassHz, captureHighpassHz = null)
+        }
+
         /**
          * 【声学 B1】前级：只保留高通与噪声门。
          * 真机事故：「男变女 · 清亮」把高通设在 110Hz，前级就在麦克风输入上切掉了男低音（80–118Hz）的基频，
@@ -226,29 +264,30 @@ object EchidnaRack {
         fun toPreJson(sampleRate: Int = 48000): String =
             copy(
                 eqOn = false, compOn = false, reverbOn = false, deesserOn = false,
-                highpassHz = minOf(highpassHz, EchidnaRack.PRE_HIGHPASS_MAX_HZ),
+                highpassOn = captureHz > 0f, highpassHz = if (captureHz > 0f) captureHz else minOf(highpassHz, EchidnaRack.PRE_HIGHPASS_MAX_HZ),
             ).toJson(sampleRate)
 
         /** 【声学 B1】后级：EQ / 压缩 / 混响（+ 高于前级上限的那部分高通），作用在变声后的声音上。 */
         fun toPostJson(sampleRate: Int = 48000): String =
-            copy(gateOn = false, highpassOn = highpassOn && highpassHz > EchidnaRack.PRE_HIGHPASS_MAX_HZ).toJson(sampleRate)
+            copy(gateOn = false, highpassOn = postHz > 0f).toJson(sampleRate)
 
         fun toJson(sampleRate: Int = 48000): String {
-            val frequencies = listOf(120f, 400f, 1000f, 3000f, 8000f)
-            val eqBands = frequencies.mapIndexed { index, frequency ->
-                "{\"freq_hz\":$frequency,\"gain_db\":${eqGains.getOrElse(index) { 0f }},\"q\":0.9}"
+            val eqBands = EQ_HZ.indices.map { index ->
+                "{\"freq_hz\":${eqHz.getOrElse(index) { EQ_HZ[it] }},\"gain_db\":${eqGains.getOrElse(index) { 0f }},\"q\":${eqQ.getOrElse(index) { EQ_Q[it] }}}"
             }
             return buildString {
                 append('{')
+                append("\"schema\":$SCHEMA,")
                 append("\"master_enabled\":$masterEnabled,")
                 append("\"gate\":{\"enabled\":$gateOn,\"threshold_db\":$gateThresholdDb,\"release_ms\":$gateReleaseMs},")
                 append("\"eq\":{\"enabled\":$eqOn,\"bands\":[${eqBands.joinToString(",")}]},")
                 append("\"highpass\":{\"enabled\":$highpassOn,\"frequency_hz\":$highpassHz},")
                 append("\"highpass_hz\":$highpassHz,")
-                append("\"compressor\":{\"enabled\":$compOn,\"threshold_db\":$compThresholdDb,\"ratio\":$compRatio,\"makeup_gain_db\":$compMakeupDb},")
+                append("\"compressor\":{\"enabled\":$compOn,\"threshold_db\":$compThresholdDb,\"ratio\":$compRatio,\"attack_ms\":$compAttackMs,\"release_ms\":$compReleaseMs,\"makeup_gain_db\":$compMakeupDb},")
                 append("\"reverb\":{\"enabled\":$reverbOn,\"wet_percent\":$reverbWetPercent},")
                 append("\"reverb_wet\":${reverbWetPercent / 100f},")
-                append("\"deesser\":{\"enabled\":$deesserOn,\"threshold_db\":$deesserThresholdDb,\"frequency_hz\":${EchidnaRack.DEESSER_HZ},\"max_cut_db\":${EchidnaRack.DEESSER_MAX_CUT_DB}},")
+                append("\"deesser\":{\"enabled\":$deesserOn,\"threshold_db\":$deesserThresholdDb,\"frequency_hz\":$deesserHz,\"max_cut_db\":$deesserMaxCutDb},")
+                captureHighpassHz?.let { append("\"capture_highpass_hz\":$it,") }
                 append("\"sample_rate\":$sampleRate")
                 append('}')
             }
@@ -276,6 +315,15 @@ object EchidnaRack {
         else runCatching { prefs.getFloat(PREF_GATE_RELEASE, GATE_RELEASE_DEFAULT_MS) }.getOrNull(),
     )
 
+    /** T-205 新增的几项。以前没存过的键读出来就是原来写死的数，旧机架一个数都不变。 */
+    internal fun writeShape(edit: android.content.SharedPreferences.Editor, p: Params) {
+        p.eqHz.forEachIndexed { i, hz -> edit.putFloat("rack_eq_hz$i", hz) }
+        p.eqQ.forEachIndexed { i, q -> edit.putFloat("rack_eq_q$i", q) }
+        edit.putFloat("rack_deess_hz", p.deesserHz).putFloat("rack_deess_cut", p.deesserMaxCutDb)
+        edit.putFloat("rack_comp_att", p.compAttackMs).putFloat("rack_comp_rel", p.compReleaseMs)
+        if (p.captureHighpassHz == null) edit.remove("rack_cap_hz") else edit.putFloat("rack_cap_hz", p.captureHighpassHz)
+    }
+
     fun fromPreferences(prefs: android.content.SharedPreferences): Params = Params(
             masterEnabled = prefs.getBoolean("rack_enabled", false),
             gateOn = prefs.getBoolean("rack_gate_on", false),
@@ -293,5 +341,12 @@ object EchidnaRack {
             reverbWetPercent = prefs.getFloat("rack_reverb_wet", 12f),
             deesserOn = prefs.getBoolean("rack_deess_on", false),
             deesserThresholdDb = prefs.getFloat("rack_deess_th", -30f),
+            eqHz = EQ_HZ.indices.map { prefs.getFloat("rack_eq_hz$it", EQ_HZ[it]) },
+            eqQ = EQ_Q.indices.map { prefs.getFloat("rack_eq_q$it", EQ_Q[it]) },
+            deesserHz = prefs.getFloat("rack_deess_hz", DEESSER_HZ),
+            deesserMaxCutDb = prefs.getFloat("rack_deess_cut", DEESSER_MAX_CUT_DB),
+            compAttackMs = prefs.getFloat("rack_comp_att", COMP_ATTACK_MS),
+            compReleaseMs = prefs.getFloat("rack_comp_rel", COMP_RELEASE_MS),
+            captureHighpassHz = if (prefs.contains("rack_cap_hz")) prefs.getFloat("rack_cap_hz", 0f) else null,
         )
 }

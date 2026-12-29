@@ -277,7 +277,8 @@ import xml.etree.ElementTree as ET
 # T-198 PR 3：导入卡「查看详情」写的都是读到的、缺什么有原因、没有可写的就不出现、来源是真的文件和仓库
 # T-200 PR 1：Android 12–16 和 17 的录音记录都读得出、读不到不当成没人录音、两代走到同一个接管决定和同一句话
 # T-200 PR 2：拖胶囊时页面一动不动、松手只换一次、胶囊从不跳、在页面上横滑仍是一比一、慢了一帧不往前蹿
-DEFAULT_MIN_TESTS = 3452
+# T-205 PR 1：六套人声预设的数、播放线程后级真的过一遍 JNI、对比和盲听、暂停换引擎零尾巴、存取新旧两代参数、-1 dBFS 兜底
+DEFAULT_MIN_TESTS = 3490
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

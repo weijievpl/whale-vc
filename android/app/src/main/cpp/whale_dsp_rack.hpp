@@ -40,6 +40,9 @@ struct RackConfig {
     float compressorThresholdDb = -24.0f;
     float compressorRatio = 3.0f;
     float compressorMakeupDb = 0.0f;
+    // T-205: attack / release used to be fixed; these defaults are the old values.
+    float compressorAttackMs = 5.0f;
+    float compressorReleaseMs = 100.0f;
 
     // Reverb is opt-in; a fixed 16-line orthogonal FDN avoids RT allocations.
     bool reverbEnabled = false;
@@ -397,6 +400,8 @@ inline bool parseConfig(const char* json, std::size_t length, RackConfig* config
         readFloat(object, "threshold_db", &config->compressorThresholdDb);
         readFloat(object, "ratio", &config->compressorRatio);
         readFloat(object, "makeup_gain_db", &config->compressorMakeupDb);
+        readFloat(object, "attack_ms", &config->compressorAttackMs);
+        readFloat(object, "release_ms", &config->compressorReleaseMs);
     }
     if (findObject(json, end, "reverb", &object)) {
         readBool(object, "enabled", &config->reverbEnabled);
@@ -420,6 +425,8 @@ inline bool parseConfig(const char* json, std::size_t length, RackConfig* config
     config->compressorThresholdDb = clampFinite(config->compressorThresholdDb, -60.0f, 0.0f, -24.0f);
     config->compressorRatio = clampFinite(config->compressorRatio, 1.0f, 20.0f, 3.0f);
     config->compressorMakeupDb = clampFinite(config->compressorMakeupDb, -24.0f, 24.0f, 0.0f);
+    config->compressorAttackMs = clampFinite(config->compressorAttackMs, 1.0f, 500.0f, 5.0f);
+    config->compressorReleaseMs = clampFinite(config->compressorReleaseMs, 1.0f, 5000.0f, 100.0f);
     config->reverbWet = clampFinite(config->reverbWet, 0.0f, 0.5f, 0.12f);
     for (std::size_t i = 0; i < kMaxEqBands; ++i) {
         config->eqFrequencyHz[i] = clampFinite(config->eqFrequencyHz[i], 10.0f, 80000.0f, 1000.0f);
@@ -441,8 +448,8 @@ public:
           gateRelease_(detail::smoothingCoefficient(config.gateReleaseMs, sampleRate_)),
           gateEnvelopeRelease_(detail::smoothingCoefficient(40.0f, sampleRate_)),
           gateAttack_(detail::smoothingCoefficient(5.0f, sampleRate_)),
-          compressorAttack_(detail::smoothingCoefficient(5.0f, sampleRate_)),
-          compressorRelease_(detail::smoothingCoefficient(100.0f, sampleRate_)),
+          compressorAttack_(detail::smoothingCoefficient(config.compressorAttackMs, sampleRate_)),
+          compressorRelease_(detail::smoothingCoefficient(config.compressorReleaseMs, sampleRate_)),
           deesserAttack_(detail::smoothingCoefficient(1.0f, sampleRate_)),
           deesserRelease_(detail::smoothingCoefficient(60.0f, sampleRate_)),
           reverbDelays_(makeReverbDelays(sampleRate)) {
@@ -460,6 +467,10 @@ public:
         config_.compressorThresholdDb = detail::clampFinite(config_.compressorThresholdDb, -60.0f, 0.0f, -24.0f);
         config_.compressorRatio = detail::clampFinite(config_.compressorRatio, 1.0f, 20.0f, 3.0f);
         config_.compressorMakeupDb = detail::clampFinite(config_.compressorMakeupDb, -24.0f, 24.0f, 0.0f);
+        config_.compressorAttackMs = detail::clampFinite(config_.compressorAttackMs, 1.0f, 500.0f, 5.0f);
+        config_.compressorReleaseMs = detail::clampFinite(config_.compressorReleaseMs, 1.0f, 5000.0f, 100.0f);
+        compressorAttack_ = detail::smoothingCoefficient(config_.compressorAttackMs, sampleRate_);
+        compressorRelease_ = detail::smoothingCoefficient(config_.compressorReleaseMs, sampleRate_);
         config_.reverbWet = detail::clampFinite(config_.reverbWet, 0.0f, 0.5f, 0.12f);
         config_.deesserThresholdDb = detail::clampFinite(config_.deesserThresholdDb, -60.0f, 0.0f, -30.0f);
         config_.deesserFrequencyHz = detail::clampFinite(config_.deesserFrequencyHz, 2000.0f, 12000.0f, 5500.0f);

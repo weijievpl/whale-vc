@@ -89,6 +89,8 @@ class OutputSpscRing(val capacitySamples:Int=65_536,val fadeSamples:Int=480) {
     }
     /** 一共写进来过多少，见 [dropTo]。 */
     fun written():Long=writeIndex.get()
+    /** T-205，只由读的那条线程调：下一个要读的样本是写进来的第几个。 */
+    fun consumed():Long=readIndex.get()
     /** T-196，只由读的那条线程调：[position] 以前写的都不要了，之后接着播的从静音淡入。 */
     fun dropTo(position:Long) {
         val to=minOf(position,writeIndex.get());if(to>readIndex.get())readIndex.lazySet(to)

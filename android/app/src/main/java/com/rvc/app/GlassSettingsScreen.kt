@@ -1182,6 +1182,12 @@ private fun AcousticTuningSwitches() {
     var postRack by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, true))
     }
+    var rackPlayback by remember {
+        mutableStateOf(
+            prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RACK_PLAYBACK, true) &&
+                !prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RACK_OVERLOADED, false),
+        )
+    }
     var rangeMap by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RANGE_MAP, true))
     }
@@ -1315,6 +1321,20 @@ private fun AcousticTuningSwitches() {
         onCheckedChange = { on ->
             postRack = on
             prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "后级跟着播放走",
+        subtitle = when {
+            !postRack -> "先打开上面的「机架后级处理」才起作用"
+            rackPlayback -> "每 20 毫秒加工一次，调参数、做对比马上听得到，下次开启变声生效"
+            else -> "对照：等一整段变声做完再加工（旧行为）；跟不上时也会自动换到这里"
+        },
+        checked = rackPlayback,
+        onCheckedChange = { on ->
+            rackPlayback = on
+            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_RACK_PLAYBACK, on)
+                .remove(com.rvc.app.audio.AcousticTuning.KEY_RACK_OVERLOADED).apply()
         },
     )
     SettingsSwitchRow(

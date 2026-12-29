@@ -22,6 +22,9 @@ internal object HostNativeBuild {
     private val bridge = File(cppDir, "whale_audio_hotpath_jni.cpp")
     /** T-130：机架桥（机架本体是头文件）。 */
     private val rackBridge = File(cppDir, "whale_dsp_jni.cpp")
+    /** T-205：播放线程上的人声后级（内核是头文件）与它的自测。 */
+    private val rackProBridge = File(cppDir, "whale_rack_pro_jni.cpp")
+    private val rackProSelfTest = appFile("src/test/cpp/whale_rack_pro_selftest.cpp")
     /** T-130：核掩码桥，以及测试用来起原生线程的探针。 */
     private val pinBridge = File(cppDir, "cpu_pin.cpp")
     private val workerProbe = appFile("src/test/cpp/native_worker_probe.cpp")
@@ -74,7 +77,7 @@ internal object HostNativeBuild {
     }
 
     private val loaded: Boolean by lazy {
-        loadLibrary("whale_hotpath_host", listOf(kernel, bridge, rackBridge, pinBridge, workerProbe).map { it.path })
+        loadLibrary("whale_hotpath_host", listOf(kernel, bridge, rackBridge, rackProBridge, pinBridge, workerProbe).map { it.path })
     }
 
     private val g0Loaded: Boolean by lazy { loadLibrary("whale_g0_host", g0Sources + g0Bridge.path) }
@@ -124,6 +127,31 @@ internal object HostNativeBuild {
         val program = outFile("whale_decoder_race")
         compile(listOf("-O1", "-g", "-ffp-contract=off", "-fsanitize=thread", "-pthread", decoderSelfTest.path) + decoderSources, program)
         return run(fixedLayout() + program.absolutePath + "crew", 180)
+    }
+
+    /** T-205：同上，播放线程上的人声后级。 */
+    fun runSanitizedRackProSelfTest(): Pair<Int, String> = runSanitized("whale_rack_pro_selftest", listOf(rackProSelfTest.path))
+
+    /** T-205：控制线程和播放线程同时跑，由线程检查器盯着数据竞争。 */
+    fun runRackProRaceCheck(): Pair<Int, String> {
+        val program = outFile("whale_rack_pro_race")
+        compile(listOf("-O1", "-g", "-ffp-contract=off", "-fsanitize=thread", "-pthread", rackProSelfTest.path), program)
+        return run(fixedLayout() + program.absolutePath + "race", 180)
+    }
+
+    /** T-205：把 malloc / free / new / delete 都数一遍，预热之后一次都不许有。 */
+    fun runRackProAllocationCount(): Pair<Int, String> {
+        val program = outFile("whale_rack_pro_alloc")
+        val wraps = listOf("malloc", "calloc", "realloc", "free").joinToString(",", prefix = "-Wl,") { "--wrap=$it" }
+        compile(shippedFlags + listOf("-DCOUNT_ALLOCATIONS", "-pthread", wraps, rackProSelfTest.path), program)
+        return run(listOf(program.absolutePath, "alloc"), 60)
+    }
+
+    /** T-205：按出货的编译选项量一块 20 毫秒要算多久。 */
+    fun runRackProBench(): Pair<Int, String> {
+        val program = outFile("whale_rack_pro_bench")
+        compile(shippedFlags + listOf("-pthread", rackProSelfTest.path), program)
+        return run(listOf(program.absolutePath, "bench"), 60)
     }
 
     /** T-130：机架改写前后的单块耗时；[flags] 取 -O0 时等于以前预览包的编译方式。 */

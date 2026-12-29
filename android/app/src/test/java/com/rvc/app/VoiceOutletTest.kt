@@ -67,6 +67,37 @@ class VoiceOutletTest {
         assertEquals(-0.5f, heard.last(), 0f)
     }
 
+    /** T-205：换的前后环里一个样本都没多写，也算换过一回：后级机架靠这个收掉旧的尾巴。 */
+    @Test fun everyHandoverIsSeenEvenWhenNothingWasWrittenInBetween() {
+        outlet.admit("旧")
+        say("旧", 0.5f)
+        repeat(hop / 960) { outlet.read(block) }
+        val old = outlet.turn
+        outlet.admit("旧")
+        outlet.read(block)
+        assertEquals("还是它，不算换", old, outlet.turn)
+        outlet.admit(null)
+        outlet.admit("新")
+        assertSilent("新的还没开口")
+        assertTrue(outlet.turn != old)
+        say("新", -0.5f)
+        outlet.read(block)
+        assertTrue("环是空的时候换，新的一样从安静里淡进来", block[0] > -0.01f)
+    }
+
+    /** T-205：每一块都说得出自己是写进环里的第几个样本，换音色按它对齐。 */
+    @Test fun everyBlockKnowsWhereItStarts() {
+        outlet.admit("旧")
+        say("旧", 0.5f)
+        for (i in 0 until 5) { outlet.read(block); assertEquals(i * 960L, outlet.position) }
+        outlet.admit("新")
+        say("新", -0.5f)
+        outlet.read(block)
+        assertEquals("跳过了旧的那一截", hop.toLong(), outlet.position)
+        outlet.read(block)
+        assertEquals(hop + 960L, outlet.position)
+    }
+
     @Test fun aRealGapStillFadesOutAndIsCounted() {
         outlet.admit("旧")
         say("旧", 0.5f)
