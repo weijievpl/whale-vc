@@ -57,7 +57,7 @@ class ImportHintsTest {
         assertEquals(listOf("hololive", "hololive 唱歌"), words("Gawr Gura"))
         assertEquals("rvc hololive", CommunityWords.phrases("hololive", CommunitySource.HUGGINGFACE)!!.first())
         assertEquals("rvc hololive sing", CommunityWords.phrases("hololive 唱歌", CommunitySource.HUGGINGFACE)!!.first())
-        assertEquals(listOf("hololive sing", "hololive"), CommunityWords.phrases("hololive 唱歌", CommunitySource.VOICE_MODELS))
+        assertEquals("那一家搜 hololive 就已经包括后面还写着别的", "hololive", CommunityWords.phrases("hololive 唱歌", CommunitySource.VOICE_MODELS)!!.first())
         assertTrue(CommunityWords.isTitle("原神") && !CommunityWords.isTitle("Hololive 虚拟主播") && !CommunityWords.isTitle("原神 女声") && !CommunityWords.isTitle(""))
     }
 }
