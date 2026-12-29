@@ -292,7 +292,7 @@ object ModelHubNetwork {
      * converts them on device, and registers the resulting role. No file is auto-downloaded.
      * The caller must require explicit license acknowledgement before calling this function.
      */
-    suspend fun importModelScopeFiles(
+    internal suspend fun importModelScopeFiles(
         context: Context,
         order: ImportOrder,
         licenseConfirmed: Boolean,
@@ -436,7 +436,7 @@ object ModelHubNetwork {
      * 把一个 .zip 下载到 [dir]（先清空），大小和内容都对才返回；怎么拆、怎么配对交给本地压缩包那条路。
      * 在 IO 线程上调用。[checkActive] 抛出就停，[dir] 由调用方删除；没下完的那部分在 [parts] 里。
      */
-    fun downloadModelScopeArchive(
+    internal fun downloadModelScopeArchive(
         order: ImportOrder,
         dir: File,
         parts: File,
