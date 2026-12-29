@@ -108,7 +108,9 @@ fun GlassBusScreen(
         else vm.postNotice("需要麦克风权限才能启动变声，请前往系统设置开启")
     }
     val halActive by vm.halActive.collectAsStateWithLifecycle()
-    val earbackEnabled by vm.earbackEnabled.collectAsStateWithLifecycle()
+    val earback by vm.earback.collectAsStateWithLifecycle()
+    val earbackEnabled = earback.on
+    val earbackAsk by vm.earbackAsk.collectAsStateWithLifecycle()
     val injectOpening by vm.injectOpening.collectAsStateWithLifecycle()
     val roles by vm.roles.collectAsStateWithLifecycle()
     val currentRoleId by vm.currentRoleId.collectAsStateWithLifecycle()
@@ -169,6 +171,16 @@ fun GlassBusScreen(
     val pageScroll = rememberPageScroll(GlassTab.BUS)
     LaunchedEffect(startFailure) {
         if (startFailure != null) pageScroll.scrollTo(0)
+    }
+
+    if (earbackAsk) {
+        WhaleDialog(
+            title = EarbackCopy.ASK_TITLE,
+            onDismissRequest = { vm.answerEarbackAsk(force = false) },
+            message = EarbackCopy.ASK,
+            primary = WhaleDialogAction(EarbackCopy.WAIT, onClick = { vm.answerEarbackAsk(force = false) }),
+            secondary = WhaleDialogAction(EarbackCopy.FORCE, onClick = { vm.answerEarbackAsk(force = true) }),
+        )
     }
 
     androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -449,7 +461,7 @@ fun GlassBusScreen(
                                             fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
                                         )
                                         Text(
-                                            text = "在耳机里听到变声后的自己",
+                                            text = EarbackCopy.note(earback),
                                             fontSize = WhaleType.Caption,
                                             color = GlassPalette.Ink2,
                                         )

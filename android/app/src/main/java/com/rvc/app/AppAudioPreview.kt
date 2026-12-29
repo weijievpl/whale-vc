@@ -985,6 +985,8 @@ object AppAudioPreview {
                         }
                     }
                 }
+                // T-196：出声之前先问清楚是耳机还是外放，外放先不出声。
+                Earback.checkNow()
                 localOutputSafety = LocalAudioOutputMonitor(context) { safetyMuted ->
                     if (PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
                         // 这里多半在主线程：只改标记，不碰声卡。播放线程写完手上这一块，就照它调音量、静音；声卡卡着时要等它让开。

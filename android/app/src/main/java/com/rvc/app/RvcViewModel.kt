@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -176,7 +177,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
         core.prefs.edit().putBoolean("engine_onnx", true).apply()
         VirtualMicEngine.currentMode = runCatching { InjectMode.valueOf(core.prefs.getString("vm_inject_mode", "SHIZUKU") ?: "SHIZUKU") }.getOrDefault(InjectMode.SHIZUKU)
-        AppAudioPreview.muteLocalPlayback = !core.prefs.getBoolean(EarbackPolicy.PREFERENCE_KEY, EarbackPolicy.DEFAULT_ENABLED)
+        Earback.attach(getApplication())
         AppAudioPreview.earbackGain = EarbackVolume.gain(core.prefs.getInt(EarbackVolume.PREFERENCE_KEY, EarbackVolume.DEFAULT_PERCENT))
         val telemetryOn = core.prefs.getBoolean(
             com.rvc.app.nativeengine.AudioTimelineTelemetry.PREFERENCE_KEY,
@@ -207,6 +208,67 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         postNotice("性能记录已清空")
     }
 
+    private val _reportDesk = MutableStateFlow(ReportDeskState())
+    internal val reportDesk: StateFlow<ReportDeskState> = _reportDesk.asStateFlow()
+
+    /** 刚才没传成的那一份。[ReportSender.SAME_REPORT_MS] 里再点一次，传的还是它，服务器不会记两遍；隔久了就重新做一份。 */
+    private class UnsentReport(val text: String, val requestId: String, val atMs: Long)
+    private var unsentReport: UnsentReport? = null
+
+    /** 在后台生成一份擦掉隐私的诊断报告，回主线程交给 [use]。要问系统服务、读好几个文件，不能让界面等。 */
+    fun withReport(use: (String) -> Unit) {
+        if (_reportDesk.value.making) return
+        _reportDesk.update { it.copy(making = true) }
+        viewModelScope.launch {
+            val report = try {
+                withContext(Dispatchers.IO) { runCatching { ReportScrub.clean(buildTelemetryReportMarkdown()) }.getOrNull() }
+            } finally {
+                _reportDesk.update { it.copy(making = false) }
+            }
+            if (report == null) {
+                _notice.value = ReportCopy.NOT_MADE
+                return@launch
+            }
+            use(report)
+        }
+    }
+
+    fun copyReport() = withReport { report ->
+        _notice.value = if (ReportFiles.copy(getApplication(), "鲸变诊断报告", report)) ReportCopy.COPIED else ReportCopy.NOT_MADE
+    }
+
+    fun copyReportCode(code: String) {
+        if (ReportFiles.copy(getApplication(), "报告编号", code)) _notice.value = ReportCopy.codeCopied(code)
+    }
+
+    fun saveReport() = withReport { report ->
+        viewModelScope.launch {
+            val path = withContext(Dispatchers.IO) { ReportFiles.save(getApplication(), ReportText.fileName(java.util.Date()), report) }
+            _reportDesk.update { it.copy(savedTo = path) }
+            _notice.value = path?.let(ReportCopy::saved) ?: ReportCopy.NOT_SAVED
+        }
+    }
+
+    /** 用户在确认框里点过「确认上传」才会走到这里。只发纯文本，结果留在按钮下面。 */
+    fun uploadReport() {
+        val again = unsentReport?.takeIf { android.os.SystemClock.elapsedRealtime() - it.atMs < ReportSender.SAME_REPORT_MS }
+        if (again != null) send(again.text, again.requestId) else withReport { send(it, java.util.UUID.randomUUID().toString()) }
+    }
+
+    private fun send(report: String, requestId: String) {
+        if (_reportDesk.value.uploading) return
+        _reportDesk.update { it.copy(uploading = true, result = null) }
+        viewModelScope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) { ReportSender.send(ReportInbox.ADDRESS, report, requestId) }
+            } finally {
+                _reportDesk.update { it.copy(uploading = false) }
+            }
+            unsentReport = if (result == ReportResult.Failed(ReportResult.OFFLINE)) UnsentReport(report, requestId, android.os.SystemClock.elapsedRealtime()) else null
+            _reportDesk.update { it.copy(result = result) }
+        }
+    }
+
     fun buildTelemetryReportMarkdown(): String = buildString {
         loadLatencyReading()
         // 导出前再同步一次机架总开关与模块：报告反映导出这一刻的真实开关，而不是最多 1 秒前的快照。
@@ -231,7 +293,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         append("- 当前通道状态: halActive=").append(_halActive.value)
             .append(" injectMode=").append(_injectMode.value.name)
             .append(" injectRunning=").append(_injectRunning.value)
-            .append(" earback=").append(_earbackEnabled.value)
+            .append(" earback=").append(Earback.state.value.describe())
             .append(" earbackVolume=").append(_earbackVolume.value).append("%\n")
         append("- 当前音色与注入目标: role=").append(_currentRoleId.value ?: "none")
             .append(" injectGain=").append(AppAudioPreview.injectGain)
@@ -3340,25 +3402,29 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
     }.getOrElse { "对拍结果解析失败: $it\n${raw.take(600)}" }
 
-    // 耳返监听的显式语义：开 = 本地播放不静音；设置持久化到 rvc_prefs。
-    private val _earbackEnabled = MutableStateFlow(
-        core.prefs.getBoolean(EarbackPolicy.PREFERENCE_KEY, EarbackPolicy.DEFAULT_ENABLED)
-    )
-    val earbackEnabled: StateFlow<Boolean> = _earbackEnabled.asStateFlow()
-    private val _mutePlayback = MutableStateFlow(EarbackPolicy.muteLocalPlayback(_earbackEnabled.value))
-    val mutePlayback: StateFlow<Boolean> = _mutePlayback.asStateFlow()
+    /** 耳返：想不想听、从哪里出声、现在听不听得见，全在 [Earback] 里。 */
+    internal val earback: StateFlow<EarbackState> = Earback.state
+    val earbackEnabled: StateFlow<Boolean> = Earback.state.map { it.on }.stateIn(viewModelScope, SharingStarted.Eagerly, Earback.state.value.on)
+    val mutePlayback: StateFlow<Boolean> = Earback.state.map { !it.on }.stateIn(viewModelScope, SharingStarted.Eagerly, !Earback.state.value.on)
 
+    /** 正在外放还要开耳返：先弹一句提醒，等用户定。 */
+    private val _earbackAsk = MutableStateFlow(false)
+    val earbackAsk: StateFlow<Boolean> = _earbackAsk.asStateFlow()
+
+    /** 调试页的外放开关：开发者自己知道在做什么，不提醒。 */
     fun setMutePlayback(on: Boolean) {
-        _mutePlayback.value = on
-        val earbackEnabled = EarbackPolicy.earbackEnabled(on)
-        _earbackEnabled.value = earbackEnabled
-        core.prefs.edit().putBoolean(EarbackPolicy.PREFERENCE_KEY, earbackEnabled).apply()
-        AppAudioPreview.muteLocalPlayback = on
-        debugLog("[E4-3] 耳返监听 = ${if (earbackEnabled) "开" else "关"}（引擎照常推理与注入）")
+        Earback.set(EarbackPolicy.earbackEnabled(on), confirmed = true)
+        debugLog("[E4-3] 耳返监听 = ${Earback.state.value.describe()}（引擎照常推理与注入）")
     }
 
     fun setEarbackEnabled(enabled: Boolean) {
-        setMutePlayback(EarbackPolicy.muteLocalPlayback(enabled))
+        _earbackAsk.value = !Earback.set(enabled)
+    }
+
+    /** 提醒看过了。[force] = 没戴耳机也要听。 */
+    fun answerEarbackAsk(force: Boolean) {
+        _earbackAsk.value = false
+        if (force) Earback.set(enabled = true, confirmed = true)
     }
 
     private val _earbackVolume = MutableStateFlow(
@@ -4254,7 +4320,17 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun markPicked(voice: String) {
         paramPrefKey(voice, "picked")?.let { core.prefs.edit().putBoolean(it, true).apply() }
+        _pitchPicks.update { it + 1 }
     }
+
+    /** 亲手定过几次音调。首页拿它知道该不该收起那句提醒，见 [pitchPicked]。 */
+    private val _pitchPicks = MutableStateFlow(0)
+    val pitchPicks: StateFlow<Int> = _pitchPicks.asStateFlow()
+    fun pitchPicked(voice: String): Boolean = picked(voice)
+
+    /** 这个音色是男声还是女声。要读参考音的记录，不在主线程上叫。 */
+    internal fun voiceKind(role: RoleInfo): QuickPitch.Voice =
+        QuickPitch.voice(_roleMeta.value[role.modelId]?.tags.orEmpty(), role.name, roleRefF0(role.modelId))
 
     fun setDebugRms(v: String) { _debugRms.value = v; persistParams(); onVoiceParamsChanged() }
     fun setDebugIdx(v: String) { _debugIdx.value = v; persistParams(); onVoiceParamsChanged() }
@@ -5454,7 +5530,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     if (voiceMs > 0) _latencyMeter.update { if (it.voiceMs == voiceMs) it else it.copy(voiceMs = voiceMs) }
                 }
                 com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.updateSessionRuntimeFlags(
-                    earbackEnabled = _earbackEnabled.value,
+                    earbackEnabled = Earback.state.value.on,
                     injectMode = _injectMode.value.name,
                     injectRunning = _injectRunning.value,
                     rackMasterEnabled = _rackEnabled.value,

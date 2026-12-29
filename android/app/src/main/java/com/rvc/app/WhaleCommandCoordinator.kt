@@ -146,7 +146,7 @@ object WhaleCommandCoordinator {
                     val target = targetMode ?: return false
                     viewModel.setHalActive(target == EngineMode.RUNNING || target == EngineMode.PREVIEW || target == EngineMode.INJECTING)
                 }
-                is IslandCommand.SetEarbackEnabled -> viewModel.setEarbackEnabled(command.enabled)
+                is IslandCommand.SetEarbackEnabled -> Earback.setFromIsland(viewModel.getApplication(), command.enabled)
                 is IslandCommand.SelectVoice -> viewModel.setCurrentRole(command.roleId)
                 IslandCommand.StopEngine -> viewModel.setHalActive(false, forceStop = true)
                 else -> return false
@@ -169,11 +169,7 @@ object WhaleCommandCoordinator {
                     EngineMode.RUNNING, EngineMode.PREVIEW, EngineMode.INJECTING -> RvcAudioService.start(app)
                     else -> return false
                 }
-                is IslandCommand.SetEarbackEnabled -> {
-                    AppPrefs.of(app, PrefStore.MAIN).edit()
-                        .putBoolean(EarbackPolicy.PREFERENCE_KEY, command.enabled).apply()
-                    AppAudioPreview.muteLocalPlayback = !command.enabled
-                }
+                is IslandCommand.SetEarbackEnabled -> Earback.setFromIsland(app, command.enabled)
                 is IslandCommand.SelectVoice -> {
                     IslandStateBus.notify("请打开鲸变换音色", com.rvc.app.island.IslandNoticePolicy.ERROR_TTL_MS)
                     return false
