@@ -300,30 +300,34 @@ object ModelHubNetwork {
                 onProgress(Progress(stage, percent, done, total))
             }
 
-            progress("正在下载音色…", 0L, pth.metadata.sizeBytes)
-            downloadCommunityFile(
-                file = pth.metadata,
-                dest = pthFile,
-                parts = partsDir(appContext.cacheDir),
-                expectedSha256 = requireNotNull(pth.sha256) { "这个文件无法确认是不是原版，为了安全没有下载" },
-                checkActive = ::cancellationCheck,
-                // 不是 RVC 的模型，看开头就知道，不用等几十 MB 下完。
-                inspect = { head -> PthHead.refuse(head)?.let { error(it) } },
-                onProgress = { done, total -> progress("正在下载音色…", done, total) },
-            )
-
-            if (index != null && indexFile != null) {
-                progress("正在下载索引…", 0L, index.metadata.sizeBytes)
+            fun download(file: ModelScopeFile, dest: File, words: String, inspect: (ByteArray) -> Unit = {}) {
+                val total = file.metadata.sizeBytes
+                // 有特别的话要说（改慢了、对方让等着），就先说那句，进度不动。
+                var note: String? = null
+                var sofar = 0L
+                progress(words, sofar, total)
                 downloadCommunityFile(
-                    file = index.metadata,
-                    dest = indexFile,
+                    file = file.metadata,
+                    dest = dest,
                     parts = partsDir(appContext.cacheDir),
-                    expectedSha256 = requireNotNull(index.sha256) { "这个文件无法确认是不是原版，为了安全没有下载" },
+                    expectedSha256 = requireNotNull(file.sha256) { "这个文件无法确认是不是原版，为了安全没有下载" },
                     checkActive = ::cancellationCheck,
-                    onProgress = { done, total -> progress("正在下载索引…", done, total) },
+                    inspect = inspect,
+                    say = { said ->
+                        note = said
+                        progress(said ?: words, sofar, total)
+                    },
+                    onProgress = { done, _ ->
+                        sofar = done
+                        progress(note ?: words, sofar, total)
+                    },
                 )
                 cancellationCheck()
             }
+
+            // 不是 RVC 的模型，看开头就知道，不用等几十 MB 下完。
+            download(pth, pthFile, "正在下载音色…") { head -> PthHead.refuse(head)?.let { error(it) } }
+            if (index != null && indexFile != null) download(index, indexFile, "正在下载索引…")
 
             progress("正在转换成手机能用的格式…")
             var conversionError: String? = null
@@ -386,13 +390,21 @@ object ModelHubNetwork {
     }
 
     /** 没下完的模型放在哪：断了、取消了都留着，下次接着下，见 [PartDownload]。 */
-    fun partsDir(cacheDir: File): File = File(cacheDir, "modelparts")
+    fun partsDir(cacheDir: File): File = File(cacheDir, "modelparts/v2")
 
     /**
      * 把一个 .zip 下载到 [dir]（先清空），大小和内容都对才返回；怎么拆、怎么配对交给本地压缩包那条路。
      * 在 IO 线程上调用。[checkActive] 抛出就停，[dir] 由调用方删除；没下完的那部分在 [parts] 里。
      */
-    fun downloadModelScopeArchive(file: ModelScopeFile, dir: File, parts: File, checkActive: () -> Unit, onProgress: (Long, Long?) -> Unit): File {
+    fun downloadModelScopeArchive(
+        file: ModelScopeFile,
+        dir: File,
+        parts: File,
+        checkActive: () -> Unit,
+        /** 见 [PartDownload]。 */
+        say: (String?) -> Unit,
+        onProgress: (Long, Long?) -> Unit,
+    ): File {
         require(file.metadata.kind == ModelScopeCatalog.FileKind.ZIP) { "请选择 .zip 文件" }
         validateDownloadFile(file)?.let { error(it) }
         dir.deleteRecursively()
@@ -404,6 +416,7 @@ object ModelHubNetwork {
             parts = parts,
             expectedSha256 = requireNotNull(file.sha256),
             checkActive = checkActive,
+            say = say,
             onProgress = onProgress,
         )
         return zip
@@ -566,18 +579,19 @@ object ModelHubNetwork {
         expectedSha256: String,
         checkActive: () -> Unit,
         inspect: (ByteArray) -> Unit = {},
+        say: (String?) -> Unit,
         onProgress: (Long, Long?) -> Unit,
     ) {
         require(file.sizeBytes in 1..ModelScopeCatalog.MAX_FILE_BYTES) { "模型文件大小超出 2 GiB 上限" }
         require(Regex(SHA256).matches(expectedSha256)) { "模型文件 SHA-256 无效" }
-        val download = PartDownload(parts, file.sizeBytes, expectedSha256, checkActive, inspect, onProgress)
-        fun from(url: String) = download.fetch(dest) { start -> openFile(file.source, url, start, checkActive) }
+        val download = PartDownload(parts, file.sizeBytes, expectedSha256, checkActive, inspect, say, onProgress = onProgress)
+        fun from(url: String) = download.fetch(dest) { ask -> openFile(file.source, url, ask, checkActive) }
         if (file.source != CommunitySource.HUGGINGFACE) return from(file.downloadUrl)
         HuggingFaceCatalog.hosts.ask({ !download.settled }) { host -> from(HuggingFaceCatalog.onHost(file.downloadUrl, host)) }
     }
 
-    /** 去要文件从第 [start] 个字节起的内容。跳转最多几次，每一跳的地址都要在名单里。 */
-    private fun openFile(source: CommunitySource, rawUrl: String, start: Long, checkActive: () -> Unit): PartReply {
+    /** 去要文件的一段。跳转最多几次，每一跳的地址都要在名单里。 */
+    private fun openFile(source: CommunitySource, rawUrl: String, ask: PartAsk, checkActive: () -> Unit): PartReply {
         var current = requireAddress(fileAddress(source, rawUrl))
         repeat(MAX_REDIRECTS + 1) { hop ->
             checkActive()
@@ -588,14 +602,22 @@ object ModelHubNetwork {
                 requestMethod = "GET"
                 setRequestProperty("Accept-Encoding", "identity")
                 setRequestProperty("User-Agent", "WhaleVC-ModelHub/1.0")
-                if (start > 0L) setRequestProperty("Range", "bytes=$start-")
+                ask.range?.let { setRequestProperty("Range", it) }
+                ask.ifRange?.let { setRequestProperty("If-Range", it) }
             }
+            ask.cord.hold(connection::disconnect)
             var handed = false
             try {
                 val code = connection.responseCode
                 if (code !in 300..399) {
                     handed = true
-                    return PartReply(code, connection.getHeaderField("Content-Range"), connection.contentLengthLong, { connection.inputStream }, connection::disconnect)
+                    return PartReply(
+                        code, connection.getHeaderField("Content-Range"), connection.contentLengthLong, { connection.inputStream }, connection::disconnect,
+                        etag = connection.getHeaderField("ETag"),
+                        encoding = connection.getHeaderField("Content-Encoding"),
+                        retryAfter = connection.getHeaderField("Retry-After"),
+                        place = PartLedger.placeOf(connection.url.path),
+                    )
                 }
                 val location = connection.getHeaderField("Location") ?: error("模型下载重定向缺少Location")
                 require(hop < MAX_REDIRECTS) { "模型下载重定向次数超限" }

@@ -86,6 +86,17 @@ class LauncherIconTest {
     private fun light(hex: String): Double = listOf(1, 3, 5).map { hex.substring(it, it + 2).toInt(16) / 255.0 }
         .map { if (it <= .03928) it / 12.92 else ((it + .055) / 1.055).pow(2.4) }.let { (r, g, b) -> .2126 * r + .7152 * g + .0722 * b }
 
+    /** [from] 的每个点离 [to] 的每条边多远，取最近的；收口的那条边也算。直边只有两个端点，光比点会量远了。 */
+    private fun gap(from: List<Pair<Double, Double>>, to: List<Pair<Double, Double>>): Double = from.minOf { (x, y) ->
+        to.indices.minOf { i ->
+            val (ax, ay) = to[i]
+            val (bx, by) = to[(i + 1) % to.size]
+            val length = (bx - ax).pow(2) + (by - ay).pow(2)
+            val along = if (length == 0.0) 0.0 else (((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / length).coerceIn(0.0, 1.0)
+            hypot(ax + along * (bx - ax) - x, ay + along * (by - ay) - y)
+        }
+    }
+
     @Test fun theMarkStaysInsideTheSafeCircle() {
         for (name in listOf("ic_launcher_foreground", "ic_launcher_monochrome")) {
             val farthest = shapes(name).flatMap { it.outlines.flatten() }.maxOf { (x, y) -> hypot(x - 54, y - 54) }
@@ -103,7 +114,7 @@ class LauncherIconTest {
         assertEquals("两条短的一样高、离中间一样远", listOf(left.minOf { it.second }, left.maxOf { it.second }, 54 - left.maxOf { it.first }),
             listOf(right.minOf { it.second }, right.maxOf { it.second }, right.minOf { it.first } - 54))
         for (bar in listOf(left, right)) {
-            val gap = bar.minOf { (x, y) -> fluke.minOf { (a, b) -> hypot(a - x, b - y) } }
+            val gap = minOf(gap(bar, fluke), gap(fluke, bar))
             assertTrue("48dp 下还分得开（离尾鳍 $gap）", gap >= 5.0)
         }
     }

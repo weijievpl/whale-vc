@@ -1607,11 +1607,17 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             val dir = File(task.app.cacheDir, "modelzip")
             try {
                 endOfZip(task, "${file.metadata.source.name.lowercase()}/${file.metadata.name}".take(120), open = true) {
+                    var note: String? = null
+                    var percent = 0
                     val zip = try {
                         ModelHubNetwork.downloadModelScopeArchive(
                             file, dir, ModelHubNetwork.partsDir(task.app.cacheDir),
                             checkActive = { if (task.isCancelled()) throw PthImportCancelled() },
-                            onProgress = { done, total -> showProgress("正在下载压缩包…", ArchiveProgress.downloading(done, total)) },
+                            say = { said -> note = said; said?.let { showProgress(it, percent) } },
+                            onProgress = { done, total ->
+                                percent = ArchiveProgress.downloading(done, total)
+                                showProgress(note ?: "正在下载压缩包…", percent)
+                            },
                         )
                     } catch (e: Exception) {
                         if (e !is PthImportCancelled) repos.forget(card)
