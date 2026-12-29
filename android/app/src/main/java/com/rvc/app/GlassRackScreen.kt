@@ -1,6 +1,5 @@
 package com.rvc.app
 
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -11,7 +10,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +25,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -34,7 +33,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,6 +55,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -63,22 +66,27 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.rvc.app.rack.RackHand
+import com.rvc.app.rack.RackKnob
+import com.rvc.app.rack.RackKnobs
+import com.rvc.app.rack.RackSpot
+import com.rvc.app.rack.RackView
 import com.rvc.app.ui.design.PressRebound
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
 import com.rvc.app.ui.design.WhaleSegmentedControl
 import com.rvc.app.ui.design.pressRebound
 import com.rvc.app.ui.design.rememberWhaleHaptics
-import top.yukonga.miuix.kmp.basic.Text
 import kotlin.math.sign
+import top.yukonga.miuix.kmp.basic.Text
 
 /**
- * 【磨砂玻璃 UI · 细节精修版】机架页（真实 DSP 数据与实时曲线呈现）。
+ * 机架页。T-205 起分两层：上面一层给所有人——现在是什么状态、对比 / 盲听、六套人声预设、空气感、给每个音色各记一套；
+ * 下面「专业参数」默认收着，里面是能拖的频响画布和每一组的数字。
  *
- * 真实数据源（全部已有，零新增业务）：
- *   rackEnabled / highpassOn+highpassHz / gateOn+gateThresholdDb /
- *   eqOn+eqGains / compOn+compThresholdDb+compRatio+compMakeupDb
+ * 拖着的时候每一格都在变的是 [RackView.rack]，只有画布、滑杆和读数自己读它；其余的都看松手以后的 [RackView.settled]，整页不跟着重组。
  */
 @Composable
 fun GlassRackScreen(
@@ -89,43 +97,15 @@ fun GlassRackScreen(
     vm: RvcViewModel = viewModel(),
 ) {
     val halActive by vm.halActive.collectAsStateWithLifecycle()
-    val rackEnabled by vm.rackEnabled.collectAsStateWithLifecycle()
-    val hpOn by vm.highpassOn.collectAsStateWithLifecycle()
-    val hpHz by vm.highpassHz.collectAsStateWithLifecycle()
-    val gateOn by vm.gateOn.collectAsStateWithLifecycle()
-    val gateTh by vm.gateThresholdDb.collectAsStateWithLifecycle()
-    val eqOn by vm.eqOn.collectAsStateWithLifecycle()
-    val eqGains by vm.eqGains.collectAsStateWithLifecycle()
-    val compOn by vm.compOn.collectAsStateWithLifecycle()
-    val compTh by vm.compThresholdDb.collectAsStateWithLifecycle()
-    val compRatio by vm.compRatio.collectAsStateWithLifecycle()
-    val compMakeup by vm.compMakeupDb.collectAsStateWithLifecycle()
-    val deessOn by vm.deesserOn.collectAsStateWithLifecycle()
-    val deessTh by vm.deesserThresholdDb.collectAsStateWithLifecycle()
-    val reverbOn by vm.reverbOn.collectAsStateWithLifecycle()
-
-    // 与总控卡效果链上的五个名字一一对应：高通 / 噪声门 / 均衡 / 去齿音 / 压缩。
-    val rackModules = listOf(hpOn, gateOn, eqOn, deessOn, compOn)
-    // T-121：门限、切频这些连续值只在这个反查和各自的模块里读，拖滑杆时整页不跟着重组。
-    val activePreset by remember {
-        activeRackPreset {
-            EchidnaRack.Params(
-                gateOn = gateOn,
-                gateThresholdDb = gateTh,
-                eqOn = eqOn,
-                eqGains = eqGains,
-                compOn = compOn,
-                compThresholdDb = compTh,
-                compRatio = compRatio,
-                compMakeupDb = compMakeup,
-                highpassOn = hpOn,
-                highpassHz = hpHz,
-                deesserOn = deessOn,
-                deesserThresholdDb = deessTh,
-                reverbOn = reverbOn,
-            )
-        }
-    }
+    val roles by vm.roles.collectAsStateWithLifecycle()
+    val view = vm.rack.view.collectAsStateWithLifecycle()
+    val settled = remember(view) { derivedStateOf { view.value.settled } }
+    val voice by remember(view) { derivedStateOf { view.value.voice } }
+    val hand = remember(vm, voice) { RackHand(vm.rack, voice) }
+    val name = voice?.let { id -> roles.firstOrNull { it.modelId == id }?.let { voiceDisplayName(it.name) } ?: id }
+    var segment by remember { mutableStateOf(RackSegments.Segment.VOICE) }
+    // 放在分段之外：切到「音效与伴奏」再回来，专业参数展没展开还照旧。
+    var expertExpanded by remember { mutableStateOf(false) }
     val pageScroll = rememberPageScroll(GlassTab.RACK)
     Column(
         modifier = Modifier
@@ -139,11 +119,6 @@ fun GlassRackScreen(
         GlassEntrance(0) {
             WhalePageHeader(title = "机架", onBack = onBack) { GlobalChannelPill(vm, onClick = onGoVmic) }
         }
-
-        var segment by remember { mutableStateOf(RackSegments.Segment.VOICE) }
-        var expertExpanded by remember { mutableStateOf(activePreset == null && rackEnabled) }
-        // 展开时高度逐帧撑开、下面的卡片逐帧重排：减弱动效与纯平档都直接换成新高度。
-        val unfoldAtOnce = LocalGlassReduceMotion.current || GlassPalette.flatMaterial()
         // 【第三波 R】机架页拆成「人声处理 | 音效与伴奏」两段，解决一页塞六类功能的信息过载。
         GlassEntrance(1) {
             WhaleSegmentedControl(
@@ -154,182 +129,193 @@ fun GlassRackScreen(
             )
         }
         if (RackSegments.showsRackModules(segment)) {
-        // ===== T-119：总开关与效果链合成一张卡：先看开没开、用的哪一款，再看哪几个模块在干活 =====
-        GlassEntrance(1) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .whaleGroupSurface()
-                    .padding(vertical = RackGeometry.CARD_PADDING_DP.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = RackGeometry.CARD_PADDING_DP.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RackModuleIcon("master", active = rackEnabled)
-                    Spacer(Modifier.width(RackGeometry.MODULE_ICON_GAP_DP.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "效果机架",
-                            fontSize = WhaleType.Headline,
-                            color = GlassPalette.Ink,
-                            fontWeight = FontWeight(700),
-                        )
-                        Text(
-                            // 哪几个模块在工作，下面的效果链逐个亮着，这里不再数一遍。
-                            text = if (rackEnabled) RackGuidePolicy.badge(activePreset) else "已关闭，不加任何效果",
-                            fontSize = WhaleType.Caption,
-                            color = GlassPalette.Ink2,
-                        )
-                    }
-                    GlassSwitch(rackEnabled) { vm.setRackEnabled(it) }
-                }
-                RackChain(listOf("高通", "噪声门", "均衡", "去齿音", "压缩").mapIndexed { i, name -> name to (rackEnabled && rackModules[i]) })
-                Column(Modifier.fillMaxWidth().padding(horizontal = RackGeometry.CARD_PADDING_DP.dp)) { ClearVoiceRow(vm) }
-            }
-        }
-        GlassEntrance(1) {
-            Column(verticalArrangement = Arrangement.spacedBy(RackGeometry.SECTION_SPACING_DP.dp)) {
-                ScenePresetCard(activePreset = activePreset, onPick = { vm.applyScenePreset(it) })
-            }
-        }
-
-        // ===== 可折叠专业调音参数区（默认收起，小白看预设、老手点开细调） =====
-        GlassEntrance(3) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    // 机架关着时不整块压暗：总控卡写明「已关闭」，各模块自己变灰；整块半透明会把小字压到 4.5:1 以下。
-                    .whaleGroupSurface()
-                    .then(if (unfoldAtOnce) Modifier else Modifier.animateContentSize()),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)
-                        .semantics { stateDescription = if (expertExpanded) "已展开" else "已收起" }
-                        .clickable(
-                            onClickLabel = if (expertExpanded) "收起专业参数" else "展开专业参数",
-                            role = Role.Button,
-                        ) { expertExpanded = !expertExpanded }
-                        .padding(RackGeometry.CARD_PADDING_DP.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "专业参数",
-                        modifier = Modifier.weight(1f),
-                        fontSize = WhaleType.Body,
-                        color = GlassPalette.Ink,
-                        fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
-                    )
-                    WhaleGlyphIcon(if (expertExpanded) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
-                }
-                if (expertExpanded) {
-                RackDivider()
-                GlassModuleSection(
-                    kind = "hpf",
-                    title = "高通滤波",
-                    sub = "滤掉低频轰隆声和喷麦",
-                    summary = { "${hpHz.toInt()} Hz" },
-                    on = hpOn,
-                    enabled = rackEnabled,
-                    onToggle = { vm.setHighpassOn(it) },
-                ) {
-                    HpfCurvePreview(cutoffHz = { hpHz })
-                    Spacer(Modifier.height(8.dp))
-                    RackSlider(
-                        "切频", hpHz, 20f, 300f, 5f, unit = " Hz", dec = 0,
-                        onWrite = { vm.setHighpassHz(it) },
-                    )
-                }
-                RackDivider()
-                GlassModuleSection(
-                    kind = "gate",
-                    title = "噪声门",
-                    sub = "不说话时压住底噪",
-                    summary = { "${gateTh.toInt()} dB" },
-                    on = gateOn,
-                    enabled = rackEnabled,
-                    onToggle = { vm.setGateOn(it) },
-                ) {
-                    GateCurvePreview(thresholdDb = { gateTh })
-                    Spacer(Modifier.height(8.dp))
-                    RackSlider(
-                        "门限", gateTh, -60f, 0f, 1f, unit = " dB", dec = 0,
-                        onWrite = { vm.setGateThresholdDb(it) },
-                    )
-                }
-                RackDivider()
-                GlassModuleSection(
-                    kind = "eq",
-                    title = "均衡器",
-                    sub = "分五段调声音的厚薄明暗",
-                    summary = { "5 段" },
-                    on = eqOn,
-                    enabled = rackEnabled,
-                    onToggle = { vm.setEqOn(it) },
-                ) {
-                    EqCurvePreview(gains = { eqGains })
-                    Spacer(Modifier.height(8.dp))
-                    val labels = listOf("低频", "中低", "中频", "中高", "高频")
-                    labels.forEachIndexed { i, label ->
-                        RackSlider(
-                            label, eqGains.getOrElse(i) { 0f }, -12f, 12f, 0.5f,
-                            unit = " dB", dec = 1, showPlus = true,
-                            onWrite = { vm.setEqGain(i, it) },
-                        )
-                    }
-                }
-                RackDivider()
-                // 【声学 B2】去齿音：只压 5.5kHz 以上的齿音带，作用在变声后的声音上（后级）。
-                GlassModuleSection(
-                    kind = "deess",
-                    title = "去齿音",
-                    sub = "收住刺耳的嘶嘶声",
-                    summary = { "${deessTh.toInt()} dB" },
-                    on = deessOn,
-                    enabled = rackEnabled,
-                    onToggle = { vm.setDeesserOn(it) },
-                ) {
-                    RackSlider(
-                        "门限", deessTh, -50f, -10f, 1f, unit = " dB", dec = 0,
-                        onWrite = { vm.setDeesserThresholdDb(it) },
-                    )
-                }
-                RackDivider()
-                GlassModuleSection(
-                    kind = "comp",
-                    title = "压缩器",
-                    sub = "小声提起来，大声压下去",
-                    summary = { "${"%.1f".format(compRatio)}:1" },
-                    on = compOn,
-                    enabled = rackEnabled,
-                    onToggle = { vm.setCompOn(it) },
-                ) {
-                    CompCurvePreview(thresholdDb = { compTh }, ratio = { compRatio }, makeupDb = { compMakeup })
-                    Spacer(Modifier.height(8.dp))
-                    RackSlider(
-                        "门限", compTh, -60f, 0f, 1f, unit = " dB", dec = 0,
-                        onWrite = { vm.setCompThresholdDb(it) },
-                    )
-                    RackSlider(
-                        "压缩比", compRatio, 1f, 10f, 0.5f, unit = ":1", dec = 1,
-                        onWrite = { vm.setCompRatio(it) },
-                    )
-                    RackSlider(
-                        "补偿", compMakeup, 0f, 12f, 0.5f, unit = " dB", dec = 1, showPlus = true,
-                        onWrite = { vm.setCompMakeupDb(it) },
-                    )
-                }
-                }
-            }
+            GlassEntrance(1) { RackHeadCard(vm, name, settled, hand) }
+            GlassEntrance(1) { RackPresetCards(settled, hand) }
+            GlassEntrance(2) { AirTouchCard(settled, hand) }
+            if (name != null) GlassEntrance(2) { RackMemoryCard(vm, name, view, hand) }
+            GlassEntrance(3) { RackExpertCard(view, settled, hand, expertExpanded) { expertExpanded = !expertExpanded } }
+            GlassEntrance(3) { SceneEntry(settled) { vm.applyScenePreset(it) } }
         }
         // 音频体验区：面板内部已是一张张独立子卡，外层不再套一层玻璃卡
         // （玻璃套玻璃会把两层半透明叠成一片灰雾，正是本轮要消灭的"脏"观感）。
-        }
         GlassEntrance(5) { AudioExperiencePanel(live=halActive,vm=vm,cards=RackSegments.panelCards(segment)) }
     }
+}
+
+/** 专业参数：默认收着。顺序就是声音走过的顺序，收麦那一头所有音色共用，变声以后的跟着音色走。 */
+@Composable
+private fun RackExpertCard(view: State<RackView>, settled: State<EchidnaRack.Params>, hand: RackHand, expertExpanded: Boolean, onToggle: () -> Unit) {
+    // 展开时高度逐帧撑开、下面的卡片逐帧重排：减弱动效与纯平档都直接换成新高度。
+    val unfoldAtOnce = LocalGlassReduceMotion.current || GlassPalette.flatMaterial()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            // 机架关着时不整块压暗：最上面写明「已关闭」，各模块自己变灰；整块半透明会把小字压到 4.5:1 以下。
+            .whaleGroupSurface()
+            .then(if (unfoldAtOnce) Modifier else Modifier.animateContentSize()),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)
+                .semantics { stateDescription = if (expertExpanded) "已展开" else "已收起" }
+                .clickable(
+                    onClickLabel = if (expertExpanded) "收起专业参数" else "展开专业参数",
+                    role = Role.Button,
+                    onClick = onToggle,
+                )
+                .padding(RackGeometry.CARD_PADDING_DP.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "专业参数",
+                modifier = Modifier.weight(1f),
+                fontSize = WhaleType.Body,
+                color = GlassPalette.Ink,
+                fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
+            )
+            WhaleGlyphIcon(if (expertExpanded) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
+        }
+        // 换了音色就整块换新：拖到一半的那根滑杆跟着收走，不会接着去拨新音色的。
+        if (expertExpanded) key(hand) { RackExpertModules(view, settled, hand) }
+    }
+}
+
+@Composable
+private fun RackExpertModules(view: State<RackView>, settled: State<EchidnaRack.Params>, hand: RackHand) {
+    val p = settled.value
+    val live: () -> EchidnaRack.Params = remember(view) { { view.value.rack } }
+    var band by remember { mutableIntStateOf(1) }
+    RackChain(RackWords.chain(p))
+    Spacer(Modifier.height(12.dp))
+    RackDivider()
+    StageNote("收麦时，所有音色共用")
+    GlassModuleSection(
+        kind = "gate",
+        title = "噪声门",
+        sub = "不说话时压住底噪",
+        summary = { RackKnobs.GATE.text(live().gateThresholdDb) },
+        on = p.gateOn,
+        enabled = p.masterEnabled,
+        onToggle = { on -> hand.edit { it.copy(gateOn = on) } },
+    ) {
+        GateCurvePreview(thresholdDb = { live().gateThresholdDb })
+        KnobRow(RackKnobs.GATE, view, hand)
+    }
+    RackDivider()
+    GlassModuleSection(
+        kind = "hpf",
+        title = "收麦低切",
+        sub = "先滤掉手机磕碰和空调的轰隆声",
+        summary = { RackKnobs.MIC_LOW_CUT.text(live().captureHz) },
+        on = p.captureHz > 0f,
+        enabled = p.masterEnabled,
+        onToggle = { on -> hand.edit { RackKnobs.micLowCut(it, on) } },
+    ) { KnobRow(RackKnobs.MIC_LOW_CUT, view, hand) }
+    RackDivider()
+    StageNote("变声以后，跟着这个音色走")
+    GlassModuleSection(
+        kind = "hpf",
+        title = "高通滤波",
+        sub = "再收掉变声带出来的低频",
+        summary = { RackKnobs.HIGHPASS.text(live().highpassHz) },
+        on = p.postHz > 0f,
+        enabled = p.masterEnabled,
+        onToggle = { on -> hand.edit { RackKnobs.highpass(it, on) } },
+    ) {
+        HpfCurvePreview(cutoffHz = { live().highpassHz })
+        KnobRow(RackKnobs.HIGHPASS, view, hand)
+        RackGroupFoot(view, hand, RackSpot.CUT, "高通", RackKnobs::plainCut)
+    }
+    RackDivider()
+    GlassModuleSection(
+        kind = "eq",
+        title = "均衡器",
+        sub = "按住圆点拖：左右是频率，上下是高低",
+        summary = { "5 段" },
+        on = p.eqOn,
+        enabled = p.masterEnabled,
+        onToggle = { on -> hand.edit { it.copy(eqOn = on) } },
+    ) {
+        EqCanvas(view, settled, hand, band) { band = it }
+        BandReading { EqWords.reading(band, live()) }
+        Text("滤波响应，不含动态与自动补偿。双击一个圆点，那一段就复位", fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+        KnobRow(remember(band) { RackKnobs.bandHz(band) }, view, hand)
+        KnobRow(remember(band) { RackKnobs.bandGain(band) }, view, hand)
+        KnobRow(remember(band) { RackKnobs.bandQ(band) }, view, hand, nudge = true)
+        RackGroupFoot(view, hand, RackSpot.TONE, "均衡", RackKnobs::plainTone)
+    }
+    RackDivider()
+    // 【声学 B2】去齿音：只压高处的齿音带，作用在变声后的声音上。
+    GlassModuleSection(
+        kind = "deess",
+        title = "去齿音",
+        sub = "收住刺耳的嘶嘶声",
+        summary = { RackKnobs.SOFTEN_AT.text(live().deesserThresholdDb) },
+        on = p.deesserOn,
+        enabled = p.masterEnabled,
+        onToggle = { on -> hand.edit { it.copy(deesserOn = on) } },
+    ) {
+        KnobRow(RackKnobs.SOFTEN_HZ, view, hand)
+        KnobRow(RackKnobs.SOFTEN_AT, view, hand)
+        KnobRow(RackKnobs.SOFTEN_MOST, view, hand)
+        RackGroupFoot(view, hand, RackSpot.SOFTEN, "去齿音", RackKnobs::plainSoften)
+    }
+    RackDivider()
+    GlassModuleSection(
+        kind = "comp",
+        title = "压缩器",
+        sub = "小声提起来，大声压下去",
+        summary = { RackKnobs.SQUEEZE_RATIO.text(live().compRatio) },
+        on = p.compOn,
+        enabled = p.masterEnabled,
+        onToggle = { on -> hand.edit { it.copy(compOn = on) } },
+    ) {
+        CompCurvePreview(thresholdDb = { live().compThresholdDb }, ratio = { live().compRatio }, makeupDb = { live().compMakeupDb })
+        KnobRow(RackKnobs.SQUEEZE_AT, view, hand)
+        KnobRow(RackKnobs.SQUEEZE_RATIO, view, hand)
+        KnobRow(RackKnobs.SQUEEZE_ATTACK, view, hand)
+        KnobRow(RackKnobs.SQUEEZE_RELEASE, view, hand)
+        KnobRow(RackKnobs.SQUEEZE_LIFT, view, hand)
+        RackGroupFoot(view, hand, RackSpot.SQUEEZE, "压缩", RackKnobs::plainSqueeze)
+    }
+    RackDivider()
+    GlassModuleSection(
+        kind = "room",
+        title = "混响",
+        sub = "加一点房间的回声",
+        summary = { RackKnobs.ROOM.text(live().reverbWetPercent) },
+        on = p.reverbOn,
+        enabled = p.masterEnabled,
+        onToggle = { on -> hand.edit { it.copy(reverbOn = on) } },
+    ) {
+        KnobRow(RackKnobs.ROOM, view, hand)
+        RackGroupFoot(view, hand, RackSpot.ROOM, "混响", RackKnobs::plainRoom)
+    }
+}
+
+@Composable
+private fun StageNote(text: String) {
+    Text(
+        text,
+        Modifier.padding(start = RackGeometry.CARD_PADDING_DP.dp, end = RackGeometry.CARD_PADDING_DP.dp, top = 12.dp).semantics { heading() },
+        fontSize = WhaleType.Caption,
+        color = GlassPalette.Ink2,
+        fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
+    )
+}
+
+/** 选中那一段的读数。单独一块：拖点的时候只有这一行字跟着变。读屏从画布上的圆点念，这里不重复。 */
+@Composable
+private fun BandReading(read: () -> String) {
+    Text(
+        read(),
+        Modifier.padding(top = 4.dp).clearAndSetSemantics { },
+        fontSize = WhaleType.Callout,
+        color = GlassPalette.Ink,
+        fontWeight = FontWeight(600),
+        style = WhaleType.Tabular,
+    )
 }
 
 /** 开关轨道：关、开各一套上下渐变；[lit] 是拨过去了多少，只在绘制阶段读。 */
@@ -454,8 +440,8 @@ fun GlassSwitch(
 }
 
 /**
- * T-120 效果链：五个模块各占等宽一格，按信号走向连成一条线；在工作的是主色实心点，没在工作的是空心圈。
- * 不横滑，末尾的「压缩」不会再被卡片边裁掉一半；系统字号调大时名字换行，仍然写全。
+ * T-120 效果链：每一级各占等宽一格，按信号走向连成一条线；在工作的是主色实心点，没在工作的是空心圈。
+ * 不横滑，末尾那一格不会再被卡片边裁掉一半；系统字号调大时名字换行，仍然写全。
  * 读屏只念一句「谁在工作」，不逐格念。
  */
 @Composable
@@ -512,34 +498,19 @@ private fun RackChain(modules: List<Pair<String, Boolean>>) {
     }
 }
 
-/**
- * T-119 场景预设：四款常用场景 2×2 摆开；全部十款在底部抽屉里挑（T-120），不在页面原地撑开一长墙。
- * 点一下一步到位——机架参数 + （场景预设带的）检索 / 保护 / 包络 + 按个人声纹算出的移调，套用后由通知说明为什么这么调。
- * 选中态只看实时参数反查，手改任何一个滑杆就回到「自定义」；现在用的是哪一款写在上面的总控卡里。
- */
+/** 「场景搭配」：和上面六套不一样，它会连音调、音色度一起改，所以单独一个入口，先说清楚再让人点。 */
 @Composable
-private fun ScenePresetCard(activePreset: EchidnaRackPresets.Preset?, onPick: (EchidnaRackPresets.Preset) -> Unit) {
-    var allOpen by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        WhaleActionHeader(title = "场景预设", action = "全部 ${RackScenes.all.size} 款", onAction = { allOpen = true })
-        RackScenes.featured.chunked(RackScenes.COLUMNS).forEach { pair ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEach { preset ->
-                    SceneTile(
-                        title = preset.title,
-                        selected = preset.id == activePreset?.id,
-                        onClick = { onPick(preset) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
+private fun SceneEntry(settled: State<EchidnaRack.Params>, onPick: (EchidnaRackPresets.Preset) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val active by remember(settled) { activeRackPreset { settled.value } }
+    WhaleGroup {
+        WhaleRow("场景搭配", note = "按用途一次配齐，会连音调和音色度一起改", onClick = { open = true }, onClickLabel = "打开场景搭配", last = true)
     }
-    if (allOpen) {
+    if (open) {
         WhaleSheet(
-            title = "场景预设",
-            subtitle = "当前：${RackGuidePolicy.badge(activePreset)}",
-            onDismiss = { allOpen = false },
+            title = "场景搭配",
+            subtitle = "当前：${RackWords.nameOf(settled.value)}。除了机架，多数场景还会改音调和音色度",
+            onDismiss = { open = false },
             doneLabel = "关闭",
             scrollable = true,
         ) {
@@ -547,11 +518,11 @@ private fun ScenePresetCard(activePreset: EchidnaRackPresets.Preset?, onPick: (E
                 RackScenes.all.forEachIndexed { index, preset ->
                     SceneRow(
                         preset,
-                        selected = preset.id == activePreset?.id,
+                        selected = preset.id == active?.id,
                         // 选完就收起：套用后的说明从页面上弹出来，留着抽屉会把它挡住。
                         onClick = {
                             onPick(preset)
-                            allOpen = false
+                            open = false
                         },
                     )
                     if (index != RackScenes.all.lastIndex) WhaleRowDivider()
@@ -561,42 +532,7 @@ private fun ScenePresetCard(activePreset: EchidnaRackPresets.Preset?, onPick: (E
     }
 }
 
-/** 一张场景卡：只写名字；选中时描主色边、前面打勾，不只靠颜色区分。 */
-@Composable
-private fun SceneTile(title: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    val shape = RoundedCornerShape(GlassPalette.cardRadius().dp)
-    val haptics = rememberWhaleHaptics()
-    val interaction = remember { MutableInteractionSource() }
-    Column(
-        modifier
-            .pressRebound(interaction, PressRebound.CARD)
-            .whaleGroupSurface()
-            .then(if (selected) Modifier.border(2.dp, GlassPalette.PrimaryInk, shape) else Modifier)
-            .selectable(selected = selected, interactionSource = interaction, indication = LocalIndication.current, role = Role.RadioButton) {
-                haptics.picked(already = selected)
-                onClick()
-            },
-    ) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = RackGeometry.SCENE_TILE_HEIGHT_DP.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        ) {
-            if (selected) WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.PrimaryInk, size = 14.dp)
-            Text(
-                text = title,
-                modifier = Modifier.weight(1f, fill = false),
-                fontSize = WhaleType.Body,
-                color = if (selected) GlassPalette.PrimaryInk else GlassPalette.Ink,
-                fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-            )
-        }
-    }
-}
-
-/** 「全部」里的一行：名字 + 一句话说明，选中打勾。 */
+/** 场景里的一行：名字 + 一句话说明，选中打勾。 */
 @Composable
 private fun SceneRow(preset: EchidnaRackPresets.Preset, selected: Boolean, onClick: () -> Unit) {
     val haptics = rememberWhaleHaptics()
@@ -627,7 +563,7 @@ private fun SceneRow(preset: EchidnaRackPresets.Preset, selected: Boolean, onCli
 
 /** DSP 模块图标：开启时垫一块中性浅底，关闭时只有线条（【去 AI 味 G3】不装进粉底描边徽章）。 */
 @Composable
-private fun RackModuleIcon(kind: String, active: Boolean) {
+internal fun RackModuleIcon(kind: String, active: Boolean) {
     Box(
         modifier = Modifier
             .size(34.dp)
@@ -690,27 +626,6 @@ private fun GateCurvePreview(thresholdDb: () -> Float) {
             style = WhaleType.Tabular,
             modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 12.dp, vertical = 8.dp),
         )
-    }
-}
-
-/** 5 段均衡器频谱曲线（节点与底部 5 列文案严格同心对齐） */
-@Composable
-private fun EqCurvePreview(gains: () -> List<Float>) {
-    CurveWell(80.dp) {
-        Spacer(Modifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 24.dp).eqCurve(gains))
-        Row(
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-        ) {
-            listOf("低", "中低", "中", "中高", "高").forEach {
-                Text(
-                    text = it,
-                    fontSize = WhaleType.Micro,
-                    color = GlassPalette.Ink2,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
     }
 }
 
@@ -804,36 +719,80 @@ private fun GlassModuleSection(
 @Composable
 private fun RackDivider() = WhaleHairline()
 
+/**
+ * 一个参数一行：名字、滑杆、数字。点数字可以手打；[nudge] 时数字两边再加一对加减。
+ * 拖着的时候只让声音先跟着变，松手才算数、才记下来；点一下和读屏的调节一次就算数。字号调大后滑杆另起一行。
+ */
 @Composable
-private fun RackSlider(
-    label: String, value: Float, min: Float, max: Float, step: Float,
-    unit: String, dec: Int = 0, showPlus: Boolean = false,
-    onWrite: (Float) -> Unit,
-) {
+private fun KnobRow(knob: RackKnob, view: State<RackView>, hand: RackHand, nudge: Boolean = false) {
+    val value by remember(view, knob) { derivedStateOf { knob.read(view.value.rack) } }
     var dragging by remember { mutableStateOf(false) }
-    val valueText = RackSliderMath.format(value, dec, unit, showPlus)
-    // 滑杆画布本身已是 48dp 触控区，外层纵向留白收紧。
-    Column(Modifier.padding(vertical = 2.dp)) {
-        // 标题行只做视觉；读屏信息（名称 + 当前值）统一由下方滑杆节点提供，避免重复朗读。
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clearAndSetSemantics { }) {
-            Text(label, fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(500))
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = valueText,
-                fontSize = WhaleType.Callout,
-                fontWeight = FontWeight(600),
-                style = WhaleType.Tabular,
-                color = if (dragging) GlassPalette.PrimaryInk else GlassPalette.Ink,
-            )
-        }
+    var typing by remember { mutableStateOf(false) }
+    val valueText = knob.text(value)
+    val slider: @Composable (Modifier) -> Unit = { modifier ->
         WhaleSlider(
-            label = label,
+            label = knob.label,
             value = value,
             valueText = valueText,
-            valueRange = min..max,
-            step = step,
-            onDragState = { dragging = it },
-            onValueChange = onWrite,
+            valueRange = knob.range,
+            onValueChange = { wanted -> if (dragging) hand.preview { knob.set(it, wanted) } else hand.edit { knob.set(it, wanted) } },
+            modifier = modifier,
+            step = knob.step,
+            onDragState = { on ->
+                dragging = on
+                if (!on) hand.commit()
+            },
+        )
+    }
+    val number: @Composable () -> Unit = {
+        KnobNumber(valueText, lit = dragging, label = knob.label) { typing = true }
+    }
+    if (nudge || LocalDensity.current.fontScale > BusHomeGeometry.DECK_STACK_FONT_SCALE) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                KnobName(knob.label, Modifier.weight(1f))
+                if (nudge) WhaleButton("−", onClick = { hand.edit { knob.set(it, knob.read(it) - knob.step) } }, onClickLabel = "${knob.label}减一格")
+                number()
+                if (nudge) WhaleButton("+", onClick = { hand.edit { knob.set(it, knob.read(it) + knob.step) } }, onClickLabel = "${knob.label}加一格")
+            }
+            slider(Modifier)
+        }
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            KnobName(knob.label, Modifier.width(KNOB_NAME_DP.dp))
+            slider(Modifier.weight(1f))
+            number()
+        }
+    }
+    if (typing) RackNumberDialog(knob.label, knob, value, onDismiss = { typing = false }) { typed -> hand.edit { knob.set(it, typed) } }
+}
+
+/** 名字只给眼睛看；读屏从滑杆那里念名字和数值，不重复。 */
+@Composable
+private fun KnobName(text: String, modifier: Modifier) {
+    Text(text, modifier.clearAndSetSemantics { }, fontSize = WhaleType.Callout, color = GlassPalette.Ink, maxLines = 1)
+}
+
+@Composable
+private fun KnobNumber(valueText: String, lit: Boolean, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)
+            .widthIn(min = KNOB_NUMBER_DP.dp)
+            .clickable(onClickLabel = "手动输入$label", role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = valueText,
+            modifier = Modifier.clip(WhaleRadius.Pill).background(GlassPalette.neutralFill()).padding(horizontal = 8.dp, vertical = 4.dp),
+            fontSize = WhaleType.Caption,
+            fontWeight = FontWeight(600),
+            style = WhaleType.Tabular,
+            color = if (lit) GlassPalette.PrimaryInk else GlassPalette.Ink,
+            maxLines = 1,
         )
     }
 }
+
+private const val KNOB_NAME_DP = 52
+private const val KNOB_NUMBER_DP = 72

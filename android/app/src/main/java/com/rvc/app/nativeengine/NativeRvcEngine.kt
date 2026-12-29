@@ -556,6 +556,8 @@ class NativeRvcEngine(
     private val tryOut: Boolean = false,
     /** 一次变声一份：中途换上来的引擎接着往下记。 */
     private val reliefLog: ReliefLog = ReliefLog(),
+    /** T-205：换上来的音色要出第一个音了（角色目录名），在合成线程上、交给 [onOutput] 之前说一声。 */
+    private val onVoice: ((String) -> Unit)? = null,
 ) {
     private class GeneratorSession(
         val role: StreamQdqRole,
@@ -1137,6 +1139,9 @@ class NativeRvcEngine(
     private val generatorLeaseLock = Any()
     private val pendingF0Sessions = ConcurrentHashMap.newKeySet<PendingF0>()
     @Volatile private var activeGenerator: GeneratorSession? = null
+
+    /** 已经出过声的那一个。只归合成线程。 */
+    private var voiceHeard: GeneratorSession? = null
     private val generatorLeases = ConcurrentHashMap.newKeySet<GeneratorLease>()
     private var hotSwapCoordinator: NativeRoleHotSwapCoordinator<GeneratorSession>? = null
 
@@ -2726,6 +2731,10 @@ class NativeRvcEngine(
         realVoice: FloatArray? = null,
     ): Int {
         if (!running) return 0
+        if (generator !== voiceHeard && generator === activeGenerator) {
+            voiceHeard = generator
+            onVoice?.invoke(generator.role.dir.name)
+        }
         val blockSamples = config.tier.blockSamples
         // 角色 sr != 48k 时先把生成器输出重采样到 48k（FloatResampler，与注入口共用 RvcResampler.Core：
         //  默认三次插值、开发者开关可切线性；float 进 float 出，见 FloatResampler 注释）。

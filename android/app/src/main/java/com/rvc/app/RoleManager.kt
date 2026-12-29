@@ -15,8 +15,17 @@ import com.rvc.app.pthimport.PthInstall
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
-/** 角色信息(从 filesDir/roles/<model_id>/manifest.json 读)。外部目录和旧版角色没有 [passport]。 */
-data class RoleInfo(val modelId: String, val name: String, val dir: File, val passport: ModelPassport? = null) {
+/**
+ * 角色信息(从 filesDir/roles/<model_id>/manifest.json 读)。外部目录和旧版角色没有 [passport]。
+ * [weights] 是它几档生成器的摘要：同一个名字换了模型就认得出来，后来补出来的那一档不算换。
+ */
+data class RoleInfo(
+    val modelId: String,
+    val name: String,
+    val dir: File,
+    val passport: ModelPassport? = null,
+    val weights: Set<String> = emptySet(),
+) {
     /** 模型跟着音高走，移调对它有用。 */
     val pitched: Boolean get() = passport?.pitched != false
 
@@ -225,16 +234,15 @@ object RoleManager {
         val out = HashSet<String>()
         for (dir in rolesDir(filesDir).listFiles().orEmpty()) {
             if (!dir.isDirectory || dir.name.startsWith(".")) continue
-            val ok = runCatching {
-                val manifest = readBoundedManifest(File(dir, "manifest.json"))
-                val expected = readExpected(manifest)
-                for (key in listOf("generator", "generator_b50")) {
-                    manifest.optString(key).takeIf { it.isNotBlank() }?.let { name -> expected[name]?.let(out::add) }
-                }
-            }.isSuccess
+            val ok = runCatching { out += generatorDigests(readBoundedManifest(File(dir, "manifest.json"))) }.isSuccess
             if (!ok) return null
         }
         return out
+    }
+
+    private fun generatorDigests(manifest: JSONObject): Set<String> {
+        val expected = readExpected(manifest)
+        return listOf("generator", "generator_b50").mapNotNullTo(HashSet()) { expected[manifest.optString(it)] }
     }
 
     private fun readBoundedManifest(file: File): JSONObject =
@@ -343,7 +351,10 @@ object RoleManager {
                     onInvalid("role manifest id mismatch: dir=${d.name}, manifest=$manifestId")
                     return@mapNotNull null
                 }
-                RoleInfo(directoryId, j.optString("name", directoryId), d.canonicalFile, ModelPassport.read(j, d))
+                RoleInfo(
+                    directoryId, j.optString("name", directoryId), d.canonicalFile, ModelPassport.read(j, d),
+                    runCatching { generatorDigests(j) }.getOrDefault(emptySet()),
+                )
             } catch (e: Exception) {
                 onInvalid("bad role manifest: ${mf.name} (${e.javaClass.simpleName})")
                 null

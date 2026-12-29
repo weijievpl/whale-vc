@@ -74,7 +74,6 @@ class RackHotPathTest {
         val m = RackCurveMath
         assertEquals(.5f, m.gateKnee(-30f), 1e-6f)
         assertEquals(.05f to .95f, m.gateKnee(-60f) to m.gateKnee(0f))
-        assertEquals("五个圆点在五等分格正中", listOf(.1f, .3f, .5f, .7f, .9f), (0 until m.EQ_BANDS).map { m.eqAt(it) })
     }
 
     @Test fun theCompressorCurveBendsAtItsThreshold() {

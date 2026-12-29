@@ -26,14 +26,13 @@ import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.sqrt
 
-/** 机架四条曲线的算法（纯 JVM，可单测）：横轴、纵轴一律换算成 0..1 的位置或分贝，像素由画法自己乘。 */
+/** 高通、噪声门、压缩三条曲线的算法（纯 JVM，可单测）：横轴、纵轴一律换算成 0..1 的位置或分贝，像素由画法自己乘。 */
 internal object RackCurveMath {
     const val HPF_FLOOR_HZ = 20f
     const val HPF_CEIL_HZ = 2000f
     const val HPF_STEPS = 48
     /** 高通曲线画到多深为止。 */
     const val HPF_DEPTH_DB = 30f
-    const val EQ_BANDS = 5
 
     /** 频率在对数横轴上的位置；曲线、网格线与下方刻度字共用。 */
     fun hpfAt(hz: Float): Float = (ln(hz / HPF_FLOOR_HZ) / ln(HPF_CEIL_HZ / HPF_FLOOR_HZ)).coerceIn(0f, 1f)
@@ -51,9 +50,6 @@ internal object RackCurveMath {
     /** 噪声门的拐点位置；两端各留一点，拖到头也看得见那颗圆点。 */
     fun gateKnee(thresholdDb: Float): Float = ((thresholdDb + 60f) / 60f).coerceIn(.05f, .95f)
 
-    /** 第 [band] 段的圆点在横轴上的位置：五等分格的正中，与下方五个刻度字同心。 */
-    fun eqAt(band: Int): Float = (band + .5f) / EQ_BANDS
-
     /** 压缩器：输入 [inDb] 时输出多少分贝。 */
     fun compOut(inDb: Float, thresholdDb: Float, ratio: Float, makeupDb: Float): Float {
         val held = if (inDb <= thresholdDb) inDb else thresholdDb + (inDb - thresholdDb) / ratio.coerceAtLeast(1f)
@@ -62,7 +58,7 @@ internal object RackCurveMath {
 }
 
 /**
- * 四条响应曲线共用的三种颜色。
+ * 三条响应曲线共用的三种颜色。均衡那张能拖的在 [EqCanvas]。
  * T-121：路径、画笔、渐变、虚线在建缓存时备好一次；参数以函数传进来、只在绘制阶段读——
  * 拖滑杆时每走一格，把同一条路径倒空重描、重画这一小块，不重组，也不新建对象。
  */
@@ -162,55 +158,6 @@ private val GateCurveDraw: CacheDrawScope.(GateCurve) -> DrawResult = { curve ->
 internal fun Modifier.gateCurve(thresholdDb: () -> Float): Modifier =
     isolateRedraw().drawCached(GateCurve(curveInk(), GlassPalette.Ink3.copy(alpha = .08f), thresholdDb), GateCurveDraw)
 
-private data class EqCurve(val ink: CurveInk, val gains: () -> List<Float>)
-
-private val EqCurveDraw: CacheDrawScope.(EqCurve) -> DrawResult = { curve ->
-    val ink = curve.ink
-    val w = size.width
-    val h = size.height
-    val middle = h / 2f
-    val xs = FloatArray(RackCurveMath.EQ_BANDS) { w * RackCurveMath.eqAt(it) }
-    val ys = FloatArray(RackCurveMath.EQ_BANDS)
-    val line = Path()
-    val area = Path()
-    val stroke = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
-    val wash = ink.accent.copy(alpha = .18f)
-    val hair = .7.dp.toPx()
-    var traced: List<Float>? = null
-    fun Path.trace() {
-        rewind()
-        moveTo(0f, ys[0])
-        lineTo(xs[0], ys[0])
-        for (i in 1..xs.lastIndex) {
-            val between = (xs[i - 1] + xs[i]) / 2f
-            cubicTo(between, ys[i - 1], between, ys[i], xs[i], ys[i])
-        }
-        lineTo(w, ys[ys.lastIndex])
-    }
-    onDrawBehind {
-        val gains = curve.gains()
-        if (gains != traced) {
-            traced = gains
-            for (i in ys.indices) ys[i] = middle - gains.getOrElse(i) { 0f }.coerceIn(-12f, 12f) / 12f * (h * .44f)
-            line.trace()
-            area.trace()
-            area.lineTo(w, middle)
-            area.lineTo(0f, middle)
-            area.close()
-        }
-        drawLine(ink.grid, Offset(0f, middle), Offset(w, middle), 1.dp.toPx())
-        drawPath(area, wash)
-        drawPath(line, ink.accent, style = stroke)
-        for (i in xs.indices) {
-            drawLine(ink.grid, Offset(xs[i], 0f), Offset(xs[i], h), hair)
-            drawKnot(ink, Offset(xs[i], ys[i]), radius = 3.2.dp, core = 1.4.dp)
-        }
-    }
-}
-
-/** 五段均衡的频谱曲线。 */
-internal fun Modifier.eqCurve(gains: () -> List<Float>): Modifier = isolateRedraw().drawCached(EqCurve(curveInk(), gains), EqCurveDraw)
-
 private data class CompCurve(val ink: CurveInk, val thresholdDb: () -> Float, val ratio: () -> Float, val makeupDb: () -> Float)
 
 private val CompCurveDraw: CacheDrawScope.(CompCurve) -> DrawResult = { curve ->
@@ -279,6 +226,12 @@ private val ModuleMarkDraw: CacheDrawScope.(ModuleMark) -> DrawResult = { mark -
             trace(.12f, .86f, .54f, .44f, .88f, .30f)
             knot(.54f, .44f, 2.2.dp)
         }
+        // 混响：一个声源，两圈回来的声音
+        "room" -> {
+            knot(.22f, .50f, 2.4.dp)
+            trace(.44f, .30f, .54f, .50f, .44f, .70f)
+            trace(.66f, .16f, .84f, .50f, .66f, .84f)
+        }
         // 总机架：两根横推子
         else -> {
             trace(.14f, .34f, .86f, .34f)
@@ -296,5 +249,5 @@ private val ModuleMarkDraw: CacheDrawScope.(ModuleMark) -> DrawResult = { mark -
     }
 }
 
-/** DSP 模块的线性图标（高通 / 噪声门 / 均衡器 / 去齿音 / 压缩器 / 总机架）。 */
+/** DSP 模块的线性图标（高通 / 噪声门 / 均衡器 / 去齿音 / 压缩器 / 混响 / 总机架）。 */
 internal fun Modifier.moduleMark(kind: String, ink: Color): Modifier = drawCached(ModuleMark(kind, ink), ModuleMarkDraw)

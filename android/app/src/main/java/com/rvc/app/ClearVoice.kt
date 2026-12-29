@@ -7,21 +7,9 @@ package com.rvc.app
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * 「自然清亮（去闷）」的一键开关（纯 JVM）：打开前把机架现在的样子记下来，关掉时原样放回去，不丢用户自己调的参数。
- * 开没开只看实时参数，和场景预设一个判法：打开以后又动了哪根滑杆，就算自定义，开关自己灭掉。
- */
+/** 一整台机架写成一行字、再读回来（纯 JVM）。[KEPT_KEY] 是「自然清亮（去闷）」打开之前的样子。 */
 internal object ClearVoice {
     const val KEPT_KEY = "rack_before_clear"
-
-    val preset: EchidnaRackPresets.Preset = EchidnaRackPresets.all.first { it.id == EchidnaRackPresets.Id.CLEAR }
-
-    fun isOn(live: EchidnaRack.Params): Boolean = live.masterEnabled && EchidnaRackPresets.matches(preset, live)
-
-    fun turnedOn(): EchidnaRack.Params = EchidnaRackPresets.safeParams(preset).copy(masterEnabled = true)
-
-    /** 关掉以后的样子。没有记下来的，就只关总开关。 */
-    fun turnedOff(live: EchidnaRack.Params, kept: String?): EchidnaRack.Params = decode(kept) ?: live.copy(masterEnabled = false)
 
     fun encode(p: EchidnaRack.Params): String = JSONObject()
         .put("on", p.masterEnabled)

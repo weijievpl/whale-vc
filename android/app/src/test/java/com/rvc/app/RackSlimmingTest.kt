@@ -117,14 +117,14 @@ class RackSlimmingTest {
 
     // ---------- 效果链与图标按钮 ----------
 
-    @Test fun effectChainShowsAllFiveNamesInFull() {
+    @Test fun effectChainShowsEveryNameInFull() {
         val rack = src("GlassRackScreen.kt")
         val chain = rack.substringAfter("private fun RackChain(").substringBefore("\n}\n")
         assertFalse("不横滑，末尾不会被裁掉", rack.contains("horizontalScroll"))
-        assertTrue("五格等分", chain.contains("modifier = Modifier.weight(1f),") && chain.contains("textAlign = TextAlign.Center,"))
+        assertTrue("每格一样宽", chain.contains("modifier = Modifier.weight(1f),") && chain.contains("textAlign = TextAlign.Center,"))
         assertFalse("名字写全，不省略", chain.contains("TextOverflow.Ellipsis"))
-        val cell = (360f - 2 * RackGeometry.PAGE_SIDE_PADDING_DP - 2 * RackGeometry.CARD_PADDING_DP) / 5f
-        assertTrue("三个字在 360dp 屏上一行放得下，字号调大 1.5 倍也行", 3 * 12f * 1.5f <= cell)
+        val cell = (360f - 2 * RackGeometry.PAGE_SIDE_PADDING_DP - 2 * RackGeometry.CARD_PADDING_DP) / RackWords.chain(EchidnaRack.Params()).size
+        assertTrue("三个字在 360dp 屏上一行放得下，字号调大 1.3 倍也行；再大就换行，不省略", 3 * 12f * 1.3f <= cell && chain.contains("maxLines = 2,"))
         assertTrue("不只靠颜色：在工作的是实心点，没在工作的是空心圈", chain.contains("if (active) drawCircle(on, radius, node(i)) else drawCircle(off,"))
     }
 

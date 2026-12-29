@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
@@ -46,6 +47,10 @@ private const val OLD_VOICE = "旧版音色无法使用，请用原来的 .pth �
 private const val NEED_SHIZUKU = "请先在 Shizuku 里授权鲸变，或改用 Root、仅试听"
 /** 通道在这台手机上接通过一次：之后再接不上就是断了，不是还没设置。 */
 private const val CHANNEL_WORKED = "channel_worked_once"
+
+/** 拖着机架的时候多久往声音那边送一次；「撤销」留多久。 */
+private const val RACK_SEND_MS = 33L
+private const val RACK_UNDO_MS = 5_000L
 
 /** 多久核对一次通道（只读内存）；不在了多久才算真断；每几次问一回注入进程。 */
 private const val ROUTE_LOOK_MS = 500L
@@ -274,7 +279,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         loadLatencyReading()
         // 导出前再同步一次机架总开关与模块：报告反映导出这一刻的真实开关，而不是最多 1 秒前的快照。
         com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.updateSessionRuntimeFlags(
-            rackMasterEnabled = _rackEnabled.value,
+            rackMasterEnabled = rackEnabled.value,
             rackModules = rackTelemetryModules(),
         )
         append(com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.formatMarkdownReport(recentLimit = 24))
@@ -367,6 +372,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     // 模型库（PR-D2b）：分类标签 + 最近使用时间，落盘于 filesDir/model_library/role_meta.json。
     private val roleMetaStore by lazy { RoleMetaStore.forFilesDir(core.filesDir) }
+    private val rackMemory by lazy { com.rvc.app.rack.RackMemory.forFilesDir(core.filesDir) }
     private val _roleMeta = MutableStateFlow<Map<String, RoleMeta>>(emptyMap())
     val roleMeta: StateFlow<Map<String, RoleMeta>> = _roleMeta.asStateFlow()
 
@@ -378,6 +384,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             withContext(Dispatchers.Main) {
                 if (next != null) {
                     _roleMeta.value = next
+                    openRack()
                     success?.let { _notice.value = it }
                 } else if (onFailure != null) {
                     _notice.value = onFailure
@@ -873,6 +880,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             if (pick != null && pick != saved) RoleManager.setCurrentRole(core.prefs, pick)
             val meta = runCatching { roleMetaStore.load() }.getOrDefault(emptyMap())
             val links = list.mapNotNull { r -> BuiltinVoiceLink.read(r.dir)?.let { it.catalogId to r.modelId } }.toMap()
+            val rackNotes = rackMemory.load()
             val issues = list.mapNotNull { r -> ModelIntegrity.reason(r.dir)?.let { r.modelId to it } }.toMap()
             // P0：本版修正 32k / 40k 角色的输出采样率。装有这类角色的老用户只提示一次：移调自定义值原样保留。
             val outputRateNotice = if (core.prefs.getBoolean(com.rvc.app.nativeengine.OutputRateUpgradeNotice.PREF_KEY, false)) {
@@ -888,7 +896,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 _roles.value = list
                 _roleMeta.value = meta
                 _builtinLinks.value = links
-                _currentRoleId.value = pick
+                rack.load(rackNotes)
+                turnTo(pick)
                 importDesk.renewed(list)
                 // 【v223.3 / P4】启动/刷新时载入当前模型的已保存参数。
                 restoreParams(pick)
@@ -922,7 +931,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     !RoleManager.isStreamQdqRole(role.dir) -> OLD_VOICE
                     else -> null.also {
                         persistParams()
-                        putBack(id)
+                        com.rvc.app.rack.LiveRack.expect(role.dir.name)
+                        select(id)
                     }
                 }
             }
@@ -932,12 +942,18 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 val states = AppAudioPreview.nativeHotSwapState() ?: return null
                 val now = params()
                 val taken = AppAudioPreview.requestNativeRoleHotSwap(dir, now.key, now.rms, now.idx, now.prot, now.formant, failed)
+                if (taken) rackStays(dir)
                 return if (taken) ImportedVoiceUse.Swap(dir.name, states) else null
             }
 
             override fun putBack(id: String?) {
+                com.rvc.app.rack.LiveRack.giveUp()
+                select(id)
+            }
+
+            private fun select(id: String?) {
                 RoleManager.setCurrentRole(core.prefs, id)
-                _currentRoleId.value = id
+                turnTo(id)
                 restoreParams(id)
             }
 
@@ -1132,7 +1148,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
         persistParams()
         RoleManager.setCurrentRole(core.prefs, id)
-        _currentRoleId.value = id
+        com.rvc.app.rack.LiveRack.expect(selected.dir.name)
+        turnTo(id)
         // 「最近使用」只记录真实切换成功的时间。
         val usedAt = System.currentTimeMillis()
         updateRoleMeta { markUsed(id, usedAt) }
@@ -1148,6 +1165,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 setHalActive(false, forceStop = true)
                 _notice.value = "换音色失败：${PlainWords.reason(reason)}；变声已停止，请重新开启"
             }
+            if (accepted) rackStays(selected.dir)
             if (!accepted) {
                 setHalActive(false, forceStop = true)
                 _notice.value = "音色已切换，请重新开启变声"
@@ -1196,6 +1214,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     false
                 }
                 if (ok) withContext(Dispatchers.IO) { runCatching { roleMetaStore.remove(modelId) } }
+                if (ok) rack.forget(modelId)
                 // Keep start/switch gated until the post-delete role scan has committed its state.
                 refreshRoles().join()
                 _notice.value = when {
@@ -1818,6 +1837,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         protect = p.prot,
                         rmsMix = p.rms,
                         formant = p.formant,
+                        rack = rack.view.value.settled,
                         cancelFlag = cancel,
                         variant = _offlineVariant.value.takeIf { _offlineHighPrecision.value },
                         onProgress = { prog ->
@@ -3945,133 +3965,90 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val debugBrightness: StateFlow<Int> = _debugBrightness.asStateFlow()
 
     // ---------------- 效果机架（WhaleVC 自研 C++17 DSP）----------------
-    // Parameters are persisted and coalesced to the capture thread between audio blocks.
-    private val _rackEnabled = MutableStateFlow(core.prefs.getBoolean("rack_enabled", false))
-    val rackEnabled: StateFlow<Boolean> = _rackEnabled.asStateFlow()
-    private val _gateOn = MutableStateFlow(core.prefs.getBoolean("rack_gate_on", false))
-    val gateOn: StateFlow<Boolean> = _gateOn.asStateFlow()
-    private val _gateThresholdDb = MutableStateFlow(core.prefs.getFloat("rack_gate_th", -50f))
-    val gateThresholdDb: StateFlow<Float> = _gateThresholdDb.asStateFlow()
-    /** 审查 C02：门限释放时间只随场景预设写入（界面没有单独滑块），必须持久化并真正交给 DSP。 */
-    private val _gateReleaseMs = MutableStateFlow(EchidnaRack.readGateReleaseMs(core.prefs))
-    private val _eqOn = MutableStateFlow(core.prefs.getBoolean("rack_eq_on", false))
-    val eqOn: StateFlow<Boolean> = _eqOn.asStateFlow()
-    private val _eqGains = MutableStateFlow(
-        listOf(
-            core.prefs.getFloat("rack_eq0", 0f),
-            core.prefs.getFloat("rack_eq1", 0f),
-            core.prefs.getFloat("rack_eq2", 0f),
-            core.prefs.getFloat("rack_eq3", 0f),
-            core.prefs.getFloat("rack_eq4", 0f),
-        )
-    )
-    val eqGains: StateFlow<List<Float>> = _eqGains.asStateFlow()
-    private val _compOn = MutableStateFlow(core.prefs.getBoolean("rack_comp_on", false))
-    val compOn: StateFlow<Boolean> = _compOn.asStateFlow()
-    private val _compThresholdDb = MutableStateFlow(core.prefs.getFloat("rack_comp_th", -24f))
-    val compThresholdDb: StateFlow<Float> = _compThresholdDb.asStateFlow()
-    private val _compRatio = MutableStateFlow(core.prefs.getFloat("rack_comp_ratio", 3f))
-    val compRatio: StateFlow<Float> = _compRatio.asStateFlow()
-    private val _compMakeupDb = MutableStateFlow(core.prefs.getFloat("rack_comp_makeup", 3f))
-    val compMakeupDb: StateFlow<Float> = _compMakeupDb.asStateFlow()
-    private val _highpassOn = MutableStateFlow(core.prefs.getBoolean("rack_hpf_on", true))
-    val highpassOn: StateFlow<Boolean> = _highpassOn.asStateFlow()
-    private val _highpassHz = MutableStateFlow(core.prefs.getFloat("rack_hpf_hz", 80f))
-    val highpassHz: StateFlow<Float> = _highpassHz.asStateFlow()
-    private val _reverbOn = MutableStateFlow(core.prefs.getBoolean("rack_reverb_on", false))
-    val reverbOn: StateFlow<Boolean> = _reverbOn.asStateFlow()
-    private val _reverbWetPercent = MutableStateFlow(core.prefs.getFloat("rack_reverb_wet", 12f))
-    /** 【声学 B2】去齿音（后级）。 */
-    private val _deesserOn = MutableStateFlow(core.prefs.getBoolean("rack_deess_on", false))
-    val deesserOn: StateFlow<Boolean> = _deesserOn.asStateFlow()
-    private val _deesserThresholdDb = MutableStateFlow(core.prefs.getFloat("rack_deess_th", -30f))
-    val deesserThresholdDb: StateFlow<Float> = _deesserThresholdDb.asStateFlow()
+    private val rackSaves = kotlinx.coroutines.sync.Mutex()
 
-    /** T-205：均衡的频率和宽窄、压缩的快慢这些没有单独状态的几项，都从最近一次整台写入的那份里取。 */
-    @Volatile private var rackShape = EchidnaRack.fromPreferences(core.prefs)
+    /** T-205：现在用着哪一份、每个音色各记着哪一份，都在这里；界面直接改它。 */
+    internal val rack = com.rvc.app.rack.RackDesk(core.prefs, RoleManager.currentRoleId(core.prefs), ::saveRackNotes)
+
+    val rackEnabled: StateFlow<Boolean> = rack.view.map { it.rack.masterEnabled }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, rack.view.value.rack.masterEnabled)
 
     /** T-198：「自然清亮（去闷）」开没开，跟着机架的实时参数走。 */
-    private val _clearVoice = MutableStateFlow(ClearVoice.isOn(rackParams()))
-    val clearVoice: StateFlow<Boolean> = _clearVoice.asStateFlow()
+    val clearVoice: StateFlow<Boolean> = rack.view.map { com.rvc.app.rack.RackDesk.clearOn(it.settled) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.rvc.app.rack.RackDesk.clearOn(rack.view.value.settled))
 
-    fun setClearVoice(on: Boolean) {
-        val live = rackParams()
-        if (on == ClearVoice.isOn(live)) return
-        if (on) {
-            core.prefs.edit().putString(ClearVoice.KEPT_KEY, ClearVoice.encode(live)).apply()
-            writeRack(ClearVoice.turnedOn())
-        } else {
-            val kept = core.prefs.getString(ClearVoice.KEPT_KEY, null)
-            core.prefs.edit().remove(ClearVoice.KEPT_KEY).apply()
-            writeRack(ClearVoice.turnedOff(live, kept))
+    private var rackSent: Pair<String?, EchidnaRack.Params>? = null
+
+    init {
+        // 拖着的时候一秒最多交三十来份，最后停在哪，一定交到哪。
+        viewModelScope.launch {
+            rack.view.collect {
+                if (sendRack()) kotlinx.coroutines.delay(RACK_SEND_MS)
+            }
+        }
+        viewModelScope.launch {
+            rack.view.map { it.undo?.id }.distinctUntilChanged().collectLatest { id ->
+                if (id != null) {
+                    kotlinx.coroutines.delay(RACK_UNDO_MS)
+                    rack.expire(id)
+                }
+            }
         }
     }
 
-    private fun publishRackConfiguration() {
-        _clearVoice.value = ClearVoice.isOn(rackParams())
-        AppAudioPreview.updateRackConfiguration(rackJson() ?: return)
-        // 【声学 B1】后级配置挂到信箱，由合成线程在下一块前应用。
-        if (EchidnaRack.splitStages) EchidnaRack.requestPostConfiguration(rackParams().toPostJson())
-        // T-205：后级在播放线程上时走这里；没在变声就什么都不做，下次开始时会重新读。
-        com.rvc.app.rack.LiveRack.publish(rackParams())
+    /** 先后按点的次序写；关了界面也写完。 */
+    private fun saveRackNotes(notes: Map<String, com.rvc.app.rack.RackNote>, done: (Boolean) -> Unit) {
+        viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            withContext(kotlinx.coroutines.NonCancellable) {
+                rackSaves.withLock { done(withContext(Dispatchers.IO) { rackMemory.save(notes) }) }
+            }
+        }
     }
 
-    fun setRackEnabled(v: Boolean) { _rackEnabled.value = v; core.prefs.edit().putBoolean("rack_enabled", v).apply(); publishRackConfiguration() }
-    fun setGateOn(v: Boolean) { _gateOn.value = v; core.prefs.edit().putBoolean("rack_gate_on", v).apply(); publishRackConfiguration() }
-    fun setGateThresholdDb(v: Float) { _gateThresholdDb.value = v; core.prefs.edit().putFloat("rack_gate_th", v).apply(); publishRackConfiguration() }
-    fun setEqOn(v: Boolean) { _eqOn.value = v; core.prefs.edit().putBoolean("rack_eq_on", v).apply(); publishRackConfiguration() }
-    fun setEqGain(i: Int, v: Float) {
-        _eqGains.value = _eqGains.value.toMutableList().also { it[i] = v }
-        core.prefs.edit().putFloat("rack_eq$i", v).apply()
-        publishRackConfiguration()
+    private fun turnTo(id: String?) {
+        _currentRoleId.value = id
+        openRack()
     }
-    fun setCompOn(v: Boolean) { _compOn.value = v; core.prefs.edit().putBoolean("rack_comp_on", v).apply(); publishRackConfiguration() }
-    fun setCompThresholdDb(v: Float) { _compThresholdDb.value = v; core.prefs.edit().putFloat("rack_comp_th", v).apply(); publishRackConfiguration() }
-    fun setCompRatio(v: Float) { _compRatio.value = v; core.prefs.edit().putFloat("rack_comp_ratio", v).apply(); publishRackConfiguration() }
-    fun setCompMakeupDb(v: Float) { _compMakeupDb.value = v; core.prefs.edit().putFloat("rack_comp_makeup", v).apply(); publishRackConfiguration() }
-    fun setHighpassOn(v: Boolean) { _highpassOn.value = v; core.prefs.edit().putBoolean("rack_hpf_on", v).apply(); publishRackConfiguration() }
-    fun setHighpassHz(v: Float) { _highpassHz.value = v; core.prefs.edit().putFloat("rack_hpf_hz", v).apply(); publishRackConfiguration() }
-    fun setReverbOn(v: Boolean) { _reverbOn.value = v; core.prefs.edit().putBoolean("rack_reverb_on", v).apply(); publishRackConfiguration() }
+
+    private fun rackVoice(id: String): com.rvc.app.rack.RackVoice {
+        val role = _roles.value.firstOrNull { it.modelId == id }
+        return com.rvc.app.rack.RackVoice(id, role?.weights, _roleMeta.value[id]?.tags.orEmpty())
+    }
+
+    /** 选着的音色换了，或者它的标签换了：机架跟着它走。 */
+    private fun openRack() {
+        rack.open(_currentRoleId.value?.let(::rackVoice))
+        sendRack()
+    }
+
+    /** 正在变声就交过去；没在变声什么都不做，下次开始时会重新读。false = 和上次交的一样。 */
+    private fun sendRack(): Boolean {
+        val now = rack.view.value
+        val next = now.voice to now.rack
+        if (next == rackSent) return false
+        rackSent = next
+        com.rvc.app.rack.LiveRack.publish(now.rack, _roles.value.firstOrNull { it.modelId == now.voice }?.dir?.name)
+        return true
+    }
+
+    /** 请它换过去，结果它本来就在出声：不会再有「第一个音」，机架现在就换。 */
+    private fun rackStays(dir: File) {
+        if (AppAudioPreview.nativeHotSwapState()?.value == com.rvc.app.nativeengine.NativeHotSwapState.Applied(dir.name)) {
+            com.rvc.app.rack.LiveRack.land(dir.name)
+        }
+    }
+
+    /** 上次变声时手机跟不上，后级退回了旧位置。 */
+    fun rackFellBack(): Boolean = core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RACK_OVERLOADED, false)
+
+    fun retryRackOnPlayback() = core.prefs.edit().remove(com.rvc.app.audio.AcousticTuning.KEY_RACK_OVERLOADED).apply()
+
     /**
-     * 【声学 B3】一次套用一个机架预设（含混响与去齿音）：先写全部状态与偏好，只发布一次配置。
+     * 【声学 B3】一次套用一个机架预设（含混响与去齿音）。
      * 只改机架参数；场景预设的推荐音色参数由 [applyScenePreset] 在用户点选时一并写入（[applyVoiceHint]）。
      */
     fun applyRackPreset(preset: EchidnaRackPresets.Preset) {
-        writeRack(EchidnaRackPresets.safeParams(preset).copy(masterEnabled = preset.id != EchidnaRackPresets.Id.BYPASS))
-    }
-
-    /** 整台机架一次写好：先写全部状态与偏好，只发布一次配置。 */
-    private fun writeRack(p: EchidnaRack.Params) {
-        _rackEnabled.value = p.masterEnabled
-        _highpassOn.value = p.highpassOn
-        _highpassHz.value = p.highpassHz
-        _gateOn.value = p.gateOn
-        _gateThresholdDb.value = p.gateThresholdDb
-        _gateReleaseMs.value = EchidnaRack.decodeGateReleaseMs(p.gateReleaseMs)
-        _eqOn.value = p.eqOn
-        _eqGains.value = p.eqGains
-        _compOn.value = p.compOn
-        _compThresholdDb.value = p.compThresholdDb
-        _compRatio.value = p.compRatio
-        _compMakeupDb.value = p.compMakeupDb
-        _reverbOn.value = p.reverbOn
-        _reverbWetPercent.value = p.reverbWetPercent
-        _deesserOn.value = p.deesserOn
-        _deesserThresholdDb.value = p.deesserThresholdDb
-        rackShape = p
-        val edit = core.prefs.edit()
-            .putBoolean("rack_enabled", p.masterEnabled)
-            .putBoolean("rack_hpf_on", p.highpassOn).putFloat("rack_hpf_hz", p.highpassHz)
-            .putBoolean("rack_gate_on", p.gateOn).putFloat("rack_gate_th", p.gateThresholdDb).putFloat("rack_gate_rel", p.gateReleaseMs)
-            .putBoolean("rack_eq_on", p.eqOn)
-            .putBoolean("rack_comp_on", p.compOn).putFloat("rack_comp_th", p.compThresholdDb)
-            .putFloat("rack_comp_ratio", p.compRatio).putFloat("rack_comp_makeup", p.compMakeupDb)
-            .putBoolean("rack_reverb_on", p.reverbOn).putFloat("rack_reverb_wet", p.reverbWetPercent)
-            .putBoolean("rack_deess_on", p.deesserOn).putFloat("rack_deess_th", p.deesserThresholdDb)
-        p.eqGains.forEachIndexed { i, g -> edit.putFloat("rack_eq$i", g) }
-        EchidnaRack.writeShape(edit, p)
-        edit.apply()
-        publishRackConfiguration()
+        rack.edit { EchidnaRackPresets.safeParams(preset).copy(masterEnabled = preset.id != EchidnaRackPresets.Id.BYPASS) }
     }
 
     /** 【声学 B3】用户点选场景预设时：写入当前音色的检索 / 保护 / 包络；移调由 [applyGuideScene] 按个人声纹计算。 */
@@ -4101,7 +4078,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 现在这套调法。套用别的之前先记下来，好撤回。 */
     internal fun currentTuning(): com.rvc.app.audio.Tuning =
-        params().let { com.rvc.app.audio.Tuning(it.key, it.idx, it.prot, it.rms, it.formant, rackParams()) }
+        params().let { com.rvc.app.audio.Tuning(it.key, it.idx, it.prot, it.rms, it.formant, rack.view.value.settled) }
 
     /** 整套换上：音色参数与机架各只发布一次，正在变声也不用停。 */
     internal fun applyTuning(t: com.rvc.app.audio.Tuning) {
@@ -4112,7 +4089,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _debugFormant.value = VoiceParamText.format(t.formant, 1)
         persistParams()
         onVoiceParamsChanged()
-        writeRack(t.rack)
+        rack.edit { t.rack }
     }
 
     /** 【声学 B4】最近一次 3 秒校准结果（三步引导用；只在内存里，不保存录音）。 */
@@ -4190,7 +4167,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val range = com.rvc.app.audio.RoleRange(
             com.rvc.app.audio.PitchRangeSession.keyOf(dir), comfortZone(voice, ref), ref, _voiceProfile.value?.encode(),
         )
-        return com.rvc.app.fitting.Outfit(dir, range)
+        return com.rvc.app.fitting.Outfit(dir, range, rack.rackOf(rackVoice(voice)))
     }
 
     /** 试衣间的音色架。起步的那一套和 [restoreParams] 选中音色时同一个次序。 */
@@ -4302,7 +4279,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** 机架页「场景预设」卡：点一下一步到位（纯机架预设只写机架；场景预设连同声纹移调一起写）。 */
     fun applyScenePreset(preset: EchidnaRackPresets.Preset) {
         // 从「全部」里点它和拨开关是一回事：同样先记下原来的样子。
-        if (preset.id == EchidnaRackPresets.Id.CLEAR) return setClearVoice(true)
+        if (preset.id == EchidnaRackPresets.Id.CLEAR) return rack.clear(true)
         when (RackGuidePolicy.applyFor(preset)) {
             RackGuidePolicy.Apply.RACK_ONLY -> applyRackPreset(preset)
             RackGuidePolicy.Apply.RACK_AND_VOICE -> applyGuideScene(preset)
@@ -4346,41 +4323,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         return pitch
     }
 
-    fun setDeesserOn(v: Boolean) { _deesserOn.value = v; core.prefs.edit().putBoolean("rack_deess_on", v).apply(); publishRackConfiguration() }
-    fun setDeesserThresholdDb(v: Float) { _deesserThresholdDb.value = v; core.prefs.edit().putFloat("rack_deess_th", v).apply(); publishRackConfiguration() }
-    fun setReverbWetPercent(v: Float) { _reverbWetPercent.value = v; core.prefs.edit().putFloat("rack_reverb_wet", v).apply(); publishRackConfiguration() }
-
-    /** 遥测用：机架里已打开的模块（与 rackJson 同一组开关，链路顺序）。只在非实时线程调用。 */
-    private fun rackTelemetryModules(): List<String> = com.rvc.app.nativeengine.RackTelemetryLabel.modules(
-        highpassOn = _highpassOn.value,
-        gateOn = _gateOn.value,
-        eqOn = _eqOn.value,
-        compOn = _compOn.value,
-        reverbOn = _reverbOn.value,
-    )
-
-    /** 当前机架参数 → 前级（采集线程）JSON；【声学 B1】拆分时只含高通 + 门。 */
-    fun rackJson(): String? = EchidnaRack.captureJson(rackParams())
-
-    private fun rackParams(): EchidnaRack.Params {
-        return rackShape.copy(
-            masterEnabled = _rackEnabled.value,
-            gateOn = _gateOn.value,
-            gateThresholdDb = _gateThresholdDb.value,
-            gateReleaseMs = _gateReleaseMs.value,
-            eqOn = _eqOn.value,
-            eqGains = _eqGains.value,
-            compOn = _compOn.value,
-            compThresholdDb = _compThresholdDb.value,
-            compRatio = _compRatio.value,
-            compMakeupDb = _compMakeupDb.value,
-            highpassOn = _highpassOn.value,
-            highpassHz = _highpassHz.value,
-            reverbOn = _reverbOn.value,
-            reverbWetPercent = _reverbWetPercent.value,
-            deesserOn = _deesserOn.value,
-            deesserThresholdDb = _deesserThresholdDb.value,
-        )
+    /** 遥测用：机架里已打开的模块（链路顺序）。只在非实时线程调用。 */
+    private fun rackTelemetryModules(): List<String> = rack.view.value.rack.let {
+        com.rvc.app.nativeengine.RackTelemetryLabel.modules(it.highpassOn || it.captureHz > 0f, it.gateOn, it.eqOn, it.compOn, it.reverbOn)
     }
 
     // 实测延迟(prefs 持久化,杀后台不丢)
@@ -5641,7 +5586,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     earbackEnabled = Earback.state.value.on,
                     injectMode = _injectMode.value.name,
                     injectRunning = _injectRunning.value,
-                    rackMasterEnabled = _rackEnabled.value,
+                    rackMasterEnabled = rackEnabled.value,
                     rackModules = rackTelemetryModules(),
                 )
                 // 【第一波 1b】启动期超时（没等到管线就绪标记）时清掉 Hero 状态行，绝不残留旧进度。

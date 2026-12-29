@@ -80,7 +80,7 @@ class RackTelemetryLabelTest {
     @Test
     fun viewModelSyncsRackMasterOffTheRealtimeThreads() {
         val vm = File("src/main/java/com/rvc/app/RvcViewModel.kt").readText()
-        val syncCalls = Regex("rackMasterEnabled = _rackEnabled\\.value").findAll(vm).count()
+        val syncCalls = Regex("rackMasterEnabled = rackEnabled\\.value").findAll(vm).count()
         assertEquals("1 Hz 统计循环与导出报告前各同步一次总开关", 2, syncCalls)
         assertTrue(vm.contains("rackModules = rackTelemetryModules()"))
         val preview = File("src/main/java/com/rvc/app/AppAudioPreview.kt").readText()

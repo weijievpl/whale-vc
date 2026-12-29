@@ -129,7 +129,7 @@ class MaterialConsistencyGuardTest {
         val faint = sources().filterValues { text -> textCalls(text).any { it.contains("neutralFill()") && it.contains("GlassPalette.Ink3") } }.keys
         assertTrue("中性底上的字至少用二级灰：$faint", faint.isEmpty())
         val rack = src("GlassRackScreen.kt")
-        for (preview in listOf("HpfCurvePreview", "GateCurvePreview", "EqCurvePreview", "CompCurvePreview")) {
+        for (preview in listOf("HpfCurvePreview", "GateCurvePreview", "CompCurvePreview")) {
             val labels = textCalls(rack.substringAfter("private fun $preview(").substringBefore("\n}\n"))
             assertTrue("$preview 的刻度字写在中性槽里", labels.isNotEmpty() && labels.none { it.contains("GlassPalette.Ink3") })
         }

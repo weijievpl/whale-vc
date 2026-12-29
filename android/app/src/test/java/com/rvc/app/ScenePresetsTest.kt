@@ -72,17 +72,13 @@ class ScenePresetsTest {
         val vm = src("RvcViewModel.kt")
         val preset = vm.substringAfter("fun applyRackPreset(preset: EchidnaRackPresets.Preset) {").substringBefore("\n    }\n")
         assertTrue("预设经校验后整台写入，「不加效果」关掉总开关",
-            preset.contains("writeRack(EchidnaRackPresets.safeParams(preset).copy(masterEnabled = preset.id != EchidnaRackPresets.Id.BYPASS))"))
+            preset.contains("rack.edit { EchidnaRackPresets.safeParams(preset).copy(masterEnabled = preset.id != EchidnaRackPresets.Id.BYPASS) }"))
         assertFalse("套用机架预设不碰音色参数", preset.contains("setDebug"))
-        val apply = vm.substringAfter("private fun writeRack(p: EchidnaRack.Params) {").substringBefore("\n    }\n")
-        assertTrue(apply.contains("_reverbOn.value = p.reverbOn") && apply.contains("_deesserThresholdDb.value = p.deesserThresholdDb"))
-        assertEquals("只发布一次配置", 1, Regex(Regex.escape("publishRackConfiguration()")).findAll(apply).count())
-        assertFalse("套用机架预设不碰音色参数", apply.contains("setDebug"))
         val hint = vm.substringAfter("fun applyVoiceHint(hint: EchidnaRackPresets.VoiceHint) {").substringBefore("\n    }\n")
         assertTrue(hint.contains("setDebugIdx(") && hint.contains("setDebugProt(") && hint.contains("setDebugRms("))
         assertFalse("移调交给校准，推荐参数不改移调", hint.contains("setDebugKey("))
         val screen = src("GlassRackScreen.kt")
-        assertTrue("推荐参数只在用户点选场景预设时写入", screen.contains("ScenePresetCard(activePreset = activePreset, onPick = { vm.applyScenePreset(it) })"))
+        assertTrue("推荐参数只在用户点选场景预设时写入", screen.contains("SceneEntry(settled) { vm.applyScenePreset(it) }"))
         assertFalse("不再需要第二步「套用推荐参数」", screen.contains("套用推荐参数"))
     }
 }

@@ -24,8 +24,6 @@ class RackGuideTest {
     fun oneTapAppliesRackOnlyOrRackPlusVoiceprint() {
         for (id in listOf(Id.BYPASS, Id.GAME_NOISE, Id.NIGHT)) assertEquals("$id 只写机架", Apply.RACK_ONLY, RackGuidePolicy.applyFor(preset(id)))
         for (p in EchidnaRackPresets.scenes) assertEquals("${p.id} 连同声纹移调一起套用", Apply.RACK_AND_VOICE, RackGuidePolicy.applyFor(p))
-        assertEquals("男变女 · 清亮", RackGuidePolicy.badge(preset(Id.M2F)))
-        assertEquals("手改参数后回到自定义", "自定义", RackGuidePolicy.badge(null))
     }
 
     @Test
@@ -87,9 +85,8 @@ class RackGuideTest {
         }
         assertFalse("录音只留声纹卡里那一个入口", screen.contains("CalibrationRecorderSheet("))
         assertTrue(src("AudioExperiencePanel.kt").contains("if (recorderOpen) CalibrationRecorderSheet("))
-        val card = screen.substringAfter("private fun ScenePresetCard(").substringBefore("\n}\n")
-        assertTrue(card.contains("title = \"场景预设\",") && card.contains("RackGuidePolicy.badge(activePreset)"))
-        assertEquals("四张场景卡与抽屉里的每一行都真的套用", 2, Regex(Regex.escape("onPick(preset)")).findAll(card).count())
-        assertEquals("总开关卡 / 场景卡 / 专业参数，各一层底", 3, Regex(Regex.escape(".whaleGroupSurface()")).findAll(screen).count())
+        val entry = screen.substringAfter("private fun SceneEntry(").substringBefore("\n}\n")
+        assertTrue("点之前就说清楚会改音调", entry.contains("会连音调和音色度一起改") && entry.contains("onPick(preset)"))
+        for (rack in listOf(screen, src("RackProCards.kt"))) assertFalse("六套人声预设不走场景那条路，不碰音调", rack.substringBefore("private fun SceneEntry(").contains("applyGuideScene"))
     }
 }

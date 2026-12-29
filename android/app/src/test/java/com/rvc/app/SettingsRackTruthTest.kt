@@ -24,26 +24,31 @@ class SettingsRackTruthTest {
     }
 
     @Test fun presetGateReleaseReachesTheDspAndPersists() {
-        val vm = src("RvcViewModel.kt")
-        // T-107 R1：热下发与冷启动共用 EchidnaRack 的同一解码口径。
-        assertTrue(vm.contains("_gateReleaseMs.value = EchidnaRack.decodeGateReleaseMs(p.gateReleaseMs)"))
-        assertTrue(vm.contains(".putFloat(\"rack_gate_rel\", p.gateReleaseMs)"))
-        assertTrue(vm.contains("MutableStateFlow(EchidnaRack.readGateReleaseMs(core.prefs))"))
-        val params = vm.substringAfter("private fun rackParams(): EchidnaRack.Params {").substringBefore("\n    }\n")
-        assertTrue("交给 DSP 的参数里带上释放时间", params.contains("gateReleaseMs = _gateReleaseMs.value,"))
         // 最终 JSON 真带上预设的 300 ms（深夜轻声）。
         val night = EchidnaRackPresets.all.first { it.id == EchidnaRackPresets.Id.NIGHT }
         assertEquals(300f, night.params.gateReleaseMs, 0f)
         assertTrue(EchidnaRack.captureJson(night.params.copy(masterEnabled = true)).contains("\"release_ms\":300.0"))
     }
 
-    /** 效果链上亮几个，就是真有几个模块在工作：名字和开关同一个顺序，机架关着时一个都不亮。 */
+    /** 效果链上亮几个，就是真有几个模块在工作：机架关着时一个都不亮，开着但什么都没加的混响也不算。 */
     @Test fun theChainLightsExactlyTheModulesThatWork() {
-        val rack = src("GlassRackScreen.kt")
-        assertTrue(rack.contains("val rackModules = listOf(hpOn, gateOn, eqOn, deessOn, compOn)"))
-        assertTrue(rack.contains("RackChain(listOf(\"高通\", \"噪声门\", \"均衡\", \"去齿音\", \"压缩\").mapIndexed { i, name -> name to (rackEnabled && rackModules[i]) })"))
-        val sections = Regex("title = \"([^\"]+)\",\\n\\s+sub = ").findAll(rack).map { it.groupValues[1] }.toList()
-        assertEquals("专业参数里的五个模块与效果链同序", listOf("高通滤波", "噪声门", "均衡器", "去齿音", "压缩器"), sections)
+        val none = EchidnaRack.Params(highpassOn = false)
+        fun lit(p: EchidnaRack.Params) = RackWords.chain(p).filter { it.second }.map { it.first }
+        assertEquals("声音走过的次序", listOf("收麦", "高通", "均衡", "去齿音", "压缩", "混响"), RackWords.chain(none).map { it.first })
+        assertEquals(emptyList<String>(), lit(none))
+        val each = mapOf(
+            "收麦" to listOf(none.copy(gateOn = true), none.copy(captureHighpassHz = 40f), none.copy(highpassOn = true, highpassHz = 60f)),
+            "高通" to listOf(none.copy(captureHighpassHz = 0f, highpassOn = true, highpassHz = 100f)),
+            "均衡" to listOf(none.copy(eqOn = true)), "去齿音" to listOf(none.copy(deesserOn = true)),
+            "压缩" to listOf(none.copy(compOn = true)), "混响" to listOf(none.copy(reverbOn = true, reverbWetPercent = 5f)),
+        )
+        for ((name, racks) in each) for (p in racks) {
+            assertEquals(listOf(name), lit(p))
+            assertEquals("机架关着", emptyList<String>(), lit(p.copy(masterEnabled = false)))
+        }
+        assertEquals("混响拉到 0 就是没有", emptyList<String>(), lit(none.copy(reverbOn = true, reverbWetPercent = 0f)))
+        val sections = Regex("title = \"([^\"]+)\",\\n\\s+sub = ").findAll(src("GlassRackScreen.kt")).map { it.groupValues[1] }.toList()
+        assertEquals("专业参数按同一个次序排", listOf("噪声门", "收麦低切", "高通滤波", "均衡器", "去齿音", "压缩器", "混响"), sections)
     }
 
     @Test fun changingDeesserThresholdShowsCustom() {

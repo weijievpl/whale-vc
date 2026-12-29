@@ -232,7 +232,7 @@ class TuningAdvisorTest {
     @Test fun oneTapWritesEverythingOnceAndCanBeTakenBack() {
         val vm = src("RvcViewModel.kt")
         val apply = vm.substringAfter("internal fun applyTuning(").substringBefore("\n    }\n")
-        for (once in listOf("persistParams()", "onVoiceParamsChanged()", "writeRack(t.rack)")) assertEquals(once, 1, apply.split(once).size - 1)
+        for (once in listOf("persistParams()", "onVoiceParamsChanged()", "rack.edit { t.rack }")) assertEquals(once, 1, apply.split(once).size - 1)
         assertFalse("不逐项发布", apply.contains("setDebug"))
         val advice = vm.substringAfter("internal fun tuningAdvice(").substringBefore("\n    }\n")
         assertTrue("先过实时变声的那一档降噪，再量", advice.indexOf("TakeDenoiser.clean(level, model, quiet + talk)") in 0 until advice.indexOf("TuningAdvisor.listen(heard, quiet.size)"))

@@ -76,7 +76,7 @@ internal class FittingDevice(
         if (core.tailGateEnabled()) TailGate().process(clean, clean.size)
         val rack = EchidnaRack.fromPreferences(core.prefs)
         val split = core.prefs.getBoolean(AcousticTuning.KEY_POST_RACK, true)
-        EchidnaRack.createDetached(FittingPolicy.RATE, if (split) rack.toPreJson() else rack.toJson(), RACK_FRAMES)?.use { throughRack(it, clean) }
+        EchidnaRack.createDetached(FittingPolicy.RATE, if (split) rack.toPreJson() else rack.unsplit().toJson(), RACK_FRAMES)?.use { throughRack(it, clean) }
         return FittingPolicy.trim(raw, clean)
     }
 

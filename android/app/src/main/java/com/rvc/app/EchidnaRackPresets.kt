@@ -181,6 +181,9 @@ object EchidnaRackPresets {
      */
     fun matches(preset: Preset, live: EchidnaRack.Params): Boolean {
         val p = preset.params
+        // 高通按两头真正用的比：分开记过的和没分开的是同一个意思。
+        val mine = live.split()
+        val theirs = p.split()
         return live.gateOn == p.gateOn &&
             live.gateThresholdDb == p.gateThresholdDb &&
             live.eqOn == p.eqOn &&
@@ -189,15 +192,15 @@ object EchidnaRackPresets {
             live.compThresholdDb == p.compThresholdDb &&
             live.compRatio == p.compRatio &&
             live.compMakeupDb == p.compMakeupDb &&
-            live.highpassOn == p.highpassOn &&
-            live.highpassHz == p.highpassHz &&
+            mine.captureHighpassHz == theirs.captureHighpassHz &&
+            mine.highpassOn == theirs.highpassOn &&
+            (!theirs.highpassOn || mine.highpassHz == theirs.highpassHz) &&
             live.deesserOn == p.deesserOn &&
             (!p.deesserOn || live.deesserThresholdDb == p.deesserThresholdDb) &&
             live.reverbOn == p.reverbOn &&
             live.eqHz == p.eqHz && live.eqQ == p.eqQ &&
             live.deesserHz == p.deesserHz && live.deesserMaxCutDb == p.deesserMaxCutDb &&
-            live.compAttackMs == p.compAttackMs && live.compReleaseMs == p.compReleaseMs &&
-            live.captureHighpassHz == p.captureHighpassHz
+            live.compAttackMs == p.compAttackMs && live.compReleaseMs == p.compReleaseMs
     }
 
     /** 当前实时参数命中的内置预设；自定义参数返回 null（UI 据此熄灭全部选中态）。 */
