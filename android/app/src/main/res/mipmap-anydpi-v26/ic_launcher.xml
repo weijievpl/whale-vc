@@ -1,11 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 鲸变 WhaleVC 自适应图标。
-     图层由 tools/make_icons.py 从 design/icon_source.png 生成：
-       bg   满幅模糊版（动画/异形蒙版时露出也不突兀）
-       fg   设计稿缩到 72/108 居中（启动器只显示中间 72dp，四周会被裁掉）
-       mono Android 13+ 主题图标用的白色剪影 -->
+<!-- 鲸变 WhaleVC 的桌面图标，全部是矢量。 -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@mipmap/ic_launcher_bg" />
-    <foreground android:drawable="@mipmap/ic_launcher_fg" />
-    <monochrome android:drawable="@mipmap/ic_launcher_mono" />
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
 </adaptive-icon>

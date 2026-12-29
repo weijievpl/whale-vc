@@ -3,10 +3,10 @@
 """图标矢量预览器：把 res/drawable/*.xml 的 <vector> 渲染成 PNG 看一眼。
 
 用法:
-    python3 tools/icon_preview.py app/src/main/res/drawable/ic_launcher_fg.xml 256
+    python3 tools/icon_preview.py android/app/src/main/res/drawable/ic_launcher_foreground.xml 256
 
 为什么自己写：本机没有 PIL / cairo / rsvg，而改图标最怕"装到手机上才发现画歪了"。
-只支持本项目图标用到的命令（M/L/H/V/C/A/Z）和纯色填充（不支持 stroke/渐变），
+只支持本项目图标用到的命令（M/L/H/V/C/Q/A/Z）和纯色填充（不支持 stroke/渐变），
 够用即可。实现是 numpy 扫描线填充（nonzero 绕数）+ 自己拼 PNG（zlib）。
 """
 import re
@@ -15,7 +15,7 @@ import zlib
 import struct
 import numpy as np
 
-TOK = re.compile(r"[MLHVCAZmlhvca z]|-?\d*\.?\d+(?:e-?\d+)?")
+TOK = re.compile(r"[MLHVCQAZmlhvcqa z]|-?\d*\.?\d+(?:e-?\d+)?")
 
 
 def parse(d):
@@ -56,6 +56,12 @@ def parse(d):
             for s in np.linspace(0, 1, 21)[1:]:
                 b = ((1 - s) ** 3 * p0 + 3 * (1 - s) ** 2 * s * p1
                      + 3 * (1 - s) * s ** 2 * p2 + s ** 3 * p3)
+                cur.append((b[0], b[1]))
+        elif cmd in "Qq":
+            x1, y1, x, y = [float(toks[i + k]) for k in range(4)]; i += 4
+            p0 = np.array(cur[-1]); p1 = np.array([x1, y1]); p2 = np.array([x, y])
+            for s in np.linspace(0, 1, 21)[1:]:
+                b = (1 - s) ** 2 * p0 + 2 * (1 - s) * s * p1 + s ** 2 * p2
                 cur.append((b[0], b[1]))
         elif cmd in "Aa":
             rx, ry, rot, laf, sf, x, y = [float(toks[i + k]) for k in range(7)]; i += 7
@@ -117,14 +123,8 @@ def hexc(s):
 
 def render(bg_svg, fg_svg, size=192, ss=4, vp=108.0, out="/tmp/icon_preview.png"):
     W = size * ss
-    img = np.zeros((W, W, 3), np.float32)
-    # 背景渐变（左上 #0A2148 → 中 #124E9E → 右下 #2E9BE8）
-    yy, xx = np.mgrid[0:W, 0:W] / (W - 1.0)
-    t = np.clip((xx + yy) / 2.0, 0, 1)
-    c0, c1, c2 = hexc("#0A2148"), hexc("#124E9E"), hexc("#2E9BE8")
-    m = t < 0.5
-    img[m] = (c0 + (c1 - c0) * (t[m, None] / 0.5))
-    img[~m] = (c1 + (c2 - c1) * ((t[~m, None] - 0.5) / 0.5))
+    # 底色和 ic_launcher_background.xml 一样
+    img = np.ones((W, W, 3), np.float32) * hexc("#1059E8")
     sc = W / float(vp)
     # 前景按顺序叠
     for fillhex, d in fg_svg:

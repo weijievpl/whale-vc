@@ -512,7 +512,7 @@ fun GlassBusScreen(
                             // 阶段 2-3：模型库筛选胶囊同款 + 小记号；读屏按标签页朗读并报告选中态。
                             androidx.compose.foundation.lazy.LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(BusHomeGeometry.ROLE_CHIP_SPACING_DP.dp),
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().holdsSwipe(),
                             ) {
                                 items(roles.size, key = { roles[it].modelId }) { idx ->
                                     val role = roles[idx]

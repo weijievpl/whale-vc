@@ -1531,7 +1531,7 @@ private fun DeveloperSourceInput(value: String, onValue: (String) -> Unit) {
     BasicTextField(
         value = value,
         onValueChange = onValue,
-        modifier = Modifier.fillMaxWidth().clip(WhaleRadius.Small)
+        modifier = Modifier.fillMaxWidth().holdsSwipe().clip(WhaleRadius.Small)
             .background(GlassPalette.SurfaceAlt).border(1.dp, GlassPalette.LineStrong, WhaleRadius.Small)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         singleLine = true,

@@ -113,7 +113,7 @@ internal fun ModelSearchField(
         value = value,
         onValueChange = onValue,
         // 与右侧筛选胶囊等高（48dp），同一行上下边缘对齐；文字由 decorationBox 的 Row 竖直居中。
-        modifier = modifier.fillMaxWidth().heightIn(min = G.FILTER_BUTTON_HEIGHT_DP.dp).clip(shape).background(GlassPalette.searchFieldBg())
+        modifier = modifier.fillMaxWidth().holdsSwipe().heightIn(min = G.FILTER_BUTTON_HEIGHT_DP.dp).clip(shape).background(GlassPalette.searchFieldBg())
             .border(1.dp, GlassPalette.searchFieldRim(), shape)
             .padding(horizontal = 16.dp)
             .semantics { contentDescription = hint },
@@ -159,7 +159,7 @@ internal fun ChoiceChips(
     onSelect: (Int) -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth().holdsSwipe().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         labels.forEachIndexed { index, label ->

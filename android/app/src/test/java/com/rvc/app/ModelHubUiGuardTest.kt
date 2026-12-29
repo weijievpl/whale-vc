@@ -23,8 +23,8 @@ class ModelHubUiGuardTest {
 
     @Test fun bottomBarIndicatorUsesRenderLayerInsteadOfLayoutOffset() {
         val bottom = source("ui/liquid/WhaleSlidingBottomBar.kt")
-        assertTrue(bottom.contains("Animatable(0f)"))
-        assertTrue(bottom.contains("if (dragging) dragOffsetPx else offsetPx.value"))
+        // T-197：胶囊没有自己的位移动画，只在图层里读页面真正的位置；位置怎么算见 SeatMathTest。
+        assertTrue(bottom.contains("translationX = spot() + inset.toPx()"))
         assertTrue("涨大只在图层里读", bottom.contains("scaleX = (1f + .06f * swell.value) * DropletTail.wide(stretch)"))
         assertTrue(bottom.contains("finally"))
         assertTrue(bottom.contains("role = Role.Tab"))
@@ -36,14 +36,11 @@ class ModelHubUiGuardTest {
     @Test fun bottomBarTintFollowsPillPositionNotTargetIndex() {
         val bottom = source("ui/liquid/WhaleSlidingBottomBar.kt")
         // 高亮由胶囊实际位置驱动，只在 graphicsLayer 中读取（不触发逐帧重组）。
-        assertTrue(bottom.contains("LiquidGlassPolicies.highlightFraction("))
-        assertTrue(bottom.contains("alpha = if (f.isNaN())"))
+        assertTrue(bottom.contains("highlight = { SeatMath.lit(index, flow.at) },"))
         assertTrue(bottom.contains("content(index, false)"))
         assertTrue(bottom.contains("content(index, true)"))
         // 视觉副本清空语义，读屏不重复。
         assertTrue(bottom.contains(".clearAndSetSemantics {}"))
-        // 点击松手即出发，不再只在拖拽时才启动胶囊动画。
-        assertTrue(bottom.contains("val releaseOffset = if (dragging) dragOffsetPx else Float.NaN"))
         assertFalse(bottom.contains("content(index, selected)"))
     }
 
