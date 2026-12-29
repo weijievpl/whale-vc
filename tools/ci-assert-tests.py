@@ -274,7 +274,8 @@ import xml.etree.ElementTree as ET
 # T-198 PR 1：进程被系统冻住再放开不算引擎哑了 / 远端没回话 / 麦克风全零、静音轨开关成对和退让、省电提示什么时候说
 # T-198 PR 1：播放器先收了场、样音还没收完，说播放器的原因，不说成网络不好
 # T-198 PR 2：降噪只报真正在用的那一个、去闷预设真的过一遍机架、开关把用户自己的机架放回去、40k 音色分频段对答案
-DEFAULT_MIN_TESTS = 3431
+# T-198 PR 3：导入卡「查看详情」写的都是读到的、缺什么有原因、没有可写的就不出现、来源是真的文件和仓库
+DEFAULT_MIN_TESTS = 3436
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

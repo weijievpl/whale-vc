@@ -108,7 +108,7 @@ class BatchImportPlan(val items: List<Item>) {
     private fun row(i: Int): ImportTally {
         val missed = listOf(ImportTally.Miss(shortName(items[i].name), reasons[i].orEmpty()))
         return when (outcomes[i]) {
-            Outcome.OK -> made[i]?.let { ImportTally(made = listOf(ImportTally.Made(it, reasons[i]))) } ?: ImportTally(patched = if (patched[i]) 1 else 0)
+            Outcome.OK -> made[i]?.let { ImportTally(made = listOf(ImportTally.Made(it, reasons[i], items[i].name))) } ?: ImportTally(patched = if (patched[i]) 1 else 0)
             Outcome.SKIPPED -> if (kept[i]) ImportTally(kept = 1) else ImportTally(skipped = 1, misses = missed)
             Outcome.FAILED -> if (reasons[i] == PthImportErrors.ERR_VOICE_EXISTS) ImportTally(kept = 1) else ImportTally(failed = 1, misses = missed)
             Outcome.CANCELLED, Outcome.PENDING -> ImportTally(cancelled = 1)

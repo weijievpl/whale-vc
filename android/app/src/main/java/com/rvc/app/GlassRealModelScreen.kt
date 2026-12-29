@@ -677,8 +677,8 @@ internal fun GlassRealModelScreen(
                                 vm.postNotice(result.error ?: "没能装上，请再试一次")
                             } else {
                                 vm.markCommunityVoices(listOf(imported.roleId))
-                                val tally = ImportTally(made = listOf(ImportTally.Made(imported.roleId)))
-                                vm.finishImport(ImportDone(op, ImportFrom.COMMUNITY, tally, "已导入，在「我的音色」里", about))?.let(vm::postNotice)
+                                val tally = ImportTally(made = listOf(ImportTally.Made(imported.roleId, file = order.main.metadata.name)))
+                                vm.finishImport(ImportDone(op, ImportFrom.COMMUNITY, tally, "已导入，在「我的音色」里", about, ImportRepo.of(order.card)))?.let(vm::postNotice)
                             }
                         } catch (_: CancellationException) {
                             vm.postNotice("导入已取消")
