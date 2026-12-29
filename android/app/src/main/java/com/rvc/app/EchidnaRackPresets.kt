@@ -17,7 +17,7 @@ import kotlin.math.pow
  * 文案诚实：副标题只写机架真正做了什么，用听得到的效果说，不写频率和术语；「老人 / 童声」写明年龄感主要靠音色本身。
  */
 object EchidnaRackPresets {
-    enum class Id { BYPASS, M2F, F2M, CLEAN, ANCHOR, ELDER, CHILD, GAME_NOISE, NIGHT }
+    enum class Id { BYPASS, M2F, F2M, CLEAN, ANCHOR, ELDER, CHILD, GAME_NOISE, NIGHT, CLEAR }
 
     /** 推荐的音色参数：pitchMin..pitchMax 是移调方向与常见范围（半音），实际值由校准计算。 */
     data class VoiceHint(
@@ -136,6 +136,19 @@ object EchidnaRackPresets {
             EchidnaRack.Params(gateOn = true, gateThresholdDb = -55f, gateReleaseMs = 300f, compOn = true, compThresholdDb = -34f, compRatio = 2.5f, compMakeupDb = 2f),
             2.00f,
             "小声说话也听得清",
+        ),
+        // T-198：都是小幅度。400 Hz 那一段又宽又缓，250–400 Hz 一起低 1.4–2.5 dB；3 kHz 以上高 2 dB 上下，
+        // 8 kHz 处最多，到 16 kHz 已经收回来。高通停在 60 Hz，只滤麦克风那一头，变声后的低音不动。压缩很轻，去齿音门限比别的预设高一点，只收真正冒尖的齿音。
+        Preset(
+            Id.CLEAR, "自然清亮（去闷）",
+            EchidnaRack.Params(
+                highpassOn = true, highpassHz = EchidnaRack.PRE_HIGHPASS_MAX_HZ,
+                eqOn = true, eqGains = listOf(0f, -2.5f, 0f, 1.5f, 2.5f),
+                compOn = true, compThresholdDb = -22f, compRatio = 1.8f, compMakeupDb = 1f,
+                deesserOn = true, deesserThresholdDb = -28f,
+            ),
+            1.80f,
+            "收掉一点闷，咬字清楚些，音量更稳",
         ),
     )
 

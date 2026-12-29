@@ -3987,7 +3987,25 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _deesserThresholdDb = MutableStateFlow(core.prefs.getFloat("rack_deess_th", -30f))
     val deesserThresholdDb: StateFlow<Float> = _deesserThresholdDb.asStateFlow()
 
+    /** T-198：「自然清亮（去闷）」开没开，跟着机架的实时参数走。 */
+    private val _clearVoice = MutableStateFlow(ClearVoice.isOn(rackParams()))
+    val clearVoice: StateFlow<Boolean> = _clearVoice.asStateFlow()
+
+    fun setClearVoice(on: Boolean) {
+        val live = rackParams()
+        if (on == ClearVoice.isOn(live)) return
+        if (on) {
+            core.prefs.edit().putString(ClearVoice.KEPT_KEY, ClearVoice.encode(live)).apply()
+            writeRack(ClearVoice.turnedOn())
+        } else {
+            val kept = core.prefs.getString(ClearVoice.KEPT_KEY, null)
+            core.prefs.edit().remove(ClearVoice.KEPT_KEY).apply()
+            writeRack(ClearVoice.turnedOff(live, kept))
+        }
+    }
+
     private fun publishRackConfiguration() {
+        _clearVoice.value = ClearVoice.isOn(rackParams())
         AppAudioPreview.updateRackConfiguration(rackJson() ?: return)
         // 【声学 B1】后级配置挂到信箱，由合成线程在下一块前应用。
         if (EchidnaRack.splitStages) EchidnaRack.requestPostConfiguration(rackParams().toPostJson())
@@ -4276,6 +4294,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 机架页「场景预设」卡：点一下一步到位（纯机架预设只写机架；场景预设连同声纹移调一起写）。 */
     fun applyScenePreset(preset: EchidnaRackPresets.Preset) {
+        // 从「全部」里点它和拨开关是一回事：同样先记下原来的样子。
+        if (preset.id == EchidnaRackPresets.Id.CLEAR) return setClearVoice(true)
         when (RackGuidePolicy.applyFor(preset)) {
             RackGuidePolicy.Apply.RACK_ONLY -> applyRackPreset(preset)
             RackGuidePolicy.Apply.RACK_AND_VOICE -> applyGuideScene(preset)

@@ -56,6 +56,41 @@ class RackNativeTest {
         HostNativeBuild.note("[T-130] ${log.trim()}（AddressSanitizer + UBSan + LeakSanitizer）")
     }
 
+    /** T-198：「自然清亮（去闷）」真的过一遍出货的机架：闷的那段低了，咬字那段高了，都是小幅度，响的地方不破。 */
+    @Test fun theClearPresetTakesOffTheMuffleWithoutGettingHarsh() {
+        val json = com.rvc.app.ClearVoice.turnedOn().toPostJson()
+        /** 一秒纯音进去，后半秒的响度变了多少 dB。 */
+        fun gain(hz: Double, levelDb: Double): Double = rack(json).use { rack ->
+            val amp = Math.pow(10.0, levelDb / 20)
+            val tone = FloatArray(48_000) { (amp * Math.sin(2 * Math.PI * hz * it / 48_000)).toFloat() }
+            for (at in tone.indices step 4_800) {
+                val block = tone.copyOfRange(at, at + 4_800)
+                assertTrue(rack.processInPlace(block, block.size))
+                block.copyInto(tone, at)
+            }
+            20 * Math.log10(Math.sqrt((24_000 until 48_000).sumOf { tone[it].toDouble() * tone[it] } / 24_000) * Math.sqrt(2.0) / amp)
+        }
+        val mid = gain(1_000.0, -54.0)
+        val shape = listOf(100, 250, 300, 350, 400, 2_000, 3_500, 5_000, 8_000, 12_000, 16_000).associateWith { gain(it.toDouble(), -54.0) - mid }
+        HostNativeBuild.note("[T-198] 去闷预设相对 1 kHz：" + shape.entries.joinToString("，") { "${it.key} Hz ${"%+.1f".format(it.value)} dB" })
+        for (hz in listOf(250, 300, 350)) assertTrue("$hz Hz ${shape[hz]}", shape.getValue(hz) in -2.6..-0.9)
+        for (hz in listOf(3_500, 5_000, 8_000)) assertTrue("$hz Hz ${shape[hz]}", shape.getValue(hz) in 1.5..3.5)
+        assertTrue("低音不动", abs(shape.getValue(100)) < 0.6)
+        assertTrue("最高的一段不再往上推", shape.getValue(16_000) < 1.0)
+
+        val steadier = gain(500.0, -34.0) - gain(500.0, -8.0)
+        assertTrue("响的收一点、轻的不动：$steadier", steadier in 2.0..8.0)
+        assertTrue("齿音冒尖时收住", gain(8_000.0, -8.0) < gain(8_000.0, -54.0) - 3)
+
+        rack(json).use { rack ->
+            repeat(20) { k ->
+                val loud = voice(4_800, 180.0, k + 1L).also { for (i in it.indices) it[i] *= 3f }
+                assertTrue(rack.processInPlace(loud, loud.size))
+                assertTrue("第 $k 块破了", loud.all { it.isFinite() && abs(it) <= 1f })
+            }
+        }
+    }
+
     /** 不做快慢断言（共享 runner 抖动大）；-O0 就是以前预览包里机架的编译方式。 */
     @Test fun hostTimingsOfTheRackAreLoggedForTheReviewer() {
         for ((name, flags) in listOf("O0" to listOf("-O0"), "shipped" to HostNativeBuild.shippedFlags)) {

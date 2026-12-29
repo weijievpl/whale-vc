@@ -665,6 +665,8 @@ object AppAudioPreview {
                 nativeEngine = engineFor(config, timeline)
                 AudioTimelineTelemetry.shared.updateStartSummary(timeline::describe)
                 AudioTimelineTelemetry.shared.updateDenoiseSummary(AudioMixBus::describeDenoise)
+                AudioMixBus.frontDenoiser = null
+                AudioTimelineTelemetry.shared.updateFrontDenoiser { AudioMixBus.frontDenoiser?.label ?: "还没处理过声音" }
                 try {
                     nativeEngine!!.start()
                 } catch (t: Throwable) {
@@ -1119,10 +1121,8 @@ object AppAudioPreview {
                             aecEnabled = runCatching { aec?.enabled }.getOrNull(),
                             nsEnabled = runCatching { ns?.enabled }.getOrNull(),
                             agcEnabled = runCatching { agc?.enabled }.getOrNull(),
-                            rnNoiseEnabled = rnn != null && AudioMixBus.lightDenoise,
                             rackReady = rack != null,
                             vadEnabled = AudioMixBus.vad.enabled,
-                            gtcrnOrDpdfEnabled = AudioMixBus.gtcrnEnabled,
                             earbackEnabled = !muteLocalPlayback,
                             injectMode = VirtualMicEngine.currentMode.name,
                             injectRunning = VirtualMicEngine.isRunning(),
@@ -1772,7 +1772,10 @@ object AppAudioPreview {
                             core.logNative("[denoise] AI 降噪处理失败，已换回轻度")
                         }
                     }
-                    if (!gtcrnApplied && rnn != null && AudioMixBus.lightDenoise) {
+                    // T-198：AI 和轻度二选一，走哪条、报告里写哪个，都看这一个结果。
+                    val front = FrontDenoiser.of(gtcrnApplied, AudioMixBus.isDpdfActive(), light = rnn != null && AudioMixBus.lightDenoise)
+                    AudioMixBus.frontDenoiser = front
+                    if (front == FrontDenoiser.RNNOISE && rnn != null) {
                         if (!aiDenoise) System.arraycopy(captureBuf, 0, rawCopy, 0, n)
                         if (rnnStale) { rnn.reset(); rnnStale = false }
                         // PR-D3D：只送本次实际读到的 n 个样本；量程换算只在 C 层做一次，captureBuf 不被改写。
@@ -1782,7 +1785,7 @@ object AppAudioPreview {
                             AudioMixBus.captureRawResidual(rawCopy, n, rnnOut, m, RNNoiseDenoiser.LATENCY_SAMPLES)
                             block = rnnOut; nproc = m
                         }
-                    } else if (!gtcrnApplied) {
+                    } else if (front == FrontDenoiser.OFF) {
                         // 没有降噪就没有「被去掉的声音」：环境音照样往前走，只是全静音，不会把关掉前的那一小段来回重放。
                         rnnStale = true
                         AudioMixBus.captureRawResidual(captureBuf, n, captureBuf, n, 0)

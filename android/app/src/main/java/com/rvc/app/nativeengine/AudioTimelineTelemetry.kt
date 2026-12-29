@@ -62,6 +62,13 @@ class AudioTimelineTelemetry(
         denoiseSummary = provider
     }
 
+    /** T-198：刚刚那一块真正用的降噪，只会有一个（采集线程每块写，生成报告时才读）。 */
+    @Volatile private var frontDenoiser: () -> String = { "" }
+
+    fun updateFrontDenoiser(provider: () -> String) {
+        frontDenoiser = provider
+    }
+
     /** 【声学 A 批】引擎登记的声学处理摘要（开关 + 累计计数）；生成报告时才调用，不在音频线程上拼字符串。 */
     @Volatile private var acousticSummary: () -> String = { "" }
     /** 【声学 D3】全套开关一行与每分钟修正计数一行（引擎登记，生成报告时才调用）。 */
@@ -146,7 +153,6 @@ class AudioTimelineTelemetry(
         val aecEnabled: Boolean? = null,
         val nsEnabled: Boolean? = null,
         val agcEnabled: Boolean? = null,
-        val rnNoiseEnabled: Boolean = false,
         /** 机架原生引擎是否已加载：为了无缝开关它在会话内常驻（透明直通），不等于“机架在处理音频”。 */
         val rackReady: Boolean = false,
         /** rack_enabled 总开关，由 ViewModel 在非实时线程上同步；null = 本会话尚未同步。 */
@@ -154,7 +160,6 @@ class AudioTimelineTelemetry(
         /** 机架里已打开的模块（高通 / 噪声门 / 均衡 / 压缩 / 混响），同样由 ViewModel 同步。 */
         val rackModules: List<String> = emptyList(),
         val vadEnabled: Boolean = false,
-        val gtcrnOrDpdfEnabled: Boolean = false,
         val earbackEnabled: Boolean = true,
         val injectMode: String = "",
         val injectRunning: Boolean = false,
@@ -766,10 +771,9 @@ class AudioTimelineTelemetry(
             sb.append("- 前端 DSP: AEC=").append(meta.aecEnabled)
                 .append(" NS=").append(meta.nsEnabled)
                 .append(" AGC=").append(meta.agcEnabled)
-                .append(" RNNoise=").append(meta.rnNoiseEnabled)
+                .append(" 降噪=").append(runCatching { frontDenoiser() }.getOrDefault("").ifBlank { "未上报" })
                 .append(' ').append(RackTelemetryLabel.format(meta.rackReady, meta.rackMasterEnabled, meta.rackModules))
-                .append(" VAD=").append(meta.vadEnabled)
-                .append(" GTCRN/DPDF=").append(meta.gtcrnOrDpdfEnabled).append('\n')
+                .append(" VAD=").append(meta.vadEnabled).append('\n')
             sb.append("- 降噪实况: ").append(runCatching { denoiseSummary() }.getOrDefault("").ifBlank { "未上报" }).append('\n')
             val heat = runCatching { thermalSummary() }.getOrDefault("")
             if (heat.isNotBlank()) sb.append("- 发热与降载: ").append(heat).append('\n')

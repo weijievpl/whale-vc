@@ -273,7 +273,8 @@ import xml.etree.ElementTree as ET
 # T-197 PR 3：选中的文件能不能导入、大仓库本地筛选、按场景排先后、导入成功卡片只出一次、换音色真换成才算、点搜索词不联网
 # T-198 PR 1：进程被系统冻住再放开不算引擎哑了 / 远端没回话 / 麦克风全零、静音轨开关成对和退让、省电提示什么时候说
 # T-198 PR 1：播放器先收了场、样音还没收完，说播放器的原因，不说成网络不好
-DEFAULT_MIN_TESTS = 3421
+# T-198 PR 2：降噪只报真正在用的那一个、去闷预设真的过一遍机架、开关把用户自己的机架放回去、40k 音色分频段对答案
+DEFAULT_MIN_TESTS = 3431
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

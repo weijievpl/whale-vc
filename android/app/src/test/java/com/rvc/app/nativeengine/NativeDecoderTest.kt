@@ -80,6 +80,94 @@ class NativeDecoderTest {
         }
     }
 
+    /** 模板里声码器那一段照 ONNX 定义用双精度算出来的波形。 */
+    private fun reference(base: String, used: Map<String, OnnxReference.Tensor>, z: FloatArray, pitch: FloatArray, phase: Float): DoubleArray {
+        val graph = OnnxReference(kitBytes("${base}_L35_f32.onnx"), used)
+        val startPhase = graph.nodes.single { it.op == "ScatterND" && it.name.startsWith("/dec/m_source") }.outputs.single()
+        return graph.run(
+            mapOf(
+                "/Mul_3_output_0" to OnnxReference.Tensor(listOf(1, z.size / pitch.size, pitch.size), z),
+                "/Slice_1_output_0" to OnnxReference.Tensor(listOf(1, pitch.size), pitch),
+                startPhase to OnnxReference.Tensor(listOf(1, 1, 1), floatArrayOf(phase)),
+            ),
+            "audio",
+        ).v
+    }
+
+    /** [x] 中间 16,384 点（48 kHz）在各频段里的能量，加汉宁窗。 */
+    private fun bandEnergy(x: DoubleArray, bandsKhz: List<Pair<Int, Int>>): List<Double> {
+        val n = 16_384
+        val from = (x.size - n) / 2
+        val re = DoubleArray(n) { x[from + it] * (0.5 - 0.5 * Math.cos(2 * Math.PI * it / n)) }
+        val im = DoubleArray(n)
+        var j = 0
+        for (i in 1 until n) {
+            var bit = n shr 1
+            while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
+            j = j or bit
+            if (i < j) { val t = re[i]; re[i] = re[j]; re[j] = t }
+        }
+        var size = 2
+        while (size <= n) {
+            for (start in 0 until n step size) for (k in 0 until size / 2) {
+                val c = Math.cos(-2 * Math.PI * k / size); val s = Math.sin(-2 * Math.PI * k / size)
+                val a = start + k; val b = a + size / 2
+                val r = re[b] * c - im[b] * s; val q = re[b] * s + im[b] * c
+                re[b] = re[a] - r; im[b] = im[a] - q; re[a] += r; im[a] += q
+            }
+            size *= 2
+        }
+        return bandsKhz.map { (lo, hi) -> (lo * 1000L * n / 48_000 until hi * 1000L * n / 48_000).sumOf { re[it.toInt()] * re[it.toInt()] + im[it.toInt()] * im[it.toInt()] } }
+    }
+
+    /**
+     * T-198：老板听着像隔了一层，先查 40k 音色的高频是不是在声码器里丢的。手机上跑的半精度和全精度参考一段一段比：
+     * 误差带着相位一起算，所以升到 48k 时错半个样本、少一点高频，都会让那一段的数字掉下来。
+     */
+    @Test fun the40kVoicesKeepTheirHighBand() {
+        val bands = listOf(0 to 4, 4 to 8, 8 to 12, 12 to 16)
+        for (base in listOf("v1_40k", "v2_40k")) {
+            val shape = small(base)
+            val weights = weights(base, shape)
+            val random = java.util.Random(40)
+            val z = FloatArray(shape.features * 35) { random.nextGaussian().toFloat() }
+            val pitch = FloatArray(35) { (180 + 60 * Math.sin(it * 0.3)).toFloat() }
+            val want = reference(base, weights, z, pitch, 0.2f)
+            val pack = DecoderPack.open(packed(shape, weights, resampler(base)))!!
+            NativeDecoder.open(pack, 35, 2, DecoderNative.HALF).use { decoder ->
+                val got = FloatArray(35 * 480)
+                decoder.decode(direct(z), 35, 0, 35, 0, pitch, 0, 0.2f, 0, 1, got, noise = 0f)
+                val signal = bandEnergy(want, bands)
+                val made = bandEnergy(DoubleArray(got.size) { got[it].toDouble() }, bands)
+                val error = bandEnergy(DoubleArray(got.size) { got[it] - want[it] }, bands)
+                val match = bands.indices.map { 10 * Math.log10(signal[it] / error[it]) }
+                val level = bands.indices.map { 10 * Math.log10(made[it] / signal[it]) }
+                HostNativeBuild.note("[T-198] $base 半精度分频段：" + bands.indices.joinToString("，") { "${bands[it].first}–${bands[it].second} kHz 信噪比 ${"%.1f".format(match[it])} dB、响度差 ${"%+.3f".format(level[it])} dB" })
+                for (i in bands.indices) {
+                    assertTrue("$base ${bands[i]} 只有 ${match[i]} dB", match[i] > 40)
+                    assertTrue("$base ${bands[i]} 响度差 ${level[i]} dB", Math.abs(level[i]) < 0.05)
+                }
+            }
+        }
+    }
+
+    /** 模板自带的 40k → 48k 滤波器：14 kHz 以下是平的，升采样多出来的镜像在 80 dB 以下。 */
+    @Test fun theFilterThatRaises40kTo48kDoesNotDullTheTop() {
+        for (base in listOf("v1_40k", "v2_40k")) {
+            val taps = resampler(base)
+            fun level(hz: Int): Double {
+                val w = 2 * Math.PI * hz / 240_000
+                val re = taps.indices.sumOf { taps[it] * Math.cos(w * it) }
+                val im = taps.indices.sumOf { taps[it] * Math.sin(w * it) }
+                return 20 * Math.log10(Math.hypot(re, im) / 6)
+            }
+            HostNativeBuild.note("[T-198] $base 升到 48k 的滤波器：" + listOf(4, 8, 12, 14, 15, 16, 17, 18).joinToString("，") { "$it kHz ${"%.2f".format(level(it * 1000))} dB" })
+            for (khz in 1..14) assertEquals("$khz kHz", 0.0, level(khz * 1000), 0.02)
+            assertEquals("16 kHz", -0.46, level(16_000), 0.05)
+            for (khz in 1..16) assertTrue("$khz kHz 的镜像", level(40_000 - khz * 1000) < -80)
+        }
+    }
+
     @Test fun everyRealTemplateGivesTheSameSound() {
         for (base in TemplateFit.templates.keys) {
             val shape = small(base)
@@ -90,18 +178,7 @@ class NativeDecoderTest {
             val pitch = FloatArray(frames) { if (it % 13 > 10) 0f else (200 + 90 * Math.sin(it * 0.4)).toFloat() }
             val phase = 0.37f
 
-            fun reference(used: Map<String, OnnxReference.Tensor>): DoubleArray {
-                val graph = OnnxReference(kitBytes("${base}_L35_f32.onnx"), used)
-                val startPhase = graph.nodes.single { it.op == "ScatterND" && it.name.startsWith("/dec/m_source") }.outputs.single()
-                return graph.run(
-                    mapOf(
-                        "/Mul_3_output_0" to OnnxReference.Tensor(listOf(1, shape.features, frames), z),
-                        "/Slice_1_output_0" to OnnxReference.Tensor(listOf(1, frames), pitch),
-                        startPhase to OnnxReference.Tensor(listOf(1, 1, 1), floatArrayOf(phase)),
-                    ),
-                    "audio",
-                ).v
-            }
+            fun reference(used: Map<String, OnnxReference.Tensor>) = reference(base, used, z, pitch, phase)
             // 全精度那条查算法，和舍入过的权重比；半精度是手机上跑的，和没动过的原始权重比。
             val algorithm = reference(rounded(weights))
             val original = reference(weights)

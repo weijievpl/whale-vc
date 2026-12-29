@@ -81,8 +81,8 @@ class UiTokenAndPresetTest {
 
     @Test fun everyPresetHasUniqueIdAndNonBlankSubtitle() {
         val all = EchidnaRackPresets.all
-        assertEquals(9, all.size)
-        assertEquals(9, all.map { it.id }.distinct().size)
+        assertEquals(10, all.size)
+        assertEquals(10, all.map { it.id }.distinct().size)
         assertTrue(all.all { it.subtitle.isNotBlank() })
     }
 

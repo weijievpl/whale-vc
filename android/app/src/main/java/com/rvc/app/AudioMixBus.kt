@@ -69,6 +69,8 @@ object AudioMixBus {
     /** 内置的轻度降噪要不要跑。AI 档也留着它：AI 没跑起来时由它顶上。 */
     @Volatile var lightDenoise: Boolean = true
         private set
+    /** 采集线程每块写：刚刚这一块用的是哪个降噪。这次变声还没处理过声音时为 null。 */
+    @Volatile internal var frontDenoiser: FrontDenoiser? = null
     /** AI 降噪在这次运行里没跑起来（处理失败、或手机跟不上），已换回轻度；用户再点一次才重试，免得每次开始变声都先卡一下。 */
     @Volatile var aiDenoiserGaveUp: Boolean = false
         private set
