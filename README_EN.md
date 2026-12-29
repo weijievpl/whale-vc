@@ -23,7 +23,7 @@
 
 ## Getting started
 
-1. **Install** `app-release.apk` (v0.9.9, about 17 MB) from [Releases](https://github.com/weijievpl/whale-vc/releases/latest).
+1. **Install** `app-release.apk` (v0.9.10, about 17 MB) from [Releases](https://github.com/weijievpl/whale-vc/releases/latest).
 2. **Get the required files**: open the app and follow the one-tap download.
 3. **Pick a voice** on the 音色 (Voices) tab; preview, then download.
 4. **Tap 一键变声 (Start)** and listen to yourself on headphones first.
