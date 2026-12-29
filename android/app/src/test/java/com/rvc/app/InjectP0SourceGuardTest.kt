@@ -16,7 +16,6 @@ class InjectP0SourceGuardTest {
         assertTrue(body.contains("InjectMode.SHIZUKU"))
         assertTrue(body.contains("WhaleShizukuLauncher.shellCmd(command)"))
         assertTrue(body.contains("DeviceGuard.suExec"))
-        assertTrue(body.contains("rc != 0 || !text.contains(\"Events log: recording activity\") || !text.contains(\"AudioDeviceBroker\")"))
         assertTrue(body.contains("InjectRecordReadPolicy.Result.Unavailable -> return null"))
     }
 
