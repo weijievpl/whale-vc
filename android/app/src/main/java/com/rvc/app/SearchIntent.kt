@@ -43,7 +43,7 @@ internal data class Wish(
             Stance.NOT -> "不要$value"
         }
 
-    val drop: Drop get() = Drop(field, value, said)
+    val drop: Drop get() = Drop(this.field, value, said)
 
     /** 删掉的是哪一个：同一样东西、同样的说法。那几个字改了，才会重新冒出来。 */
     data class Drop(val field: WishField, val value: String, val said: String)
