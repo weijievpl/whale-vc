@@ -352,6 +352,14 @@ internal object CharacterNames : RealNames {
     private val REAL = setOf("K-pop", "真人声音")
     private val GENRES = setOf("kpop", "celebrity", "celebrities", "rappers")
 
+    /** 不是哪部作品里的谁、仓库写明不是真人声音的那些，在离线精标里归在这一组。 */
+    const val ORIGINAL = "原创声线"
+
+    /** 这些名字是在形容声音：打「温柔少女」照旧拆成声线和风格，不当成角色，所以不进 [people]。 */
+    private const val ORIGINALS =
+        "温柔少女 帅气少女 清爽少女 沉静少女 清脆少女 甜美少女 活力少女 慵懒少女 清冷少女 率性少女 纯真少女 元气少女 飒爽少女 婉约少女 冷艳少女 治愈少女 灵动少女 " +
+            "温柔女声 清亮女声 沉稳男声 青年男声"
+
     /** [label] 是不是一部认得的作品的名字（卡片标签上写的那个）。 */
     fun isWork(label: String): Boolean = label in labels
 
@@ -426,10 +434,12 @@ internal object CharacterNames : RealNames {
      * 准许反查的只有这些：虚构角色、虚拟主播和作品。真人、说不清是谁的（[Work.asks] 为 false）在这一步就进不来，
      * 后面的拼音、首字母、错字、联想和离线索引都从这里建，不另开口子。只有一个字的不收：「空」「刃」谁都会打。
      */
-    val people: List<Person> = everyone().filter { it.name.length >= 2 }
+    val people: List<Person> = everyone().filter { it.name.length >= 2 } + original("猫白灵", "maobailing")
 
     /** 准许摆出来的，按作品和名字找。比 [people] 多了只有一个字的：不能拿「空」去反查，搜「原神」时照样列得出他。真人一样进不来。 */
-    val fiction: Map<Pair<String, String>, Person> = everyone().associateBy { it.work to it.name }
+    val fiction: Map<Pair<String, String>, Person> = (everyone() + original("猫白灵", "maobailing") + ORIGINALS.split(' ').map { original(it) }).associateBy { it.work to it.name }
+
+    private fun original(name: String, vararg spellings: String) = Person(name, ORIGINAL, spellings.toList(), spellings.toList())
 
     private fun everyone(): List<Person> = buildList {
         for (work in WORKS) if (work.asks) for (line in work.cast.split('|').filter(String::isNotEmpty)) {
@@ -439,7 +449,7 @@ internal object CharacterNames : RealNames {
         }
     }.distinctBy { it.work to it.name }
 
-    val titles: List<Title> = WORKS.filter { it.asks }.map { Title(it.label, it.names) }
+    val titles: List<Title> = WORKS.filter { it.asks }.map { Title(it.label, it.names) } + Title(ORIGINAL, listOf("original voice", ORIGINAL, "原创"))
 
     private val real = WORKS.filter { it.label in REAL }
 

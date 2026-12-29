@@ -13,7 +13,7 @@ internal object NameReadings {
     /** 读音在前，读这个音的字跟在后面。 */
     private const val TABLE =
         "a阿 ai哀埃爱艾 an安岸庵暗案 ang昂 ao傲奥 ba八巴芭霸 bai白百 ban伴半坂扳斑板班绊 bang邦 bao保宝爆 bei北悲被贝 ben本 beng崩 bi俾彼比碧笔臂 bian变蝙辨边鞭 biao标表 bie别 bin宾 bing兵冰柄病 bo伯勃博卜播柏泊波狛 bu不布步部 " +
-        "cai彩才菜 can惨 cang仓苍 cao操草 cha刹叉查茶 chan产禅 chang唱常长 chao潮超 che澈 chen沉陈 cheng丞城成橙澄秤 chi持炽赤 chong冲虫 chou丑紬 chu出初雏 chuan传川船 chuang床 chui吹槌锤 chun春椿 ci刺慈次磁茨雌 " +
+        "cai彩才菜 can惨 cang仓苍 cao操草 cha刹叉查茶 chan产禅 chang唱常长 chao潮超 che澈 chen沉陈 cheng丞城成橙澄秤 chi持炽赤 chong冲虫 chou丑紬 chu出初雏 chuan传川船 chuang创床 chui吹槌锤 chun春椿 ci刺慈次磁茨雌 " +
         "cong从 cou凑 cui翠脆萃 cun村 da大妲打达 dai代带待戴袋黛 dan丹但旦淡蛋 dang宕档 dao刀岛盗道 de德的 deng灯等邓 di低地帝敌笛蒂迪 dian电甸钿 diao吊雕 die蝶谍迭 ding丁碇钉锭 dong东冬冻动咚鸫 dou兜斗豆 du度杜毒渡独都 dui对 " +
         "dun敦楯顿 duo哆多朵 e俄厄娥恶鳄鹅 en恩 er二儿尔耳 fa发法珐罚 fan凡反幡番翻返饭 fang方芳访 fei妃斐狒绯翡菲飞 fen分芬 feng丰凤封枫锋风 fu伏夫富弗敷服浮福符芙蝠 ga噶 gai盖 gan甘 gang冈刚纲钢 gao告搞高 ge哥戈格歌葛 gen根艮 geng更 " +
         "gong公宫工 gou狗篝 gu古姑孤故谷骨 guai怪 guan冠 guang光广 gui傀归桂鬼龟 gun滚 guo国果过 ha哈 hai亥孩海 han寒汉韩 hang航 hao号好豪 he合呵和荷诃贺赫鹤 hei嘿黑 heng亨恒 hong红虹轰鸿 hou厚后 hu乎壶户护槲狐瑚胡虎蝴 " +

@@ -1178,3 +1178,25 @@ vm	a7l		索尼克	索尼克	英语
 vm	a7m		雾雨魔理沙	东方Project		
 vm	a7o		射命丸文	东方Project		
 vm	ahW		天娜	Deltarune	英语	
+ms	chuangxuan2012/xique-rvc-voices	voices/V2-AISO-HOWATTO.pth	温柔少女	原创声线	日语	
+ms	chuangxuan2012/xique-rvc-voices	voices/V2-AISO-KAKKOII.pth	帅气少女	原创声线	日语	
+ms	chuangxuan2012/xique-rvc-voices	voices/V2-AISO-SARASARA.pth	清爽少女	原创声线	日语	
+ms	chuangxuan2012/xique-rvc-voices	voices/V2-AISO-SITTORI.pth	沉静少女	原创声线	日语	
+ms	chuangxuan2012/xique-rvc-voices	voices/V2-AISO-SYAKITTO.pth	清脆少女	原创声线	日语	
+ms	chuangxuan2012/xique-rvc-voices	voices/derived_chunzhen.pth	纯真少女	原创声线	日语	
+ms	chuangxuan2012/xique-rvc-voices	voices/derived_huoli.pth	活力少女	原创声线	日语	
+ms	chuangxuan2012/xique-rvc-voices	voices/derived_lengyan.pth	冷艳少女	原创声线	日语	
+ms	chuangxuan2012/xique-rvc-voices	voices/derived_lingdong.pth	灵动少女	原创声线	中文	
+ms	chuangxuan2012/xique-rvc-voices	voices/derived_qingleng.pth	清冷少女	原创声线	日语	
+ms	chuangxuan2012/xique-rvc-voices	voices/derived_sashuang.pth	飒爽少女	原创声线	日语	
+ms	chuangxuan2012/xique-rvc-voices	voices/derived_shuaixing.pth	率性少女	原创声线	日语	
+ms	chuangxuan2012/xique-rvc-voices	voices/derived_tianmei.pth	甜美少女	原创声线	日语	
+ms	chuangxuan2012/xique-rvc-voices	voices/derived_wanyue.pth	婉约少女	原创声线	日语	
+ms	chuangxuan2012/xique-rvc-voices	voices/derived_yonglan.pth	慵懒少女	原创声线	日语	
+ms	chuangxuan2012/xique-rvc-voices	voices/derived_yuanqi.pth	元气少女	原创声线	日语	
+ms	chuangxuan2012/xique-rvc-voices	voices/derived_zhiyu.pth	治愈少女	原创声线	日语	
+ms	chuangxuan2012/xique-rvc-voices	voices/maobailing_rvc.pth	猫白灵	原创声线	中文	
+ms	YinLai/yinlai-rvc-voices	female_bright/model.pth	清亮女声	原创声线	中文	
+ms	YinLai/yinlai-rvc-voices	female_gentle/model.pth	温柔女声	原创声线	中文	
+ms	YinLai/yinlai-rvc-voices	male_deep/model.pth	沉稳男声	原创声线	中文	
+ms	YinLai/yinlai-rvc-voices	male_young/model.pth	青年男声	原创声线	中文	

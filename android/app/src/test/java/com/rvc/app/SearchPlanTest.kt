@@ -58,6 +58,7 @@ class SearchPlanTest {
         assertEquals("名字中间带点的，魔搭上也写英文", "rvc gura", first("噶呜·古拉")[CommunitySource.MODELSCOPE])
         assertEquals("没认出来的英文原样带上", three("rvc someone new", "rvc someone new", "someone new"), first("someone new 温柔"))
         assertEquals("没认出来的中文不带，条件照用", "RVC 御姐", first("油腻的御姐")[CommunitySource.MODELSCOPE])
+        assertEquals("网上没有「原创声线」这部作品，说了别的就问别的", "RVC 御姐", first("原创御姐")[CommunitySource.MODELSCOPE])
         assertEquals("一个条件都没有：照原话问", three("没人认得", "没人认得", null), first("没人认得"))
         assertEquals("按原词搜索，条件都不算", three("温柔的御姐", "温柔的御姐", null), first("温柔的御姐", raw = true))
     }

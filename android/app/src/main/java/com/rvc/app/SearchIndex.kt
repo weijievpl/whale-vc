@@ -168,6 +168,9 @@ internal data class LocalCard(
 ) {
     val key: String get() = "local:$source:$place:$work:$character"
 
+    /** 打开仓库以后先找什么。原创声线的名字不写在文件路径里，照文件名找。 */
+    val within: String get() = file?.takeIf { work == CharacterNames.ORIGINAL }?.substringAfterLast('/')?.substringBeforeLast('.') ?: character
+
     /** 和 [ModelScopeCatalog.ModelCard.repoId] 是同一种写法。 */
     val repoId: String get() = if (source == CommunitySource.VOICE_MODELS) VoiceModelsCatalog.repoId(place) else place
 }

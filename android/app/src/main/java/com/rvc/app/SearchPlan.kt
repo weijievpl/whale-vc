@@ -61,7 +61,9 @@ internal data class SearchPlan(val first: List<CommunityLane>, val wider: List<C
             val person = intent.wishes.firstOrNull { it.field == WishField.CHARACTER && it.stance == Stance.WANT }
             if (person != null) return forPerson(person, source)
             typed(intent)?.let { return if (source == CommunitySource.VOICE_MODELS) Ask(it) else Ask("rvc $it") }
-            intent.wanted(WishField.WORK).firstOrNull()?.let { return forWork(it, source) }
+            // 网上没有「原创声线」这部作品：还说了别的，就拿别的去问。
+            val more = intent.wishes.any { it.stance == Stance.WANT && it.field != WishField.WORK }
+            intent.wanted(WishField.WORK).firstOrNull { it != CharacterNames.ORIGINAL || !more }?.let { return forWork(it, source) }
             return forVoice(intent, source)
         }
 

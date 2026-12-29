@@ -156,7 +156,7 @@ internal object LocalText {
     const val LIVE = "精标 + 实时"
 
     /** 刚打开时底下那句：数据是哪来的，信得过几分。 */
-    const val ABOUT = "整理自魔搭、HuggingFace 和 VoiceModels 的公开列表，逐条核对过是哪个角色。男女和声线按角色标，没有逐个试听。不收真人。"
+    const val ABOUT = "整理自魔搭、HuggingFace 和 VoiceModels 的公开列表，逐条核对过是哪个角色。男女和声线按角色标，原创声线照仓库的说明标，没有逐个试听。不收真人。"
 
     /** 先摆这么多张，点「再看」才全摆出来，免得网上搜到的被顶得太远。 */
     const val FIRST = 6
@@ -164,7 +164,11 @@ internal object LocalText {
     /** 头一次打开时摆几部作品。 */
     const val WORKS = 18
 
-    fun overview(hits: LocalHits): String = "$NAME：${hits.all} 个音色文件，出自 ${hits.works.size} 部作品，数据截至 ${hits.date}。没有网也能查。"
+    fun overview(hits: LocalHits): String {
+        val (own, works) = hits.works.partition { it.first == CharacterNames.ORIGINAL }
+        val from = "出自 ${works.size} 部作品" + own.joinToString("") { "，另有 ${it.second} 个原创声线" }
+        return "$NAME：${hits.all} 个音色文件，$from，数据截至 ${hits.date}。没有网也能查。"
+    }
 
     /** 那几张上面的一行；没去找、没找到又没得劝的为 null。 */
     fun above(view: PlazaView): String? {
