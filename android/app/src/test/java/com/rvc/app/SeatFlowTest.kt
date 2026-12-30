@@ -19,7 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 在三席之间走动：只有在页面上横滑，页面才跟着手走；点底栏、拖胶囊，页面都是一下换过去，胶囊自己滑到位。
+ * 在三席之间走动：在页面上横滑，页面跟着手走；拖着胶囊时页面不动；点底栏、松开胶囊，页面和胶囊一起滑过去，胶囊从不往回跳。
  * 同一时刻只有一次操作；决定走时报一声，停稳了才算到；没走成的，什么都不报。
  */
 class SeatFlowTest {
@@ -137,30 +137,49 @@ class SeatFlowTest {
         assertEquals("手放开了横轨", 0, rail.holding)
     }
 
-    /** 点底栏：页面一下换过去，马上能用；胶囊从原来的地方自己滑过去。 */
-    @Test fun aTapCutsThePageAndTheDropletSlidesOver() {
+    /** 页面和胶囊都走完。 */
+    private fun settle() {
+        while (!flow.still) if (rail.gliding != null) rail.play() else slip()
+    }
+
+    /** T-210 点底栏：页面滑过去，胶囊同时动身，停稳了才算到。 */
+    @Test fun aTapSlidesThePageAndTheDropletTogether() {
         flow.go(1, byHand = true)
-        assertEquals(listOf("要去 1", "到 1，震一下"), told)
-        assertEquals("页面没有滑，只换了一次", listOf(1f), rail.moves)
-        assertFalse("页面停好了就能点，不用等胶囊", flow.busy || flow.leaving)
-        assertEquals("胶囊不跟着页面跳", 0f, flow.at, 0f)
+        assertEquals(listOf("滑到 1") to listOf("要去 1"), rail.log to told)
+        assertEquals("动身那一下谁也不跳", 0f to 0f, rail.at to flow.at)
         slip(.6f)
-        assertEquals(.6f, flow.at, .0001f)
-        assertFalse(flow.still)
+        assertEquals("胶囊不等页面", .6f, flow.at, .0001f)
+        rail.play(.5f)
+        assertEquals("页面走到哪里，都不拽胶囊", .6f, flow.at, .0001f)
+        assertTrue("路上哪一页都不算打开着", flow.busy && flow.leaving && flow.home == 0)
+        rail.play()
+        assertEquals(listOf("要去 1", "到 1，震一下"), told)
+        assertFalse("页面停好了就能点，不用等胶囊", flow.busy || flow.leaving)
+        assertEquals("页面先到，胶囊也不跳", .6f, flow.at, .0001f)
         slip()
         resting(1)
     }
 
-    /** 从第一席点第三席：路过的那一页不露面、不搭、不报。 */
-    @Test fun goingAcrossNeverShowsTheMiddlePage() {
-        flow.go(2, byHand = true)
-        slip(.5f)
-        assertEquals("只有胶囊从中间过", 1f, flow.at, 0f)
-        slip()
-        assertEquals(listOf(2f), rail.moves)
-        assertEquals(listOf("要去 2", "到 2，震一下"), told)
-        assertEquals("中间那页没有因此被搭起来", setOf(0, 2), built.toSet())
-        resting(2)
+    /** 从一头点到另一头，来回都是：路过的那一页先搭好，不露空白；只报一次到达，不报路过的。 */
+    @Test fun goingAcrossBuildsTheMiddlePageButNeverOpensIt() {
+        for ((from, to) in listOf(0 to 2, 2 to 0)) {
+            flow.go(from, byHand = false)
+            settle()
+            told.clear()
+            built.clear()
+            flow.go(to, byHand = true)
+            assertEquals("动身之前就搭好了", setOf(0, 1, 2), built.toSet())
+            rail.play(.5f)
+            assertEquals("正从中间过", 1f, rail.at, 0f)
+            assertEquals("中间那页什么都不做", listOf("要去 $to"), told)
+            slip()
+            assertEquals("胶囊先到，就在那里等", to.toFloat(), flow.at, 0f)
+            rail.play(.5f)
+            assertEquals(to.toFloat(), flow.at, 0f)
+            rail.play()
+            assertEquals(listOf("要去 $to", "到 $to，震一下"), told)
+            resting(to)
+        }
     }
 
     @Test fun tappingWhereYouAreDoesNothing() {
@@ -169,8 +188,9 @@ class SeatFlowTest {
         assertTrue(flow.still && slipping == null)
     }
 
-    /** 换页偶尔要等上一个滚动收尾：等的时候胶囊留在原地，不会先跳过去再滑回来。 */
+    /** 减弱动效时一下换过去，换页偶尔要等上一个滚动收尾：等的时候胶囊留在原地，不会先跳过去再滑回来。 */
     @Test fun theDropletWaitsUntilThePageHasSwitched() {
+        calm = true
         val gate = CompletableDeferred<Unit>()
         rail.wait = gate
         flow.go(2, byHand = true)
@@ -178,12 +198,10 @@ class SeatFlowTest {
         assertEquals(0 to 0f, flow.home to flow.at)
         assertNull(slipping)
         gate.complete(Unit)
-        assertEquals("换好的那一下也不跳", 0f, flow.at, 0f)
-        slip()
         resting(2)
     }
 
-    /** T-200：拖着胶囊怎么走，页面一个像素都不动；松手才换，只换一次。 */
+    /** T-200：拖着胶囊怎么走，页面一个像素都不动。T-210：松手那一刻页面才滑过去，胶囊从手松开的地方直接收尾，不跟着页面倒回去。 */
     @Test fun thePagesHoldStillWhileTheDropletIsDragged() {
         val drag = flow.scrub()
         for (travel in List(41) { it / 20f } + listOf(9f, -9f, 1.6f)) {
@@ -196,10 +214,23 @@ class SeatFlowTest {
         assertFalse(flow.leaving || flow.busy)
 
         drag.letGo(0f)
-        assertEquals(listOf("换到 2") to listOf(2f), rail.log to rail.moves)
-        assertEquals(listOf("要去 2", "到 2，震一下"), told)
+        assertEquals("页面从静止滑起", listOf("滑到 2") to 0f, rail.log to rail.pushed)
+        assertEquals("路过的页先搭好", setOf(0, 1, 2), built.toSet())
+        val path = arrayListOf(flow.at)
         assertEquals("胶囊从手松开的地方接着走", 1.6f, flow.at, .0001f)
+        for (part in listOf(.2f, .3f, .5f)) {
+            rail.play(part)
+            path += flow.at
+            slip(part)
+            path += flow.at
+        }
+        assertTrue("页面还在后面", rail.at < 1.6f)
         slip()
+        path += flow.at
+        rail.play()
+        path += flow.at
+        assertEquals("一步都没往回走：$path", path.sorted(), path)
+        assertEquals(listOf("要去 2", "到 2，震一下"), told)
         resting(2)
     }
 
@@ -319,31 +350,42 @@ class SeatFlowTest {
         val here = flow.at
         flow.go(1, byHand = true)
         assertEquals("不跳", here, flow.at, .0001f)
-        slip()
-        assertEquals(listOf("要去 2", "到 2，震一下", "要去 1", "到 1，震一下"), told)
-        assertEquals(listOf("换到 2", "换到 1"), rail.log)
+        settle()
+        assertEquals("没停稳过的不算到", listOf("要去 2", "要去 1", "到 1，震一下"), told)
+        assertEquals(listOf("滑到 2", "滑到 1"), rail.log)
         resting(1)
     }
 
-    /** 页面正滑到一半就反悔，或者打开了机架、工坊：页面马上停回原来那一席，工具页不会盖在两页中间。 */
-    @Test fun changingYourMindWhileThePageSlidesReturnsHomeQuietly() {
-        for (byHand in listOf(true, false)) {
-            flow.grab().run { by(.8f); letGo(0f) }
-            rail.play(.5f)
-            flow.go(flow.home, byHand)
-            assertEquals("页面已经停好", 0f, rail.at, 0f)
-            assertFalse(flow.busy || flow.leaving)
-            assertEquals("胶囊不跳", .9f, flow.at, .0001f)
-            slip()
-            resting(0)
-        }
-        assertEquals("没到过第二席", listOf("要去 1", "要去 1"), told)
+    /** 页面正滑到一半就打开了机架、工坊：页面马上停回原来那一席，工具页不会盖在两页中间。 */
+    @Test fun openingAToolWhileThePageSlidesStopsItAtOnce() {
+        flow.go(2, byHand = true)
+        rail.play(.5f)
+        slip(.45f)
+        flow.go(flow.home, byHand = false)
+        assertEquals("页面已经停好", 0f, rail.at, 0f)
+        assertFalse(flow.busy || flow.leaving)
+        assertEquals("胶囊不跳", .9f, flow.at, .0001f)
+        slip()
+        resting(0)
+        assertEquals("没到过第三席", listOf("要去 2"), told)
+    }
+
+    /** 页面正滑到一半又点回原来那一席：从眼下滑回去，谁都不惊动。 */
+    @Test fun changingYourMindSlidesBackQuietly() {
+        flow.go(1, byHand = true)
+        rail.play(.5f)
+        slip(.7f)
+        flow.go(0, byHand = true)
+        assertEquals("都不跳", .5f to .7f, rail.at to flow.at)
+        settle()
+        resting(0)
+        assertEquals(listOf("滑到 1", "滑到 0") to listOf("要去 1"), rail.log to told)
     }
 
     /** 甩出去还没停就又按住：从手指按住的地方接着拖。 */
     @Test fun catchingAMovingPageContinuesFromThere() {
         flow.go(1, byHand = false)
-        slip()
+        settle()
         told.clear()
         flow.grab().run { by(.2f); letGo(4f) }
         rail.play(.25f)
@@ -372,6 +414,7 @@ class SeatFlowTest {
     @Test fun swipingBeforeTheDropletArrivesStillFollowsTheHand() {
         flow.go(1, byHand = true)
         slip(.5f)
+        rail.play()
         val drag = flow.grab()
         assertEquals("胶囊不跳", .5f, flow.at, .0001f)
         drag.by(.4f)
@@ -381,6 +424,22 @@ class SeatFlowTest {
         assertEquals(rail.at, flow.at, 0f)
         drag.cancel()
         rail.play()
+        resting(1)
+    }
+
+    /** 点完底栏，页面还在滑就在页面上按住：页面归手管，胶囊不跳，走完剩下那段又和页面是同一个数。 */
+    @Test fun catchingThePageAfterATapKeepsTheDropletInPlace() {
+        flow.go(2, byHand = true)
+        rail.play(.4f)
+        slip(.5f)
+        val drag = flow.grab()
+        assertEquals("都不跳", .8f to 1f, rail.at to flow.at)
+        drag.by(.3f)
+        assertEquals(1.1f, rail.at, .0001f)
+        slip()
+        assertEquals(rail.at, flow.at, 0f)
+        drag.letGo(0f)
+        settle()
         resting(1)
     }
 
@@ -397,7 +456,7 @@ class SeatFlowTest {
         drag.by(1f)
         assertEquals("之后页面不再动", 1f, rail.at, 0f)
         drag.letGo(0f)
-        slip()
+        settle()
         assertEquals(listOf("要去 1", "到 1，震一下", "要去 2", "到 2，震一下"), told)
         resting(2)
     }
@@ -437,8 +496,8 @@ class SeatFlowTest {
         resting(1)
 
         flow.scrub().run { by(.8f); letGo(3f) }
-        assertEquals("胶囊也一样", 3f, slipping!!.velocity, 0f)
-        slip()
+        assertEquals("胶囊也一样，页面不带", 3f to 0f, slipping!!.velocity to rail.pushed)
+        settle()
         flow.scrub().run { by(-.2f); letGo(-3f) }
         assertEquals(0f, slipping!!.velocity, 0f)
         slip()
@@ -468,11 +527,8 @@ class SeatFlowTest {
         resting(1)
         assertEquals(listOf("滑到 1", "换到 1"), rail.log)
 
-        val gate = CompletableDeferred<Unit>()
-        rail.wait = gate
         flow.go(2, byHand = false)
-        rail.wait = null
-        gate.completeExceptionally(CancellationException("被抢"))
+        rail.gliding!!.second.completeExceptionally(CancellationException("被抢"))
         slip()
         resting(2)
         assertEquals("不是人点的就不震", listOf("要去 1", "到 1，震一下", "要去 2", "到 2"), told)
@@ -492,8 +548,9 @@ class SeatFlowTest {
     @Test fun readersStepOneSeatAtATimeAndStopAtTheEnds() {
         assertFalse(flow.step(-1))
         assertTrue(flow.step(1))
+        rail.play()
         assertTrue("不用等胶囊滑完", flow.step(1))
-        slip()
+        settle()
         assertFalse(flow.step(1))
         resting(2)
     }
@@ -528,7 +585,7 @@ class SeatFlowTest {
             page?.cancel()
             drop?.cancel()
             flow.go(flow.home, byHand = false)
-            while (!flow.still) if (rail.gliding != null) rail.play() else slip()
+            settle()
             resting(flow.home)
         }
         told.filter { it.startsWith("到") }.forEach { arrived -> assertTrue("要去 ${arrived[2]}" in told) }

@@ -282,7 +282,8 @@ import xml.etree.ElementTree as ET
 # T-206 PR 1：50 句口语拆条件（不要、少一点、改口、或者）、拼音首字母错字联想、打字全程不联网、搜索历史、真人隔离、每家一句的搜索计划和扩大
 # T-206 PR 2：离线精标（带的那份条条找得到、没有真人、坏的整份不要、大小上限）、签名更新（换钥匙、重放、增量、写到一半）、和三家搜到的并成一张、头一次打开不上网、查来源
 # T-209：22 个原创声线（平常的话搜得到、点来源找得到那一个文件、原来的 1,179 条一条不少）
-DEFAULT_MIN_TESTS = 3662
+# T-210：点底栏、松开胶囊时页面滑过去，胶囊不倒跳，路过的页先搭好、不报到达，半路反悔和半路按住都不跳
+DEFAULT_MIN_TESTS = 3664
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

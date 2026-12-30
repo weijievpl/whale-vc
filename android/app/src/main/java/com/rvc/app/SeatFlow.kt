@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -42,8 +43,9 @@ internal interface SeatRail {
 /**
  * T-197 在三席之间走动（纯 JVM，可单测）：点底栏、拖底栏、在页面上横滑、从别处跳过来，都经过这里。
  *
- * - 只有在页面上横滑，页面才跟着手走，胶囊和它是同一个位置。点底栏、拖底栏、从别处跳过来，页面都是一下换过去，
- *   胶囊自己滑到位（T-200）：以前拖着胶囊从第一席到第三席，整张页面跟着晃，中间那页一闪而过，看着晕。
+ * - 在页面上横滑，页面跟着手走，胶囊和它是同一个位置。
+ * - 手按着胶囊拖，只有胶囊动，页面一动不动（T-200）；松了手，或者点底栏、从别处跳过来，页面才滑到那一席（T-210）。
+ *   这段路上胶囊只认要去的那一席，从眼下的位置直接滑过去：页面还在后面，不能把它拽回来。
  * - 同一时刻只有一次操作。新的一来，旧的当场作废，从眼下的位置接着走，不跳回去。
  * - 决定要走的那一刻就报 [onLeave]：离开的页马上停下试听和刷新。页面真的停稳了才报 [onHome]，换选中、震一下、开始加载都在那之后；
  *   从第一席到第三席，路过的那一页什么都不做。
@@ -87,11 +89,14 @@ internal class SeatFlow(
     /** 胶囊钉在哪里：手正按着它，或者页面正要换过去。[Float.NaN] 是没钉着。 */
     private var pinned by mutableFloatStateOf(Float.NaN)
 
-    /** 胶囊比页面多走了几席：页面先换好了，它自己滑过去，滑到就是 0。 */
+    /** 页面正滑向哪一席，胶囊就认那一席，不认页面走到了哪里。[Float.NaN] 是认页面。 */
+    private var bound by mutableFloatStateOf(Float.NaN)
+
+    /** 胶囊离它认的那个位置还差几席，自己滑过去，滑到就是 0。 */
     private var ahead by mutableFloatStateOf(0f)
 
     /** 胶囊停在哪里。在页面上横滑时就是页面的位置，一点不差。 */
-    val at: Float get() = if (pinned.isNaN()) (rail.at + ahead).coerceIn(0f, count - 1f) else pinned
+    val at: Float get() = if (pinned.isNaN()) ((if (bound.isNaN()) rail.at else bound) + ahead).coerceIn(0f, count - 1f) else pinned
 
     /** 页面和胶囊都停好了，手也没按着胶囊。 */
     val still: Boolean get() = !busy && pinned.isNaN() && ahead == 0f
@@ -102,8 +107,8 @@ internal class SeatFlow(
     private var held: Scrub? = null
     private var sliding: Job? = null
 
-    /** 去第 [seat] 席：页面一下换过去，胶囊自己滑到位。已经停在那里就什么都不做。 */
-    fun go(seat: Int, byHand: Boolean) = cut(seat.coerceIn(0, count - 1), 0f, byHand)
+    /** 去第 [seat] 席：页面和胶囊都滑过去。已经停在那里就什么都不做。不是人点的、又是回 [home]，是工具页要盖上来：页面马上停好。 */
+    fun go(seat: Int, byHand: Boolean) = turn(seat.coerceIn(0, count - 1), 0f, byHand)
 
     /** 往旁边走一席；已经在头上了返回 false。 */
     fun step(by: Int): Boolean {
@@ -116,6 +121,7 @@ internal class SeatFlow(
     /** 手指在页面上拿到了这次横滑：页面跟着手走，最多到隔壁一席。 */
     fun grab(): Drag {
         held?.cancel()
+        if (!bound.isNaN()) pin()
         unpin(0f)
         val from = rail.at
         val anchor = from.roundToInt()
@@ -140,7 +146,7 @@ internal class SeatFlow(
         return drag
     }
 
-    /** 手指拿到了胶囊：只有胶囊跟着手走，页面一动不动，松了手才换。页面正滑到一半的，让它自己滑完。 */
+    /** 手指拿到了胶囊：只有胶囊跟着手走，页面一动不动，松了手才滑过去。页面正滑到一半的，让它自己滑完。 */
     fun scrub(): Scrub {
         hand?.cancel()
         held?.cancel()
@@ -154,17 +160,21 @@ internal class SeatFlow(
         held?.cancel()
     }
 
-    private fun cut(to: Int, velocity: Float, byHand: Boolean) {
+    private fun turn(to: Int, velocity: Float, byHand: Boolean) {
         held = null
         if (to == home && !busy) return unpin(velocity)
-        onReach(to..to)
+        val cut = calm() || (to == home && !byHand)
+        // 滑过去要路过的也先搭好，不然中间露出一页空白。
+        onReach(if (cut) to..to else minOf(floor(rail.at).toInt(), to)..maxOf(ceil(rail.at).toInt(), to))
         hand = null
         val mine = ++ticket
         busy = true
-        // 页面换过去之前胶囊留在原地；换好了再从这里滑过去，不会跟着页面跳一下。
+        // 一下换过去的，换好之前胶囊留在原地；滑过去的，胶囊和页面同时动身。
         pin()
         if (to != home) leave(to)
-        replace { land(mine, to, byHand, velocity) { rail.jump(to) } }
+        if (!cut) unpin(velocity, to.toFloat())
+        // 手上的劲儿是胶囊的，页面从静止滑起。
+        replace { land(mine, to, byHand, velocity) { if (cut) rail.jump(to) else rail.glide(to, 0f) } }
     }
 
     private fun pin() {
@@ -172,12 +182,14 @@ internal class SeatFlow(
         pinned = at
         sliding?.cancel()
         ahead = 0f
+        bound = Float.NaN
     }
 
-    /** 松开胶囊，让它滑到页面所在的那一席。 */
-    private fun unpin(velocity: Float) {
+    /** 松开胶囊，让它滑到第 [to] 席；没说去哪，就滑到页面所在的地方。 */
+    private fun unpin(velocity: Float, to: Float = Float.NaN) {
         if (pinned.isNaN()) return
-        val from = pinned - rail.at
+        val from = pinned - if (to.isNaN()) rail.at else to
+        bound = to
         ahead = from
         pinned = Float.NaN
         sliding = scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -209,6 +221,8 @@ internal class SeatFlow(
         }
         if (mine == ticket && rail.at != seat.toFloat()) rail.jump(seat)
         if (mine != ticket) return
+        // 页面到了，胶囊改认页面：这时两个位置是同一个数，不会跳。
+        bound = Float.NaN
         // 手又按住了胶囊：页面停好就行，胶囊归手管。
         if (held == null) unpin(velocity)
         hand = null
@@ -264,9 +278,9 @@ internal class SeatFlow(
             onPass()
         }
 
-        /** 松手：落到最近的一席，页面这时才换。 */
+        /** 松手：落到最近的一席，页面这时才滑过去。 */
         fun letGo(velocity: Float) {
-            if (held === this) cut(SeatMath.afterBar(pinned, home, count), velocity, byHand = true)
+            if (held === this) turn(SeatMath.afterBar(pinned, home, count), velocity, byHand = true)
         }
 
         fun cancel() {

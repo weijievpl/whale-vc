@@ -309,7 +309,7 @@ fun GlassAppShell(
     val pages = GlassTab.reachable
     val current = pages.indexOf(trail.current)
     val visitedTabs = remember { trail.pages.map { pages.indexOf(it) }.toMutableStateList() }
-    // T-197：三席排成一条横轨，在页面上左右滑才跟着手走，点底栏、拖胶囊都是一下换过去；机架与工坊没有席位，照旧淡入盖在上面。
+    // T-197：三席排成一条横轨，在页面上左右滑跟着手走，点底栏、松开拖着的胶囊时自己滑过去；机架与工坊没有席位，照旧淡入盖在上面。
     val reduceMotion by vm.glassReduceMotion.collectAsStateWithLifecycle()
     val calm = rememberUpdatedState(reduceMotion)
     val seatScope = rememberCoroutineScope()
