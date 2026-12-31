@@ -150,7 +150,7 @@ class FormantShifterTest {
         assertTrue("静音块重置历史", engine.substringAfter("val output = NativeSola.fadeOutToSilence(").substringBefore("onOutput(output)")
             .contains("\n                    formantShifter.reset()\n"))
         // T-133：音色自己的滑杆永远算数，开发者开关只是另加一份自动量。
-        assertTrue(engine.contains("val formantSt = params.formantShift + if (acoustic.formantShift) com.rvc.app.audio.FormantShifter.autoShiftSt(params.pitchShift) else 0f"))
+        assertTrue(engine.contains("val formantSt = params.formant(acoustic.formantShift)"))
         assertTrue(File("src/main/java/com/rvc/app/GlassSettingsScreen.kt").readText().contains("AcousticTuning.KEY_FORMANT_SHIFT, on"))
     }
 }

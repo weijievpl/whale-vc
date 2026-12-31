@@ -537,7 +537,7 @@ private fun FineTuning(state: FittingState, look: Look, worn: RoleInfo, change: 
         WhaleParamLine("音调", IDLE_PARAM, note = "这个音色不能移调，语调由它自己决定")
     }
     val limit = VoiceParamDefaults.FORMANT_LIMIT
-    FittingDial("共振峰", "声道粗细，正数更细更亮", look.formant, -limit..limit, .1f, BusHomeCopy::signedTenths, " 半音") {
+    FittingDial("共振峰", "声道粗细，正数更细更亮", look.formant, -limit..limit, VoiceParamText.FORMANT_STEP, BusHomeCopy::signedHundredths, " 半音") {
         change(look.adjusted(formant = it))
     }
     if (worn.indexed) {

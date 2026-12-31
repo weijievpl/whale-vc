@@ -83,6 +83,9 @@ internal class RackDesk(
 
     val rack: EchidnaRack.Params get() = _view.value.rack
 
+    /** 现在这个音色自己的那一份；跟着默认走是 null。 */
+    val own: RackNote? get() = noteOf(voice)
+
     // ---- 换音色
 
     /** 手机里存着的读出来了。只认头一次：之后以这里的为准。 */
@@ -171,6 +174,22 @@ internal class RackDesk(
         offerUndo(point, spot, text)
     }
 
+    /** T-217：整台换掉（麦克风那一头还是现在的）。[before] 是之后点「去闷」关掉时回到哪一份。 */
+    fun wear(next: EchidnaRack.Params, before: EchidnaRack.Params? = null) {
+        cancel()
+        dropUndo()
+        store(next.withMicOf(rack), before?.withMicOf(rack))
+    }
+
+    /** T-217：不要自己的那份了，跟着默认走。关着「记住」时手机里记着的那份不动，下次打开还是它。 */
+    fun follow() {
+        val v = voice ?: return
+        cancel()
+        dropUndo()
+        if (noteOf(v) == null) return
+        if (v.id in passing && notes[v.id]?.fits(v) == true) store(plainOf(v).withMicOf(rack)) else release()
+    }
+
     fun pick(preset: RackPreset) {
         if (preset == RackPreset.CLEAR && !clearOn(rack)) clear(true) else edit(preset::on)
     }
@@ -221,7 +240,8 @@ internal class RackDesk(
         if (on) {
             passing.remove(id)
             if (voice?.weights?.isEmpty() != true) trials.remove(id)?.let {
-                notes[id] = it
+                // 和默认一样就不必自己留一份。
+                if (it.rack == plainOf(voice).withMicOf(it.rack)) notes.remove(id) else notes[id] = it
                 keep()
             }
         } else {

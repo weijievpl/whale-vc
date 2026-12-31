@@ -57,6 +57,35 @@ class RoleVoiceBoardTest {
         assertEquals("落地时以用户最后一次拖动为准", -0.5f, board.activeParams?.formantShift ?: 0f, 0f)
     }
 
+    /** T-217：活力按这个角色自己的移调、音域和说话人算，任何一样变了都重算；别的角色的一样也不用。 */
+    @Test fun theVitalityPlanBelongsToItsRole() {
+        fun voice(shift: Float, vitality: Int) = LiveVoiceParams.clamped(shift, 0.3f, 1f, 0.33f, vitality = vitality)
+        fun near(role: String, center: Float, rev: Long, speaker: Float? = 103f) =
+            RoleRange(role, PitchRangeMapper.Config(85f, 103f, 125f, center), center, "p$speaker", rev, speaker)
+        val board = board()
+        val a = board.start("A", voice(12f, 80), near("A", 206f, 1), null)
+        val first = a.value.vitality
+        assertEquals(1.45f, first?.gain ?: 0f, 1e-6f)
+        val b = board.request("B", voice(0f, 50), near("B", 103f, 2))
+        assertSame("新角色还在加载", first, a.value.vitality)
+        assertEquals(1.25f to 0f, b.value.vitality?.let { it.gain to it.shift })
+        board.activate(b)
+        board.updateParams("B", voice(0f, 0))
+        assertNull("关了", b.value.vitality)
+        board.updateParams("B", voice(9f, 50))
+        assertNull("移调没对准就不放大，移调一点不改", b.value.vitality)
+        assertEquals(9f, b.value.params.pitchShift, 0f)
+        board.updateParams("B", voice(1f, 50))
+        assertEquals(1f, b.value.vitality?.shift ?: 0f, 0f)
+        board.updateRange(near("B", 103f, 3, speaker = null))
+        assertNull("声纹删掉了", b.value.vitality)
+        board.updateRange(near("B", 103f, 4, speaker = 110f))
+        assertEquals(110f, b.value.speakerHz ?: 0f, 0f)
+        assertTrue("重新标定又有了", b.value.vitality != null)
+        val free = RoleVoiceBoard({ false }) { _, _ -> null }.start("C", voice(9f, 50), near("C", 103f, 1), null)
+        assertTrue("音域映射关着就不看角色的音域", free.value.vitality != null)
+    }
+
     @Test fun switchingToAThirdRoleDropsTheSecondOne() {
         val board = board()
         val a = board.start("A", params(1f), range("A", 210f, 1), null)

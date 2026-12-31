@@ -98,7 +98,7 @@ class RoleAtomicApplyTest {
         assertTrue("C2 生效时 D1 不叠软拐点", engine.contains("if (driver != null && rangeConfig == null) driver.applyPitch(f0)"))
         val vm = src("RvcViewModel.kt")
         val range = vm.substringAfter("private fun updateRangeSession(").substringBefore("\n    }\n")
-        assertTrue("快照标明所属角色与声纹", range.contains("PitchRangeSession.publish(currentRoleDir(), config, ref, profile?.encode())"))
+        assertTrue("快照标明所属角色与声纹", range.contains("PitchRangeSession.publish(currentRoleDir(), config, ref, profile?.encode(), profile?.f0P50)"))
         assertTrue("参考 / 声纹变了即时换驱动", range.contains("AppAudioPreview.updateNativeRoleRange(range)"))
         for (entry in listOf("AppAudioPreview.kt" to "roleRange = com.rvc.app.audio.PitchRangeSession.forRole(selectedRoleDir),",
             "OfflineAudioConverter.kt" to "roleRange = com.rvc.app.audio.PitchRangeSession.forRole(roleDir),")) {

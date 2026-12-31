@@ -36,7 +36,15 @@ data class LiveVoiceParams(
     val protect: Float,
     /** T-133：共振峰偏移（半音），与音高无关；没有音高的模型同样有效。 */
     val formantShift: Float = VoiceParamDefaults.FORMANT,
+    /** T-217：语调活力 0–100，见 [com.rvc.app.audio.VitalityCurve]；0 = 关。 */
+    val vitality: Int = 0,
+    /** T-217：[formantShift] 就是最终的量，C3 不再按移调往上叠。 */
+    val formantExact: Boolean = false,
 ) {
+    /** 这一块真正要偏移多少半音。[auto] = 开发者开关 C3 开着。 */
+    fun formant(auto: Boolean): Float =
+        formantShift + if (auto && !formantExact) com.rvc.app.audio.FormantShifter.autoShiftSt(pitchShift) else 0f
+
     companion object {
         private fun Float.finiteOr(fallback: Float): Float = if (isFinite()) this else fallback
 
@@ -46,16 +54,20 @@ data class LiveVoiceParams(
             rmsMix: Float,
             protect: Float,
             formantShift: Float = VoiceParamDefaults.FORMANT,
+            vitality: Int = 0,
+            formantExact: Boolean = false,
         ): LiveVoiceParams = LiveVoiceParams(
             pitchShift = pitchShift.finiteOr(VoiceParamDefaults.PITCH).coerceIn(-VoiceParamDefaults.PITCH_LIMIT, VoiceParamDefaults.PITCH_LIMIT),
             indexRate = indexRate.finiteOr(VoiceParamDefaults.INDEX_RATE).coerceIn(0f, 1f),
             rmsMix = rmsMix.finiteOr(VoiceParamDefaults.RMS_MIX).coerceIn(0f, 1f),
             protect = protect.finiteOr(VoiceParamDefaults.PROTECT).coerceIn(0f, 0.5f),
             formantShift = formantShift.finiteOr(VoiceParamDefaults.FORMANT).coerceIn(-VoiceParamDefaults.FORMANT_LIMIT, VoiceParamDefaults.FORMANT_LIMIT),
+            vitality = vitality.coerceIn(0, com.rvc.app.audio.VitalityCurve.FULL),
+            formantExact = formantExact,
         )
 
         fun from(config: NativeEngineConfig): LiveVoiceParams =
-            clamped(config.pitchShift, config.indexRate, config.rmsMix, config.protect, config.formantShift)
+            clamped(config.pitchShift, config.indexRate, config.rmsMix, config.protect, config.formantShift, config.vitality, config.formantExact)
     }
 }
 

@@ -26,10 +26,10 @@ object BusHomeCopy {
     /** 带符号的半音数；音色参数弹层与变声工坊共用。 */
     fun signed(value: Int): String = if (value > 0) "+$value" else value.toString()
 
-    /** 带符号、一位小数的半音数（共振峰）；不会显示成「-0.0」。 */
-    fun signedTenths(value: Float): String {
-        val tenths = if (value.isFinite()) (value * 10f).roundToInt() else 0
-        return (if (tenths > 0) "+" else "") + String.format(Locale.ROOT, "%.1f", tenths / 10f)
+    /** 带符号、两位小数的半音数（共振峰）；不会显示成「-0.00」。 */
+    fun signedHundredths(value: Float): String {
+        val hundredths = if (value.isFinite()) (value * 100f).roundToInt() else 0
+        return (if (hundredths > 0) "+" else "") + String.format(Locale.ROOT, "%.2f", hundredths / 100f)
     }
 
     /** 0..1 的参数一律显示成整数百分比；音色参数弹层与变声工坊共用。 */

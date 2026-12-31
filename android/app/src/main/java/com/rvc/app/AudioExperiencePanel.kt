@@ -72,6 +72,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.rvc.app.audio.VitalityCurve
+import com.rvc.app.audio.VitalityPlan
+import com.rvc.app.audio.VitalityPreset
 import com.rvc.app.audio.VoiceprintCard
 import com.rvc.app.nativeengine.NativeModelStore
 import com.rvc.app.soundboard.SoundPadPlayer
@@ -459,6 +462,10 @@ private fun CalibrationCard(
             else -> null
         }
         blocked?.let { Text(it, fontSize = WhaleType.Caption, color = GlassPalette.Ink2) }
+        vm?.let {
+            WhaleHairline()
+            VitalitySection(it, live, chosen = roleDir != null)
+        }
         WhaleHairline()
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PanelLabel(
@@ -487,6 +494,56 @@ private fun CalibrationCard(
         onDismiss = { recorderOpen = false },
     )
 }
+
+/** T-217「免夹嗓 · 语调活力」：点一档就好；想细调再拖滑杆，拖到底等于关闭。 */
+@Composable
+private fun VitalitySection(vm: RvcViewModel, live: Boolean, chosen: Boolean) {
+    val look by vm.vitalityLook.collectAsStateWithLifecycle()
+    var dragging by remember { mutableStateOf(false) }
+    val usable = chosen && look.pitched
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("免夹嗓 · 语调活力", fontSize = WhaleType.Body, color = GlassPalette.Ink, maxLines = 1)
+        Text("用平常的声音说话，保留原来的停顿和轻重", fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+    }
+    WhaleSegmentedControl(
+        labels = VITALITY_TABS,
+        selectedIndex = look.tab,
+        onSelect = { vm.pickVitality(VitalityPreset.entries.getOrNull(it - 1)) },
+        enabled = usable,
+        role = Role.RadioButton,
+        onClickLabel = { "选择$it" },
+    )
+    WhaleParamLine("活力强度", look.value, note = look.title)
+    WhaleSlider(
+        label = "活力强度",
+        value = look.strength.toFloat(),
+        valueText = look.value,
+        valueRange = 0f..VitalityCurve.FULL.toFloat(),
+        step = 1f,
+        enabled = usable,
+        onValueChange = {
+            vm.dragVitality(it.roundToInt())
+            // 点一下就跳过去的，没有「松手」这一步。
+            if (!dragging) vm.settleVitality()
+        },
+        onDragState = { down ->
+            dragging = down
+            if (!down) vm.settleVitality()
+        },
+    )
+    Text(if (chosen) look.note else "先选一个音色", fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+    // 只有正在变声、起伏真的放大了，才听得出差别。
+    if (live && usable && look.verdict == VitalityPlan.Verdict.READY) {
+        WhaleButton(
+            if (look.plain) "恢复我的设置" else "试听原语调",
+            onClick = { vm.hearPlainPitch(!look.plain) },
+            Modifier.fillMaxWidth(),
+            style = WhaleButtonStyle.SECONDARY,
+        )
+    }
+}
+
+private val VITALITY_TABS = listOf("关闭") + VitalityPreset.entries.map { it.title }
 
 /** 可信范围内的参考音高取整；超出范围当作没有。 */
 private fun RoleReferenceProfiler.Profile.trustedHz(): Int? = refF0Hz.takeIf { it in 70f..500f }?.roundToInt()

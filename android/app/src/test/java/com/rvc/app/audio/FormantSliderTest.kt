@@ -228,12 +228,8 @@ class FormantSliderTest {
             try { NativeEngineConfig(File("role"), formantShift = bad); fail("配置层拒绝 $bad") } catch (_: IllegalArgumentException) {}
         }
         val vm = src("RvcViewModel.kt")
-        assertEquals("实时与文件变声都传", 2, Regex("\\n +formant = p\\.formant,\\n").findAll(vm).count())
-        assertTrue("变声中拖动", vm.contains("AppAudioPreview.updateLiveParams(currentRoleDir(), p.key, p.rms, p.idx, p.prot, p.formant)"))
-        assertTrue("变声中换音色", vm.contains("restored.prot, restored.formant,"))
-        for (entrance in listOf("AppAudioPreview.kt", "OfflineAudioConverter.kt")) {
-            assertEquals(entrance, 1, Regex("formantShift = formant\\.coerceIn\\(").findAll(src(entrance)).count())
-        }
+        assertTrue("实时与文件变声都传整份", vm.contains("\n                params = p,\n") && vm.contains("\n                        voice = p,\n"))
+        assertTrue("变声中拖动", vm.contains("AppAudioPreview.updateLiveParams(currentRoleDir(), if (_vitalityPlain.value) p.copy(vitality = 0) else p)"))
         val engine = src("nativeengine/NativeRvcEngine.kt")
         assertTrue("回到 0 的那一块还要再过一次", engine.contains("val formantShift = formantSt != 0f || lastFormantSt != 0f"))
         assertTrue("滑杆在 0 时整段跳过", engine.contains("val formant = formantSt != 0f || formantShifter.active\n"))
@@ -243,28 +239,35 @@ class FormantSliderTest {
     @Test fun eachVoiceRemembersItsOwnValue() {
         val vm = src("RvcViewModel.kt")
         fun body(start: String) = vm.substringAfter(start).substringBefore("\n    }\n")
-        assertTrue(body("private fun persistParams() {").contains("paramPrefKey(mid, VoiceParamText.FORMANT_KEY)?.let { e.putString(it, _debugFormant.value) }"))
+        assertTrue(body("private fun persistParams(").contains("ledger.save(e, mid, currentTuning(),"))
         val restore = body("private fun restoreParams(")
-        assertTrue("没有记录就是 0，不沿用上一个音色的", restore.contains("paramPrefKey(mid, VoiceParamText.FORMANT_KEY)?.let { p.getString(it, null) }\n            ?: VoiceParamText.format("))
+        val prefs = com.rvc.app.rack.MemoryPrefs()
+        prefs.edit().putString("rvc_par_old_formant", "-1.5").apply()
+        val ledger = TuningLedger(prefs)
+        assertEquals("没有记录就是 0，不沿用上一个音色的", TuningLedger.Kept(0f, false, 0), ledger.load("new", setOf("n")))
+        assertEquals("以前存的一位小数照读，补偿方式还是原来的", TuningLedger.Kept(-1.5f, false, 0), ledger.load("old", setOf("o")))
         assertTrue("在手动记录提前返回之前就载入", restore.indexOf("_debugFormant.value =") < restore.indexOf("return\n        }"))
         assertTrue("恢复默认一并归零", body("fun resetVoiceParams() {").contains("_debugFormant.value = "))
-        assertEquals("存一位小数", "-1.5", VoiceParamText.format(-1.5f, 1))
-        assertEquals(-1.5f, VoiceParamText.parse("-1.5", 0f), 0f)
+        for (hundredths in -200..200) (hundredths / 100f).let {
+            assertEquals("一百分之一半音，存了再读一格不差", it, VoiceParamText.parse(VoiceParamText.formant(it), 0f), 0f)
+        }
     }
 
     @Test fun theNumberReadsPlainly() {
-        assertEquals("0.0", BusHomeCopy.signedTenths(0f))
-        assertEquals("0.0", BusHomeCopy.signedTenths(-0.04f))
-        assertEquals("0.0", BusHomeCopy.signedTenths(Float.NaN))
-        assertEquals("+1.5", BusHomeCopy.signedTenths(1.5f))
-        assertEquals("-2.0", BusHomeCopy.signedTenths(-2f))
+        assertEquals("0.00", BusHomeCopy.signedHundredths(0f))
+        assertEquals("0.00", BusHomeCopy.signedHundredths(-0.004f))
+        assertEquals("0.00", BusHomeCopy.signedHundredths(Float.NaN))
+        assertEquals("+0.55", BusHomeCopy.signedHundredths(0.55f))
+        assertEquals("-2.00", BusHomeCopy.signedHundredths(-2f))
         val sheet = src("GlassModelLibrary.kt").substringAfter("internal fun VoiceParamsSheet(").substringBefore("internal fun ImportChooserDialog(")
-        assertTrue(sheet.contains("-formantLimit..formantLimit, { vm.setDebugFormant(VoiceParamText.format(it, 1)) }, step = .1f)"))
-        assertTrue("文件变声页只在动过时才写", src("GlassOfflineConvert.kt").contains("if (formant != 0f) \" · 共振峰 \${BusHomeCopy.signedTenths(formant)}\" else \"\""))
+        assertTrue(sheet.contains("-formantLimit..formantLimit, { vm.setDebugFormant(VoiceParamText.formant(it)) }, step = VoiceParamText.FORMANT_STEP)"))
+        assertTrue("文件变声页只在动过时才写", src("GlassOfflineConvert.kt").contains("if (formant != 0f) \" · 共振峰 \${BusHomeCopy.signedHundredths(formant)}\" else \"\""))
 
         fun summary(auto: Boolean, slider: Float) = AcousticTuning.engineSummary(AcousticTuning.EngineSwitches(formantShift = auto), 0, 0, 0, 0, formantSt = slider)
         assertTrue(summary(false, 0f).contains("| C3 共振峰偏移=关"))
-        assertTrue(summary(false, -1.5f).contains("| C3 共振峰偏移=滑杆 -1.5 半音"))
-        assertTrue(summary(true, 1f).contains("| C3 共振峰偏移=滑杆 +1.0 半音 + 自动补偿（移调 × 0.3，±3 半音内）"))
+        assertTrue(summary(false, -1.5f).contains("| C3 共振峰偏移=滑杆 -1.50 半音"))
+        assertTrue(summary(true, 1f).contains("| C3 共振峰偏移=滑杆 +1.00 半音 + 自动补偿（移调 × 0.3，±3 半音内）"))
+        val exact = AcousticTuning.engineSummary(AcousticTuning.EngineSwitches(formantShift = true), 0, 0, 0, 0, formantSt = 0.55f, formantExact = true)
+        assertTrue("不叠加时也不写成叠加", exact.contains("| C3 共振峰偏移=滑杆 +0.55 半音 | "))
     }
 }

@@ -23,15 +23,19 @@ internal data class Look(
     val index: Float,
     val protect: Float,
     val rms: Float,
+    /** T-217：这个音色存着的语调活力和共振峰补偿方式。试衣间里不调它们，但要照着算，听到的才和开了变声一样。 */
+    val vitality: Int = 0,
+    val formantExact: Boolean = false,
 ) {
-    fun params(): LiveVoiceParams = LiveVoiceParams.clamped(pitch.toFloat(), index, rms, protect, formant)
+    fun params(): LiveVoiceParams = LiveVoiceParams.clamped(pitch.toFloat(), index, rms, protect, formant, vitality, formantExact)
 
     /** 同一个音色换个调法。 */
-    fun adjusted(pitch: Int = this.pitch, formant: Float = this.formant, index: Float = this.index): Look = of(voice, pitch, formant, index, protect, rms)
+    fun adjusted(pitch: Int = this.pitch, formant: Float = this.formant, index: Float = this.index): Look =
+        of(voice, pitch, formant, index, protect, rms, vitality, formantExact)
 
     companion object {
-        fun of(voice: String, pitch: Int, formant: Float, index: Float, protect: Float, rms: Float): Look =
-            Look(voice, pitch, step(formant, 10), step(index, 100), step(protect, 100), step(rms, 100))
+        fun of(voice: String, pitch: Int, formant: Float, index: Float, protect: Float, rms: Float, vitality: Int = 0, formantExact: Boolean = false): Look =
+            Look(voice, pitch, step(formant, 100), step(index, 100), step(protect, 100), step(rms, 100), vitality, formantExact)
 
         private fun step(value: Float, perUnit: Int): Float = (value * perUnit).roundToInt() / perUnit.toFloat()
     }

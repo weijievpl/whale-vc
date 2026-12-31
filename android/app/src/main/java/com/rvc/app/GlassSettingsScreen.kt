@@ -1348,7 +1348,7 @@ private fun AcousticTuningSwitches() {
     )
     SettingsSwitchRow(
         title = "共振峰自动补偿",
-        subtitle = if (formantShift) "在音色的共振峰滑杆之外，再按移调的 30% 偏移（±3 半音内），下次开启变声生效" else "默认关：只用音色参数里的共振峰滑杆",
+        subtitle = if (formantShift) "在音色的共振峰滑杆之外，再按移调的 30% 偏移（±3 半音内），下次开启变声生效；选了活力档或调参建议的音色不再叠加" else "默认关：只用音色参数里的共振峰滑杆",
         checked = formantShift,
         onCheckedChange = { on ->
             formantShift = on

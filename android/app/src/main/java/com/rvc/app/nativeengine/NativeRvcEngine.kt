@@ -734,8 +734,10 @@ class NativeRvcEngine(
      * T-116 P2-A1：角色声音快照（参数 / C2 音域 / D1 驱动）的唯一写入口。每个生成器会话自带一格不可变快照，
      * 特征线程每块租到会话后读一次；不触碰 Oboe 回调、输出环写者或热切换代际闸门。
      */
-    private val voiceBoard = RoleVoiceBoard { centerHz, key -> newFrameDriver(centerHz, key) }
+    private val voiceBoard = RoleVoiceBoard({ rangeMapOn() }) { centerHz, key -> newFrameDriver(centerHz, key) }
     private val generatorSerial = AtomicLong(0L)
+
+    private fun rangeMapOn(): Boolean = acoustic.rangeMap
 
     /** 【声学 D1】开关打开时才建追踪器（非实时线程调用）。 */
     private fun newFrameDriver(centerHz: Float, snapshotKey: String): AdaptiveFrameDriver? =
@@ -1194,9 +1196,9 @@ class NativeRvcEngine(
     private val driverCounters = AdaptiveFrameDriver.Counters()
     private val f0Peak = FloatArray(512)
     @Volatile private var f0PeakCount = 0
-    private val frameConfidence = FloatArray(T)
-    /** T-107 A3：C3 清浊判定用的精修前原始 F0（特征线程单写者）。 */
-    private val f0RawScratch = FloatArray(T)
+    /** T-217：这一块音高核的原话（精修前的音高、逐帧置信度、门槛）；D1、清浊判定和活力都从这里取。 */
+    private val pitchTrack = F0Track(T)
+    private val vitality = VitalityShaper(T)
     /** T-107 A3：逐帧清浊目标（本块播出帧 + 前瞻帧），三块在途各用各的槽。 */
     private val voicingPool = FeatureWindowPool(MAX_IN_FLIGHT, config.tier.block + XF_FR)
     /** 【声学 D2 / D3】耳语 / 气声与瞬态掩码（特征线程独占；与有没有检索无关，T-116 P2-A3）。 */
@@ -1508,6 +1510,7 @@ class NativeRvcEngine(
         val prosodyStats = prosodyCounters
         val hubertHealth = longHubert?.health
         val uvbStats = uvbBlend.stats
+        val lift = vitality
         val nativeHandled = WhaleHotPath.handledCalls
         val nativeRejected = WhaleHotPath.rejectedCalls
         telemetry?.updateAcousticSummary {
@@ -1519,6 +1522,8 @@ class NativeRvcEngine(
                 cubicResample = com.rvc.app.RvcResampler.cubicEnabled,
                 range = voices.activeRange,
                 formantSt = voices.activeParams?.formantShift ?: VoiceParamDefaults.FORMANT,
+                formantExact = voices.activeParams?.formantExact == true,
+                vitality = lift.describe(voices.activeVoice),
                 hotPath = WhaleHotPath.describe(nativeHandled, nativeRejected),
                 longContext = hubertHealth?.describe().orEmpty(),
                 octaveLabel = "开（起疑 ${refiner.octavesAsked} 块 · 认定真跳 ${refiner.octavesKept} 处）",
@@ -2382,13 +2387,16 @@ class NativeRvcEngine(
                 val frameWeighting = acoustic.frameWeights
                 // T-107 A3：C3 开启时（即使无索引、D1 关）也计算能量与低能量掩码。
                 // T-133：本块的共振峰偏移 = 音色自己的滑杆 + 开发者开关 C3 按移调自动给的量。刚回到 0 的那一块还要再过一次，把旧帧收完。
-                val formantSt = params.formantShift + if (acoustic.formantShift) com.rvc.app.audio.FormantShifter.autoShiftSt(params.pitchShift) else 0f
+                val formantSt = params.formant(acoustic.formantShift)
                 val formantShift = formantSt != 0f || lastFormantSt != 0f
                 lastFormantSt = formantSt
-                if (frameWeighting || driver != null || prosody || transientGuard || formantShift) FrameWeights.frameEnergies(win48, T, UPP, frameEnergy)
-                if (frameWeighting || prosody || transientGuard || formantShift) FrameWeights.lowEnergyMask(frameEnergy, T, frameEnergySort, frameLowEnergy)
+                // T-217：活力开着，或者刚关掉还有差值没撤完。
+                val lively = voice.vitality != null || vitality.settling
+                if (frameWeighting || driver != null || prosody || transientGuard || formantShift || lively) FrameWeights.frameEnergies(win48, T, UPP, frameEnergy)
+                if (frameWeighting || prosody || transientGuard || formantShift || lively) FrameWeights.lowEnergyMask(frameEnergy, T, frameEnergySort, frameLowEnergy)
                 if (frameWeighting) FrameWeights.indexFactors(frameLowEnergy, T, frameIndexFactor)
                 val f0Advance = if (adv % 3 == 0) adv / 3 else 0
+                val needPeaks = acoustic.tracker || formantShift || lively
                 var tE = 0L
                 // T-216：这一块从头到尾用同一种摆法，算完连同用时一起交给挑摆法的看。
                 val layout = steady?.now
@@ -2402,7 +2410,7 @@ class NativeRvcEngine(
                     secondary = java.util.concurrent.Callable {
                         if (pitchApart) inferenceThreads.keep(InferenceStage.PITCH)
                         val f0Start = System.nanoTime()
-                        val out = runF0(a16, f0Advance, confidence = acoustic.tracker || formantShift)
+                        val out = runF0(a16, f0Advance, confidence = needPeaks)
                         val f0End = System.nanoTime()
                         if (pitchApart) reportInferenceAdpf(f0AdpfSession, f0Start, f0End)
                         out to (f0End - f0Start)
@@ -2428,29 +2436,44 @@ class NativeRvcEngine(
                 check(f0All.isNotEmpty() && f0All.all { it.isFinite() && it >= 0f }) { "基频输出无效" }
                 // phone 第 i 帧与 f0[i]（= f0All[i+1]）对应；清音帧按 protect 混回未检索的原特征（与文件变声同口径）。
                 val f0 = f0Scratch
-                for (i in 0 until T) f0[i] = f0All[minOf(i + 1, f0All.size - 1)]
+                val core = f0KindInUse
+                pitchTrack.fill(f0All, f0Peak, if (needPeaks) f0PeakCount else 0, if (core == 1) acoustic.fcpeThreshold else RMVPE_THRESHOLD, core)
+                System.arraycopy(pitchTrack.hz, 0, f0, 0, T)
                 // 【声学 A2】F0 后处理 + 跨块连续（上一块已播出的帧原样承接）；protect、f0ToPitch 与相位累进都用这份结果。
-                if (formantShift) System.arraycopy(f0, 0, f0RawScratch, 0, T)
                 if (acoustic.f0Refine) f0Refiner.refine(f0, id, config.tier.block, config.tier.emittedStart, if (acoustic.octaveEar) a16 else null)
                 // 【声学 C2】对数域音域软映射：角色模型锁舒适区（用本块快照里的配置，原地处理、零分配）。
                 // 【声学 D1】按帧动态磨合（默认关）：峰值置信度 + 帧能量驱动追踪器（用 C2 映射前的音高估计说话人音域）。
                 if (driver != null) {
-                    val peaks = f0PeakCount
-                    for (i in 0 until T) frameConfidence[i] = if (peaks > 0) f0Peak[minOf(i + 1, peaks - 1)] else Float.NaN
                     driver.step(
                         id, config.tier.block, config.tier.emittedStart, config.tier.block,
-                        f0, frameConfidence, frameEnergy, params.pitchShift, params.indexRate, params.protect, params.rmsMix,
+                        f0, pitchTrack.peak, frameEnergy, params.pitchShift, params.indexRate, params.protect, params.rmsMix,
                     )
                 }
-                val rangeConfig = if (acoustic.rangeMap) voice.range else null
-                if (rangeConfig != null) {
-                    com.rvc.app.audio.PitchRangeSession.addKnee(com.rvc.app.audio.PitchRangeMapper.apply(f0, T, rangeConfig, params.pitchShift))
-                }
-                // 角色模型已由 C2 锁舒适区时不再叠加追踪器的防破音软拐点。
-                if (driver != null && rangeConfig == null) driver.applyPitch(f0)
-                // T-116 P2-A3：耳语 / 瞬态掩码不看有没有检索；保护权重（有原特征时）和 C3 清浊判定都用这一份。
-                if (hubOut.raw != null || formantShift) {
+                // T-116 P2-A3：耳语 / 瞬态掩码不看有没有检索；保护权重（有原特征时）、C3 清浊判定和活力都用这一份。
+                // 掩码只看有没有音高、不看多高，所以放在映射之前。
+                if (hubOut.raw != null || formantShift || lively) {
                     speechMasks.update(prosody, transientGuard, f0, frameLowEnergy, frameEnergy, win48, UPP, prosodyCounters)
+                }
+                val rangeConfig = if (acoustic.rangeMap) voice.range else null
+                if (lively) {
+                    // T-217：只有靠得住的浊音才放大起伏；放大、收拢和接缝都在 VitalityShaper 里，C2 的系数不会再乘一遍。
+                    FormantVoicing.targets(
+                        f0Refined = f0, f0Raw = pitchTrack.hz, lowEnergy = frameLowEnergy,
+                        whisper = if (prosody) speechMasks.whisper else null,
+                        transient = if (transientGuard) speechMasks.transient else null,
+                        confidence = pitchTrack.peak, threshold = pitchTrack.threshold,
+                        start = 0, count = T, out = vitality.trust,
+                    )
+                    vitality.shape(
+                        f0, id, config.tier.block, config.tier.emittedStart, params.pitchShift,
+                        voice.vitality, rangeConfig, driver, owner = generatorAtFeature.voice, epoch = pitchTrack.epoch,
+                    )
+                } else {
+                    if (rangeConfig != null) {
+                        com.rvc.app.audio.PitchRangeSession.addKnee(com.rvc.app.audio.PitchRangeMapper.apply(f0, T, rangeConfig, params.pitchShift))
+                    }
+                    // 角色模型已由 C2 锁舒适区时不再叠加追踪器的防破音软拐点。
+                    if (driver != null && rangeConfig == null) driver.applyPitch(f0)
                 }
                 hubOut.raw?.let { raw ->
                     if (driver != null || frameWeighting || prosody || transientGuard) {
@@ -2470,14 +2493,11 @@ class NativeRvcEngine(
                 }
                 // T-107 A3：C3 的逐帧清浊目标（与相位累进同一口径的播出帧 + XF_FR 帧前瞻），随块进在途槽。
                 val voicing = if (formantShift) voicingPool.next().also { slot ->
-                    val peaks = f0PeakCount
-                    for (i in 0 until T) frameConfidence[i] = if (peaks > 0) f0Peak[minOf(i + 1, peaks - 1)] else Float.NaN
                     FormantVoicing.targets(
-                        f0Refined = f0, f0Raw = f0RawScratch, lowEnergy = frameLowEnergy,
+                        f0Refined = f0, f0Raw = pitchTrack.hz, lowEnergy = frameLowEnergy,
                         whisper = if (prosody) speechMasks.whisper else null,
                         transient = if (transientGuard) speechMasks.transient else null,
-                        confidence = frameConfidence,
-                        threshold = if (f0KindInUse == 1) acoustic.fcpeThreshold else RMVPE_THRESHOLD,
+                        confidence = pitchTrack.peak, threshold = pitchTrack.threshold,
                         start = config.tier.emittedStart, count = slot.size, out = slot,
                     )
                 } else null

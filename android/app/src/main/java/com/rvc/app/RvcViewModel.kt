@@ -24,6 +24,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
+import kotlin.math.roundToInt
 import com.rvc.app.inject.InjectMode
 import com.rvc.app.inject.WhaleShizukuLauncher
 import com.rvc.app.pthimport.IndexConvert
@@ -941,7 +942,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 val dir = _roles.value.firstOrNull { it.modelId == id }?.dir ?: return null
                 val states = AppAudioPreview.nativeHotSwapState() ?: return null
                 val now = params()
-                val taken = AppAudioPreview.requestNativeRoleHotSwap(dir, now.key, now.rms, now.idx, now.prot, now.formant, failed)
+                val taken = AppAudioPreview.requestNativeRoleHotSwap(dir, now, failed)
                 if (taken) rackStays(dir)
                 return if (taken) ImportedVoiceUse.Swap(dir.name, states) else null
             }
@@ -1187,9 +1188,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         restoreParams(id)
         if (AppAudioPreview.isRunning()) {
             val restored = params()
-            val accepted = AppAudioPreview.requestNativeRoleHotSwap(
-                selected.dir, restored.key, restored.rms, restored.idx, restored.prot, restored.formant,
-            ) { reason ->
+            val accepted = AppAudioPreview.requestNativeRoleHotSwap(selected.dir, restored) { reason ->
                 // The preview bridge has already stopped its local workers. Force the regular
                 // lifecycle-serialized stop transaction as well, so injection/service state is
                 // released instead of being left behind by a local-only stop.
@@ -1245,7 +1244,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     false
                 }
                 if (ok) withContext(Dispatchers.IO) { runCatching { roleMetaStore.remove(modelId) } }
-                if (ok) rack.forget(modelId)
+                if (ok) {
+                    rack.forget(modelId)
+                    ledger.forget(modelId)
+                }
                 // Keep start/switch gated until the post-delete role scan has committed its state.
                 refreshRoles().join()
                 _notice.value = when {
@@ -1863,11 +1865,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         sourceUri = uri,
                         roleDir = roleDir,
                         roleName = roleName,
-                        pitch = p.key,
-                        indexRate = p.idx,
-                        protect = p.prot,
-                        rmsMix = p.rms,
-                        formant = p.formant,
+                        voice = p,
                         rack = rack.view.value.settled,
                         cancelFlag = cancel,
                         variant = _offlineVariant.value.takeIf { _offlineHighPrecision.value },
@@ -2486,11 +2484,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             AppAudioPreview.start(
                 context = getApplication(),
                 core = core,
-                key = p.key,
-                rms = p.rms,
-                indexRate = p.idx,
-                protect = p.prot,
-                formant = p.formant,
+                params = p,
                 roleDir = roleDir,
                 timeline = timeline,
                 strain = strainListener,
@@ -3988,8 +3982,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _debugProt = MutableStateFlow(VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.PROTECT))
     val debugProt: StateFlow<String> = _debugProt.asStateFlow()
     // T-133：共振峰偏移（声道粗细，半音），0 = 不处理。
-    private val _debugFormant = MutableStateFlow(VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.FORMANT, 1))
+    private val _debugFormant = MutableStateFlow(VoiceParamText.formant(com.rvc.app.nativeengine.VoiceParamDefaults.FORMANT))
     val debugFormant: StateFlow<String> = _debugFormant.asStateFlow()
+    /** T-217：共振峰就是最终的量，见 [com.rvc.app.nativeengine.LiveVoiceParams.formantExact]。 */
+    private var formantExact = false
+    private val _vitality = MutableStateFlow(0)
     private val _debugF0 = MutableStateFlow("fcpe")
     val debugF0: StateFlow<String> = _debugF0.asStateFlow()
     private val _debugBrightness = MutableStateFlow(0)
@@ -4029,11 +4026,80 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 先后按点的次序写；关了界面也写完。 */
     private fun saveRackNotes(notes: Map<String, com.rvc.app.rack.RackNote>, done: (Boolean) -> Unit) {
+        val upTo = ledger.revision
         viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             withContext(kotlinx.coroutines.NonCancellable) {
-                rackSaves.withLock { done(withContext(Dispatchers.IO) { rackMemory.save(notes) }) }
+                rackSaves.withLock {
+                    val ok = withContext(Dispatchers.IO) { ledger.before { rackMemory.save(notes) } }
+                    if (ok) ledger.landed(upTo)
+                    done(ok)
+                }
             }
         }
+    }
+
+    /** T-217：每个音色身上套着哪一整套，怎么撤。 */
+    private val ledger = com.rvc.app.audio.TuningLedger(core.prefs)
+
+    /** 变声中点了「试听原语调」。只改正在出声的，不记；换音色、动活力、停下变声都算听完了。 */
+    private val _vitalityPlain = MutableStateFlow(false)
+    private val _vitalityLook = MutableStateFlow(com.rvc.app.audio.VitalityLook())
+    internal val vitalityLook: StateFlow<com.rvc.app.audio.VitalityLook> = _vitalityLook.asStateFlow()
+
+    /** 「免夹嗓 · 语调活力」的三档。 */
+    private val vitality = com.rvc.app.audio.VitalityDesk(ledger, object : com.rvc.app.audio.VitalityDesk.Body {
+        override val voice get() = _currentRoleId.value?.let { rackVoice(it) }
+        override fun now() = currentTuning()
+        override val own get() = rack.own?.let { com.rvc.app.audio.OwnRack(it.before) }
+        override val lasting get() = rack.view.value.remember
+        override fun save(rack: com.rvc.app.audio.RackMove) = persistParams(rack)
+
+        override fun wear(t: com.rvc.app.audio.Tuning, rack: com.rvc.app.audio.RackMove) {
+            _vitalityPlain.value = false
+            show(t)
+            persistParams(rack)
+            onVoiceParamsChanged()
+            moveRack(rack)
+        }
+    })
+
+    private fun moveRack(move: com.rvc.app.audio.RackMove) = when (move) {
+        com.rvc.app.audio.RackMove.Keep -> Unit
+        com.rvc.app.audio.RackMove.Follow -> rack.follow()
+        is com.rvc.app.audio.RackMove.Wear -> rack.wear(move.rack, move.before)
+    }
+
+    init {
+        viewModelScope.launch {
+            _halActive.collect { on -> if (!on && _vitalityPlain.value) hearPlainPitch(false) }
+        }
+    }
+
+    internal fun pickVitality(preset: com.rvc.app.audio.VitalityPreset?) = if (preset == null) vitality.close() else vitality.pick(preset)
+    internal fun dragVitality(strength: Int) = vitality.drag(strength)
+    internal fun settleVitality() = vitality.settle()
+
+    /** 「为此音色记住」。打开时，身上那一整套连同共振峰、活力一起记。 */
+    internal fun rememberRack(on: Boolean) {
+        if (on) vitality.keep()
+        rack.setRemember(on)
+    }
+
+    internal fun hearPlainPitch(on: Boolean) {
+        _vitalityPlain.value = on && AppAudioPreview.isRunning()
+        onVoiceParamsChanged()
+        tellVitality()
+    }
+
+    private fun tellVitality() {
+        val strength = _vitality.value
+        val id = _currentRoleId.value
+        val range = zone.takeIf { core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RANGE_MAP, true) }
+        _vitalityLook.value = com.rvc.app.audio.VitalityLook(
+            strength, vitality.preset(id, strength),
+            com.rvc.app.audio.VitalityPlan.check(strength, params().pitchShift, _voiceProfile.value?.f0P50, range),
+            pitched(id), _vitalityPlain.value,
+        )
     }
 
     private fun turnTo(id: String?) {
@@ -4109,18 +4175,35 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 现在这套调法。套用别的之前先记下来，好撤回。 */
     internal fun currentTuning(): com.rvc.app.audio.Tuning =
-        params().let { com.rvc.app.audio.Tuning(it.key, it.idx, it.prot, it.rms, it.formant, rack.view.value.settled) }
+        params().let {
+            com.rvc.app.audio.Tuning(
+                it.pitchShift.roundToInt(), it.indexRate, it.protect, it.rmsMix, it.formantShift, rack.view.value.settled,
+                formantExact = it.formantExact, vitality = it.vitality,
+            )
+        }
 
     /** 整套换上：音色参数与机架各只发布一次，正在变声也不用停。 */
     internal fun applyTuning(t: com.rvc.app.audio.Tuning) {
-        t.pitch?.let { _debugKey.value = it.toString() }
-        _debugIdx.value = VoiceParamText.format(t.index)
-        _debugProt.value = VoiceParamText.format(t.protect)
-        _debugRms.value = VoiceParamText.format(t.rms)
-        _debugFormant.value = VoiceParamText.format(t.formant, 1)
+        _vitalityPlain.value = false
+        show(t)
         persistParams()
         onVoiceParamsChanged()
         rack.edit { t.rack }
+    }
+
+    /** 换掉各项的值，还没存也没交给引擎。没变的一项不重写，免得把更细的旧值抹成两位小数。 */
+    private fun show(t: com.rvc.app.audio.Tuning) {
+        val now = params()
+        fun MutableStateFlow<String>.turn(from: Float, to: Float) {
+            if (from != to) value = VoiceParamText.format(to)
+        }
+        t.pitch?.let { if (it != now.pitchShift.roundToInt()) _debugKey.value = it.toString() }
+        _debugIdx.turn(now.indexRate, t.index)
+        _debugProt.turn(now.protect, t.protect)
+        _debugRms.turn(now.rmsMix, t.rms)
+        _debugFormant.turn(now.formantShift, t.formant)
+        formantExact = t.formantExact
+        t.vitality?.let { _vitality.value = it }
     }
 
     /** 【声学 B4】最近一次 3 秒校准结果（三步引导用；只在内存里，不保存录音）。 */
@@ -4178,9 +4261,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val ref = roleRefF0(mid)
         val config = comfortZone(mid, ref, tagsOverride)
         // T-107 A1：同一角色的参考音高 / 声纹变了，运行中的 D1 驱动按新快照原子替换（快照没变不动）。
-        val range = com.rvc.app.audio.PitchRangeSession.publish(currentRoleDir(), config, ref, profile?.encode())
+        val range = com.rvc.app.audio.PitchRangeSession.publish(currentRoleDir(), config, ref, profile?.encode(), profile?.f0P50)
+        zone = config
+        tellVitality()
         if (range != null && AppAudioPreview.isRunning()) AppAudioPreview.updateNativeRoleRange(range)
     }
+
+    /** 当前音色的音域映射，[updateRangeSession] 算好留着；重算要读角色目录。 */
+    private var zone: com.rvc.app.audio.PitchRangeMapper.Config? = null
 
     /** 某个音色的音域映射；实时变声和试衣间都从这里取，听到的才一样。 */
     private fun comfortZone(mid: String?, ref: Float?, tagsOverride: Set<String>? = null): com.rvc.app.audio.PitchRangeMapper.Config? {
@@ -4196,7 +4284,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val dir = _roles.value.firstOrNull { it.modelId == voice }?.dir ?: return null
         val ref = roleRefF0(voice)
         val range = com.rvc.app.audio.RoleRange(
-            com.rvc.app.audio.PitchRangeSession.keyOf(dir), comfortZone(voice, ref), ref, _voiceProfile.value?.encode(),
+            com.rvc.app.audio.PitchRangeSession.keyOf(dir), comfortZone(voice, ref), ref, _voiceProfile.value?.encode(), speakerHz = _voiceProfile.value?.f0P50,
         )
         return com.rvc.app.fitting.Outfit(dir, range, rack.rackOf(rackVoice(voice)))
     }
@@ -4209,15 +4297,17 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             val card = com.rvc.app.audio.ModelVoiceCard.defaults(kind)
             val preset = PresetStore.resolve(getApplication(), voice, _roles.value.firstOrNull { it.modelId == voice }?.name)
             val protect = if (preset.source == "user" || kind == com.rvc.app.audio.ModelVoiceCard.Kind.GENERIC) preset.prot else card.protect
+            val kept = ledger.load(voice, rackVoice(voice).weights)
             val pitch = com.rvc.app.fitting.FittingPolicy.startingPitch(
                 saved("key")?.let(VoiceParamText::parseKey), picked(voice), preset, matchingPitch(voice, null), matchingPitch(voice, sampleHz),
             )
             return com.rvc.app.fitting.Look.of(
                 voice, pitch,
-                formant = VoiceParamText.parse(saved(VoiceParamText.FORMANT_KEY), com.rvc.app.nativeengine.VoiceParamDefaults.FORMANT),
+                formant = kept.formant,
                 index = VoiceParamText.parse(saved(VoiceParamText.INDEX_RATE_KEY), card.indexRate),
                 protect = VoiceParamText.parse(saved("prot"), protect),
                 rms = VoiceParamText.parse(saved(VoiceParamText.RMS_MIX_KEY), card.rmsMix),
+                vitality = kept.vitality, formantExact = kept.exact,
             )
         }
 
@@ -4236,7 +4326,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         if (_currentRoleId.value != look.voice) return
         _debugKey.value = look.pitch.toString()
         markPicked(look.voice)
-        _debugFormant.value = VoiceParamText.format(look.formant, 1)
+        _debugFormant.value = VoiceParamText.formant(look.formant)
         _debugIdx.value = VoiceParamText.format(look.index)
         _debugProt.value = VoiceParamText.format(look.protect)
         _debugRms.value = VoiceParamText.format(look.rms)
@@ -4400,10 +4490,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     fun showNotice(msg: String) { _notice.value = msg }
 
     /** 当前参数值（UI 写预设时读，避免直接暴露 StateFlow）。 */
-    fun paramsKey(): Int = params().key
-    fun paramsRms(): Float = params().rms
-    fun paramsIdx(): Float = params().idx
-    fun paramsProt(): Float = params().prot
+    fun paramsKey(): Int = params().pitchShift.roundToInt()
+    fun paramsRms(): Float = params().rmsMix
+    fun paramsIdx(): Float = params().indexRate
+    fun paramsProt(): Float = params().protect
 
     fun setDebugKey(v: String) { _debugKey.value = v; _currentRoleId.value?.let(::markPicked); persistParams(); onVoiceParamsChanged() }
 
@@ -4431,11 +4521,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 各项恢复统一默认值（模型库“恢复默认”按钮）。 */
     fun resetVoiceParams() {
+        // T-217：先把活力档撤掉，机架也跟着回去，再把各项归到默认。
+        vitality.close()
+        formantExact = false
         _debugKey.value = VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.PITCH, 0)
         _debugRms.value = VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.RMS_MIX)
         _debugIdx.value = VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.INDEX_RATE)
         _debugProt.value = VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.PROTECT)
-        _debugFormant.value = VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.FORMANT, 1)
+        _debugFormant.value = VoiceParamText.formant(com.rvc.app.nativeengine.VoiceParamDefaults.FORMANT)
         persistParams()
         onVoiceParamsChanged()
     }
@@ -4455,8 +4548,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         return "rvc_par_${mid}_$name"
     }
 
-    /** 把当前各项写回当前模型的 prefs。 */
-    private fun persistParams() {
+    /** 把当前各项写回当前模型的 prefs。[rack] = 机架接着要换成什么，和参数记在同一次提交里。 */
+    private fun persistParams(rack: com.rvc.app.audio.RackMove = com.rvc.app.audio.RackMove.Keep) {
+        tellVitality()
         val mid = _currentRoleId.value ?: return
         val e = core.prefs.edit()
         paramPrefKey(mid, "key")?.let { e.putString(it, _debugKey.value) }
@@ -4465,7 +4559,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         paramPrefKey(mid, VoiceParamText.RMS_MIX_KEY)?.let { e.putString(it, _debugRms.value) }
         paramPrefKey(mid, VoiceParamText.INDEX_RATE_KEY)?.let { e.putString(it, _debugIdx.value) }
         paramPrefKey(mid, "prot")?.let { e.putString(it, _debugProt.value) }
-        paramPrefKey(mid, VoiceParamText.FORMANT_KEY)?.let { e.putString(it, _debugFormant.value) }
+        // 共振峰、它的补偿方式、活力和「套着哪一套」归账本存。
+        ledger.save(e, mid, currentTuning(), rack)
         e.apply()
     }
 
@@ -4482,8 +4577,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val savedIdx = paramPrefKey(mid, VoiceParamText.INDEX_RATE_KEY)?.let { p.getString(it, null) }
         val savedProt = paramPrefKey(mid, "prot")?.let { p.getString(it, null) }
         // 共振峰只认手动记录：预设与名片都不替用户改声道粗细。
-        _debugFormant.value = paramPrefKey(mid, VoiceParamText.FORMANT_KEY)?.let { p.getString(it, null) }
-            ?: VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.FORMANT, 1)
+        // T-217：和活力、补偿方式一起从账本里拿；没有记录就是 0，不沿用上一个音色的。
+        val kept = ledger.load(mid, rackVoice(mid).weights)
+        _debugFormant.value = VoiceParamText.formant(kept.formant)
+        formantExact = kept.exact
+        _vitality.value = kept.vitality
+        _vitalityPlain.value = false
+        if (rackVoice(mid).weights != null) ledger.unfinished(mid)?.let(::moveRack)
         // 检索率与包络只认新键；没有新键时用模型声学名片的默认值（通用模型与此前一致：0.30 / 1.00）。
         // 【声学 C2】角色模型高还原、全音域模型高自然替身，见 ModelVoiceCard；只填没有手动记录的项。
         val kind = modelKind(mid)
@@ -4523,7 +4623,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private fun onVoiceParamsChanged() {
         if (!AppAudioPreview.isRunning()) return
         val p = params()
-        AppAudioPreview.updateLiveParams(currentRoleDir(), p.key, p.rms, p.idx, p.prot, p.formant)
+        AppAudioPreview.updateLiveParams(currentRoleDir(), if (_vitalityPlain.value) p.copy(vitality = 0) else p)
     }
 
     // 音高算法 / 亮度仍需重建管线：运行中自动停止，提示重新开启。
@@ -4562,14 +4662,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 解析调试参数面板(非法输入回默认值)。 */
-    private data class DebugParams(val key: Int, val rms: Float, val idx: Float, val prot: Float, val formant: Float)
-
-    private fun params(): DebugParams = DebugParams(
-        key = VoiceParamText.parseKey(_debugKey.value),
-        rms = VoiceParamText.parse(_debugRms.value, com.rvc.app.nativeengine.VoiceParamDefaults.RMS_MIX),
-        idx = VoiceParamText.parse(_debugIdx.value, com.rvc.app.nativeengine.VoiceParamDefaults.INDEX_RATE),
-        prot = VoiceParamText.parse(_debugProt.value, com.rvc.app.nativeengine.VoiceParamDefaults.PROTECT),
-        formant = VoiceParamText.parse(_debugFormant.value, com.rvc.app.nativeengine.VoiceParamDefaults.FORMANT),
+    private fun params(): com.rvc.app.nativeengine.LiveVoiceParams = com.rvc.app.nativeengine.LiveVoiceParams.clamped(
+        pitchShift = VoiceParamText.parseKey(_debugKey.value).toFloat(),
+        indexRate = VoiceParamText.parse(_debugIdx.value, com.rvc.app.nativeengine.VoiceParamDefaults.INDEX_RATE),
+        rmsMix = VoiceParamText.parse(_debugRms.value, com.rvc.app.nativeengine.VoiceParamDefaults.RMS_MIX),
+        protect = VoiceParamText.parse(_debugProt.value, com.rvc.app.nativeengine.VoiceParamDefaults.PROTECT),
+        formantShift = VoiceParamText.parse(_debugFormant.value, com.rvc.app.nativeengine.VoiceParamDefaults.FORMANT),
+        vitality = _vitality.value,
+        formantExact = formantExact,
     )
 
     private fun runPy(tag: String, resTag: String, block: () -> String) {

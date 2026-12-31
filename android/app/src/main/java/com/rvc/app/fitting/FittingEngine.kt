@@ -47,11 +47,6 @@ internal class FittingEngine(context: Context, core: RvcCore, outfit: Outfit, pa
         roleDir = outfit.dir,
         tier = tier,
         f0Kind = F0Choice.engineKind(prefs, context.filesDir),
-        pitchShift = params.pitchShift,
-        indexRate = params.indexRate,
-        protect = params.protect,
-        rmsMix = params.rmsMix,
-        formantShift = params.formantShift,
         backend = NativeEngineConfig.BackendPreference.ORT,
         splice = when (prefs.getString("splice_mode", "AUTO")) {
             "SOLA" -> NativeEngineConfig.SpliceMode.SOLA
@@ -60,7 +55,7 @@ internal class FittingEngine(context: Context, core: RvcCore, outfit: Outfit, pa
         },
         purpose = GeneratorPurpose.OFFLINE,
         roleRange = outfit.range,
-    )
+    ).with(params)
 
     private val postRack = if (prefs.getBoolean(AcousticTuning.KEY_POST_RACK, true)) {
         EchidnaRack.createDetached(FittingPolicy.RATE, outfit.rack.toPostJson(), EchidnaRack.POST_MAX_FRAMES)

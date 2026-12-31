@@ -98,11 +98,7 @@ object OfflineAudioConverter {
         sourceUri: Uri,
         roleDir: File,
         roleName: String,
-        pitch: Int,
-        indexRate: Float,
-        protect: Float,
-        rmsMix: Float,
-        formant: Float,
+        voice: com.rvc.app.nativeengine.LiveVoiceParams,
         /** 点下转换那一刻的机架。中途换了音色、动了滑杆，这个文件从头到尾还是它。 */
         rack: EchidnaRack.Params,
         cancelFlag: AtomicBoolean,
@@ -138,7 +134,7 @@ object OfflineAudioConverter {
                 val exited = java.util.concurrent.CountDownLatch(1)
                 lastExit = exited
                 runAttempt(
-                    context, core, sourceUri, roleDir, roleName, pitch, indexRate, protect, rmsMix, formant, rack, cancelFlag, onProgress,
+                    context, core, sourceUri, roleDir, roleName, voice, rack, cancelFlag, onProgress,
                     startedAt, precision, variant.takeIf { precision != com.rvc.app.pthimport.Precision.QDQ }, exited,
                 )
             }
@@ -157,11 +153,7 @@ object OfflineAudioConverter {
         sourceUri: Uri,
         roleDir: File,
         roleName: String,
-        pitch: Int,
-        indexRate: Float,
-        protect: Float,
-        rmsMix: Float,
-        formant: Float,
+        voice: com.rvc.app.nativeengine.LiveVoiceParams,
         rack: EchidnaRack.Params,
         cancelFlag: AtomicBoolean,
         onProgress: (Progress) -> Unit,
@@ -194,13 +186,6 @@ object OfflineAudioConverter {
                 tier = tier,
                 modelStore = NativeModelStore(),
                 f0Kind = com.rvc.app.nativeengine.F0Choice.engineKind(prefs, context.filesDir),
-                pitchShift = pitch.toFloat(),
-                indexRate = indexRate.coerceIn(0f, 1f),
-                protect = protect.coerceIn(0f, 0.5f),
-                rmsMix = rmsMix.coerceIn(0f, 1f),
-                formantShift = formant.coerceIn(
-                    -com.rvc.app.nativeengine.VoiceParamDefaults.FORMANT_LIMIT, com.rvc.app.nativeengine.VoiceParamDefaults.FORMANT_LIMIT,
-                ),
                 backend = NativeEngineConfig.BackendPreference.ORT,
                 splice = splice,
                 // T-107 F3：离线用途；混合 FP16 附图只在这里传入，绝不写进全局偏好（实时永远读不到）。
@@ -209,7 +194,7 @@ object OfflineAudioConverter {
                 variant = variant,
                 // T-116 P2-A1：音域映射在开始时冻结，转换途中界面换角色不影响这次转换。
                 roleRange = com.rvc.app.audio.PitchRangeSession.forRole(roleDir),
-            )
+            ).with(voice)
             val sourceName = displayName(context, sourceUri)
             val stamp = System.currentTimeMillis()
             val outFile = File(dir, "whale_$stamp.wav")

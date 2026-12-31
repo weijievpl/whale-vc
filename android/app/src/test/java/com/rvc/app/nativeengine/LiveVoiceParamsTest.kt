@@ -117,12 +117,28 @@ class LiveVoiceParamsTest {
     private fun src(rel: String): String = listOf(File("src/main/java"), File("app/src/main/java"), File("android/app/src/main/java"))
         .first { it.isDirectory }.resolve(rel).readText()
 
-    @Test fun previewPassesRealSliderValuesIntoTheEngine() {
-        val preview = src("com/rvc/app/AppAudioPreview.kt")
-        assertFalse(preview.contains("indexRate = 0.3f"))
-        assertTrue(preview.contains("indexRate = indexRate.coerceIn(0f, 1f)"))
-        assertTrue(preview.contains("rmsMix = rms.coerceIn(0f, 1f)"))
-        assertTrue(preview.contains("fun updateLiveParams("))
+    /** 实时、文件、试衣间都用 [NativeEngineConfig.with] 把整份参数交给引擎：一项不少，也不动别的设置。 */
+    @Test fun theWholeSetReachesTheEngineAndNothingElseMoves() {
+        val voice = LiveVoiceParams(-7f, 0.41f, 0.62f, 0.21f, 0.55f, vitality = 63, formantExact = true)
+        val base = NativeEngineConfig(File("role"), tier = NativeEngineConfig.Tier.POWER_SAVE, f0Kind = 1, gateDb = -50f)
+        assertEquals(voice, LiveVoiceParams.from(base.with(voice)))
+        assertEquals(base, base.with(voice).with(LiveVoiceParams.from(base)))
+        assertEquals("默认都是关的", 0 to false, LiveVoiceParams.from(base).let { it.vitality to it.formantExact })
+        assertEquals("越界的收回来", listOf(0, 100), listOf(-3, 400).map { LiveVoiceParams.clamped(0f, 0f, 0f, 0f, vitality = it).vitality })
+        for (entrance in listOf("AppAudioPreview.kt", "OfflineAudioConverter.kt", "fitting/FittingEngine.kt")) {
+            val text = src("com/rvc/app/$entrance")
+            assertTrue(entrance, Regex("\\)\\.with\\((?:params|voice)\\)").containsMatchIn(text))
+            assertFalse("$entrance 没有漏网的单项", Regex("(?:indexRate|rmsMix|pitchShift|formantShift) = ").containsMatchIn(text))
+        }
+    }
+
+    /** T-217：点了档位或推荐以后，共振峰就是那个数；开发者开关的自动补偿不再叠一层。 */
+    @Test fun anExactFormantIsNotCompensatedAgain() {
+        val slider = LiveVoiceParams.clamped(12f, 0.3f, 1f, 0.33f, 0.55f)
+        assertEquals("开关关着，就是滑杆", 0.55f, slider.formant(auto = false), 0f)
+        assertTrue("开关开着，原来的叠加还在", slider.formant(auto = true) > 2f)
+        assertEquals(0.55f, slider.copy(formantExact = true).formant(auto = true), 0f)
+        assertEquals(0f, LiveVoiceParams.clamped(0f, 0.3f, 1f, 0.33f).formant(auto = false), 0f)
     }
 
     @Test fun rmsMixRunsOnSynthesisThreadBeforeOnOutputOnly() {
