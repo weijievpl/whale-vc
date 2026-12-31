@@ -73,6 +73,9 @@ class LocalTrackStreamer(private val context: Context) : AutoCloseable {
     /** 这首已经放到头：解码线程收工、缓冲也取空。再按播放要 [replay]，光把淡入目标改回 1 不会有声音。 */
     val ended:Boolean get() = !loading && currentUri!=null && decoderThread?.isAlive!=true && ring.bufferedSamples()==0
 
+    /** T-215：播放线程问的，这一拍会不会混进伴奏；正在淡出也算。 */
+    val sounding:Boolean get() = (fadeTarget>0f || fadeGain>0f) && currentUri!=null && !ended
+
     /** 从头再放一遍当前这首；与 [loadTrack] 一样只能在 IO / 控制协程里调用。 */
     fun replay() { currentUri?.let { loadTrack(it, loop) } }
 

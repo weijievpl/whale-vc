@@ -37,6 +37,14 @@ internal enum class HearingRoute(val label: String) {
             AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_HEARING_AID,
         )
 
+        private val ON_A_WIRE = setOf(
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE,
+        )
+
+        /** T-215：确定是从有线（圆孔、USB）出来的。蓝牙也接着、分不清走哪个时不算。 */
+        fun wired(types: Collection<Int>): Boolean = types.any { it in ON_A_WIRE } && types.none { it in ON_THE_EARS && it !in ON_A_WIRE }
+
         /** [types] 是 [AudioDeviceInfo.getType]。手机自己的喇叭和听筒永远在名单里，有一样戴在耳朵上的就算耳机。 */
         fun of(types: Collection<Int>): HearingRoute = when {
             types.isEmpty() -> UNKNOWN
@@ -126,6 +134,10 @@ internal object Earback {
     @Volatile private var app: Context? = null
     @Volatile private var manager: AudioManager? = null
 
+    /** T-215：声音现在确定是从有线出来的；跟着 [check] 一起更新，播放线程随时看。 */
+    @Volatile var wired = false
+        private set
+
     /** 读出存着的选择，接上插拔耳机的通知。重复叫没关系。 */
     fun attach(context: Context) {
         val home = context.applicationContext
@@ -176,17 +188,18 @@ internal object Earback {
 
     private fun check() {
         val audio = manager ?: return
-        val route = runCatching { routeOf(audio) }.getOrDefault(HearingRoute.UNKNOWN)
-        change { it.routed(route) }
+        val types = runCatching { outputsOf(audio) }.getOrDefault(emptyList())
+        wired = HearingRoute.wired(types)
+        change { it.routed(HearingRoute.of(types)) }
     }
 
     /** Android 13 起能直接问「这种声音现在从哪里出来」；更早的只能看接着些什么。 */
-    private fun routeOf(audio: AudioManager): HearingRoute {
+    private fun outputsOf(audio: AudioManager): List<Int> {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val now = audio.getAudioDevicesForAttributes(playback).map { it.type }
-            if (now.isNotEmpty()) return HearingRoute.of(now)
+            if (now.isNotEmpty()) return now
         }
-        return HearingRoute.of(audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type })
+        return audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
     }
 
     private fun change(next: (EarbackState) -> EarbackState): EarbackState {

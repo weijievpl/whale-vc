@@ -87,6 +87,25 @@ class OutputSpscRing(val capacitySamples:Int=65_536,val fadeSamples:Int=480) {
         if(dropped>0){readIndex.lazySet(r+dropped);lastSample=0f;needsFadeIn=true}
         return dropped
     }
+    /** T-215，只由读的那条线程调：往后 [count] 个样本都在、而且都不超过 [peak]。不够这么多就是没法确认，算不安静。 */
+    fun quietAhead(count:Int,peak:Float):Boolean {
+        val r=readIndex.get();if(writeIndex.get()-r<count)return false
+        for(i in 0 until count){val v=data[((r+i)%capacitySamples).toInt()];if(!(v<=peak&&v>=-peak))return false}
+        return true
+    }
+    /**
+     * T-215，只由读的那条线程调：跳过 [skip] 个样本，取满 [dst]。开头 [fadeSamples] 个从没跳过的声音过渡到跳过以后的，接口处不会咔哒。
+     * 不够取、或者正要从静音淡入时一个都不动，返回 0。
+     */
+    fun readSkipping(dst:FloatArray,skip:Int):Int {
+        require(skip>=0&&dst.isNotEmpty())
+        val r=readIndex.get();if(needsFadeIn||writeIndex.get()-r<skip.toLong()+dst.size)return 0
+        val f=minOf(fadeSamples,dst.size)
+        for(i in dst.indices){val v=data[((r+skip+i)%capacitySamples).toInt()]
+            dst[i]=if(i<f){val g=cosineIn(i,f);data[((r+i)%capacitySamples).toInt()]*(1f-g)+v*g}else v}
+        lastSample=dst[dst.size-1];readIndex.lazySet(r+skip+dst.size)
+        return dst.size
+    }
     /** 一共写进来过多少，见 [dropTo]。 */
     fun written():Long=writeIndex.get()
     /** T-205，只由读的那条线程调：下一个要读的样本是写进来的第几个。 */

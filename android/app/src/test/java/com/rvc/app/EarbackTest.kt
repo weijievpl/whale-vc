@@ -16,6 +16,17 @@ class EarbackTest {
     /** 手机自己的听筒和喇叭永远在系统的名单里，不能因为它们在就说是外放。 */
     private val phone = listOf(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
 
+    /** T-215：只有确定是有线时才收小声卡的缓冲。 */
+    @Test fun onlyACertainWireCountsAsWired() {
+        for (type in listOf(AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE)) {
+            assertTrue("$type", HearingRoute.wired(phone + type))
+            assertFalse("蓝牙也接着，分不清走哪个", HearingRoute.wired(phone + type + AudioDeviceInfo.TYPE_BLUETOOTH_A2DP))
+        }
+        assertFalse(HearingRoute.wired(phone))
+        assertFalse(HearingRoute.wired(phone + AudioDeviceInfo.TYPE_BLE_HEADSET))
+        assertFalse(HearingRoute.wired(emptyList()))
+    }
+
     @Test fun everyKindOfHeadphoneIsRecognised() {
         assertEquals(HearingRoute.SPEAKER, HearingRoute.of(phone))
         val worn = mapOf(
