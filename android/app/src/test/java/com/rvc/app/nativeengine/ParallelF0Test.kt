@@ -112,7 +112,7 @@ class ParallelF0Test {
     fun engineJoinsInsideTheFeatureTaskAndShutsDownTheF0ThreadBeforeClosingSessions() {
         val engine = source("nativeengine/NativeRvcEngine.kt")
         val feature = engine.substringAfter("fun submitHop(").substringAfter("featExec.execute {").substringBefore("synExec.execute {")
-        assertTrue(feature.contains("ParallelFeature.run(\n                    executor = if (parallelF0Active) f0Exec else null,"))
+        assertTrue(feature.contains("ParallelFeature.run(\n                    executor = if (pitchApart) f0Exec else null,"))
         assertTrue("汇合在 protect 之前", feature.indexOf("ParallelFeature.run(") < feature.indexOf("NativeProtect.applyFlat("))
         assertEquals("每块只读一次参数快照", 1, Regex("= generatorAtFeature\\.voice\\.value\\b").findAll(feature).count())
         for (model in listOf("fcpeFile", "rmvpeFile")) {

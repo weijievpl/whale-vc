@@ -79,6 +79,22 @@ internal class InferenceThreads(
         allowed = cores.mapValues { CpuPin.maskOf(it.value) }.filterValues { it != 0L }
     }
 
+    /**
+     * T-216：会话已经建好、线程已经在跑时换一套核。收紧和放开都要写，所以 [cores] 里没限制的阶段写成 [everyCore]。
+     * 要翻线程表，不能在三条阶段线程上调。返回改动的线程数。
+     */
+    fun moveWorkers(cores: Map<InferenceStage, List<Int>>, everyCore: List<Int>): Int {
+        allowWorkers(cores)
+        val open = CpuPin.maskOf(everyCore)
+        var moved = 0
+        for ((stage, ids) in liveWorkers()) {
+            val wanted = allowed[stage] ?: open
+            if (wanted == 0L) continue
+            for (id in ids) if (masks.read(id) != wanted && masks.write(wanted, id)) moved++
+        }
+        return moved
+    }
+
     /** 给报告看的规划值：允许跑在哪些核上。 */
     fun allowance(stage: InferenceStage): String = allowed[stage]?.let(CpuPin::describe) ?: "不限"
 

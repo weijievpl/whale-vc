@@ -250,7 +250,8 @@ internal class FaissIvfIndex private constructor(
         const val TOP = 8
         const val HEADER_BYTES = 20
         private const val LANES = 16
-        private const val LOWEST_RATE = 0.01f
+        /** 靠得不到这么多的行不查。 */
+        const val LOWEST_RATE = 0.01f
         /** 与 `cpp/whale_voice_index.hpp` 的 kMaxDim 一致。 */
         const val MAX_DIM = 4096
         internal val MAGIC = "ATRIIDX1".toByteArray(Charsets.US_ASCII)

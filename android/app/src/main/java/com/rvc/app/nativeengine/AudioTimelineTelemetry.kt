@@ -109,6 +109,13 @@ class AudioTimelineTelemetry(
         thermalSummary = provider
     }
 
+    /** T-216：线程现在怎么摆、特征槽和近邻缓存用得怎么样（引擎登记，生成报告时才拼）。 */
+    @Volatile private var steadySummary: () -> String = { "" }
+
+    fun updateSteadySummary(provider: () -> String) {
+        steadySummary = provider
+    }
+
     /** T-187：真模型试跑量出来多少、跟不上时让出了什么（引擎登记，生成报告时才拼）。 */
     @Volatile private var reliefSummary: () -> String = { "" }
 
@@ -829,6 +836,8 @@ class AudioTimelineTelemetry(
             sb.append("- CPU 拓扑: ").append(meta.onlineCoresDesc.ifBlank { "未知" }).append('\n')
             // 【性能 P5–P7】推理调度开关与实际生效的优先级 / 绑核，真机 A/B 核对用。
             sb.append("- 推理调度: ").append(scheduleSummary.ifBlank { "未上报" }).append('\n')
+            val steady = runCatching { steadySummary() }.getOrDefault("")
+            if (steady.isNotBlank()) sb.append("- 边用边选: ").append(steady).append('\n')
             sb.append("- 实际核心（读自内核）: ").append(runCatching { coreSummary() }.getOrDefault("").ifBlank { "未上报" }).append('\n')
             sb.append("- 启动分段（用时@开始时刻）: ").append(runCatching { startSummary() }.getOrDefault("").ifBlank { "未上报" }).append('\n')
             // 【声学 A1】播放端限幅开关与压缩统计。

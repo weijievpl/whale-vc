@@ -75,12 +75,19 @@ internal object Rmvpe {
      * @param pitchShift 半音数（f0_up_key），在转换前作用
      */
     fun f0ToPitch(f0: FloatArray, pitchShift: Float = 0f): Pair<LongArray, FloatArray> {
+        val pitch = LongArray(f0.size)
+        val pitchf = FloatArray(f0.size)
+        f0ToPitch(f0, pitchShift, pitch, pitchf)
+        return pitch to pitchf
+    }
+
+    /** T-216：同上，写进借来的槽里。 */
+    fun f0ToPitch(f0: FloatArray, pitchShift: Float, pitch: LongArray, pitchf: FloatArray) {
         // 逐位对齐 numpy 的 float32 计算（RVC / voice-changer 的 f0 是 float32 数组）：
         // f*2^(k/12)、1+f/700、log、1127*… 都是 float32；减 lo 那步 numpy 升到 float64 再存回 float32。
         // jfk 1000 万帧随机测试与 numpy 2.5 结果不一致 1 帧（原 double 版约 7.5e-6）
         val n = f0.size
-        val pitch = LongArray(n)
-        val pitchf = FloatArray(n)
+        require(pitch.size == n && pitchf.size == n) { "音高槽的长度不对" }
         val lo = 1127.0 * ln(1.0 + 50.0 / 700.0)
         val hi = 1127.0 * ln(1.0 + 1100.0 / 700.0)
         val scale = 2.0.pow(pitchShift / 12.0).toFloat()
@@ -95,7 +102,6 @@ internal object Rmvpe {
             if (m > 255f) m = 255f
             pitch[i] = Math.rint(m.toDouble()).toLong()
         }
-        return pitch to pitchf
     }
 
     /**
