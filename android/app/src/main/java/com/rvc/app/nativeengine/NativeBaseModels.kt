@@ -202,7 +202,7 @@ object NativeBaseModels {
         val dest = if (kind.tried) File(dir, kind.targetName + ".candidate") else target
         val plan = kind.mirrors
         val order = BaseModelMirrors.order(plan, pick(plan.own), resumable(kind, dest))
-        BaseModelMirrors.run(plan, order, { System.nanoTime() / 1_000_000 }, onProgress, get) ?: return Fetched.FAILED
+        BaseModelMirrors.run(plan, order, { System.nanoTime() / 1_000_000 }, onProgress) { source, progress -> get(source, dest, progress) } ?: return Fetched.FAILED
         if (kind.tried) return synchronized(kind) { settle(dest, target, kind.title, kind.size, kind.sha256, trial) }
         if (ModelCheck.onnxProblem(dest) == null) return Fetched.READY
         dest.delete()
