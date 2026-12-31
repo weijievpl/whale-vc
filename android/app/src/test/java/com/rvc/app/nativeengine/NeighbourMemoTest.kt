@@ -100,12 +100,12 @@ class NeighbourMemoTest {
         val bench = Bench(index)
         play(bench, index, blocks = 7, seed = 5) { _, _ -> false }
         assertTrue(bench.memo.describe(), bench.state().startsWith("在看"))
-        play(bench, index, blocks = 1, seed = 5) { _, _ -> false }
+        play(bench, index, blocks = 1, seed = 55) { _, _ -> false }
         assertEquals("用不上，已停", bench.state())
+        val stopped = bench.memo.describe()
         // 停了就是停了，后来全都重复也不再试，结果照样对。
         play(bench, index, blocks = 20, seed = 6) { _, _ -> true }
-        assertEquals("用不上，已停", bench.state())
-        assertTrue(bench.memo.describe(), bench.memo.describe().contains("重复 0.0%"))
+        assertEquals("停了就不再看", stopped, bench.memo.describe())
         val rows = sample.rows(50, 3)
         val rates = FloatArray(50) { 0.5f }
         repeat(20) { bench.bare(rows, 0, 50, rates, 100L + it) }
