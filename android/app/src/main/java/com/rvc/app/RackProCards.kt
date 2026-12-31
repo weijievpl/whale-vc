@@ -337,21 +337,23 @@ private fun PresetTile(preset: RackPreset, selected: Boolean, modifier: Modifier
             }
             .heightIn(min = RackGeometry.PRESET_TILE_HEIGHT_DP.dp)
             .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(
-            preset.title,
-            fontSize = WhaleType.Body,
-            color = if (selected) GlassPalette.PrimaryInk else GlassPalette.Ink,
-            fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
-        )
-        Text(preset.purpose, fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
-        if (selected) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        // 【T-225】勾和「正在用」跟在名字右边：不另占一行，换一套时这一排也不会忽高忽低。
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                preset.title,
+                Modifier.weight(1f),
+                fontSize = WhaleType.Body,
+                color = if (selected) GlassPalette.PrimaryInk else GlassPalette.Ink,
+                fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
+            )
+            if (selected) {
                 WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.PrimaryInk, size = 12.dp)
-                Text("正在用", fontSize = WhaleType.Caption, color = GlassPalette.PrimaryInk)
+                Text("正在用", fontSize = WhaleType.Micro, color = GlassPalette.PrimaryInk, maxLines = 1)
             }
         }
+        Text(preset.purpose, fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
     }
 }
 
@@ -371,7 +373,7 @@ internal fun AirTouchSteps(settled: State<EchidnaRack.Params>, hand: RackHand) {
             }
         }
         if (LocalDensity.current.fontScale > BusHomeGeometry.DECK_STACK_FONT_SCALE) {
-            Column(Modifier.fillMaxWidth().selectableGroup()) { steps(Modifier.fillMaxWidth()) }
+            Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(WhaleDialogPolicy.TIGHT_GAP_DP.dp)) { steps(Modifier.fillMaxWidth()) }
         } else {
             Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) { steps(Modifier.weight(1f)) }
         }

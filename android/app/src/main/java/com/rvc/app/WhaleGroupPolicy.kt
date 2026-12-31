@@ -15,8 +15,8 @@ import com.rvc.app.ui.design.WhaleTokens
  * - 说明文字只放在组底 footer，行内副标题只写会变化的状态或后果。
  */
 object WhaleGroupPolicy {
-    /** 一行最矮多高：单行字 46dp，带一行说明约 55dp。整行都能点，横向是满的，不会点不准。 */
-    const val ROW_MIN_HEIGHT_DP = 46f
+    /** 一行最矮多高：单行字 44dp，带一行说明约 56dp。整行都能点，横向是满的；和 [WhaleDialogPolicy.TIGHT_GAP_DP] 那几处同一条底线。 */
+    const val ROW_MIN_HEIGHT_DP = 44f
     const val ROW_PADDING_H_DP = WhaleTokens.Spacing.lg
     const val ROW_PADDING_V_DP = WhaleTokens.Spacing.md
     /** 发丝线左缩进与行内边距对齐。 */

@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -45,9 +46,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
 import com.rvc.app.ui.design.PressRebound
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
+import com.rvc.app.ui.design.WhaleSegmentedControl
 import com.rvc.app.ui.design.WhaleStatusTag
 import com.rvc.app.ui.design.WhaleTone
 import com.rvc.app.ui.design.pressRebound
@@ -297,13 +300,7 @@ fun GlassSettingsScreen(
                     com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
                 }
                 WhaleGroupBlock(last = true) {
-                    SettingsSection("打开方式") {
-                        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            M3EngineChoice(com.rvc.app.island.IslandTriggerMode.TOUCH_ONLY.storageValue, "仅手点", "不接管音量键", islandTriggerMode.storageValue, pickTriggerMode, Modifier.weight(1f))
-                            M3EngineChoice(com.rvc.app.island.IslandTriggerMode.VOLUME_KEY_ONLY.storageValue, "仅音量键", "只留一个小点", islandTriggerMode.storageValue, pickTriggerMode, Modifier.weight(1f))
-                            M3EngineChoice(com.rvc.app.island.IslandTriggerMode.HYBRID.storageValue, "混合", "手点和音量键", islandTriggerMode.storageValue, pickTriggerMode, Modifier.weight(1f))
-                        }
-                    }
+                    ChoiceLine("打开方式", SettingChoices.ISLAND_TRIGGER, islandTriggerMode.storageValue, pickTriggerMode)
                 }
                 AnimatedVisibility(
                     visible = com.rvc.app.island.IslandTriggerPolicy.acceptsVolumeKey(islandTriggerMode),
@@ -322,16 +319,10 @@ fun GlassSettingsScreen(
                             onClickLabel = "打开通道页授权",
                         )
                         WhaleGroupBlock(last = true) {
-                            SettingsSection("长按或双击哪个键打开") {
-                                val pickExpandKey = { value: String ->
-                                    val picked = com.rvc.app.hotkey.VolumeKeyStateMachine.Key.fromStorage(value)
-                                    volumeExpandKey = picked
-                                    com.rvc.app.hotkey.VolumeKeyTransportController.setExpandKey(settingsContext, picked)
-                                }
-                                Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    M3EngineChoice(com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_UP.storageValue, "音量上键", "下键切回原声", volumeExpandKey.storageValue, pickExpandKey, Modifier.weight(1f))
-                                    M3EngineChoice(com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_DOWN.storageValue, "音量下键", "和旧版一样", volumeExpandKey.storageValue, pickExpandKey, Modifier.weight(1f))
-                                }
+                            ChoiceLine("长按或双击哪个键打开", SettingChoices.EXPAND_KEY, volumeExpandKey.storageValue) { value ->
+                                val picked = com.rvc.app.hotkey.VolumeKeyStateMachine.Key.fromStorage(value)
+                                volumeExpandKey = picked
+                                com.rvc.app.hotkey.VolumeKeyTransportController.setExpandKey(settingsContext, picked)
                             }
                             Text("单击照常调音量，不需要无障碍权限。", fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
                         }
@@ -1004,6 +995,35 @@ private fun NativeBaseModelRow(
         } else {
             GlassSmallActionButton(if (downloading) "处理中" else "下载", onDownload)
             GlassSmallActionButton("导入", onImport)
+        }
+    }
+}
+
+/** 几样挑一样的一行，见 [SettingChoices]。说明只写选中的那一样，换了就跟着换。 */
+@Composable
+private fun ChoiceLine(title: String, options: List<SettingChoice>, selected: String, onSelect: (String) -> Unit) {
+    val at = options.indexOfFirst { it.value == selected }
+    val scale = LocalDensity.current.fontScale
+    val words: @Composable (Modifier) -> Unit = { each ->
+        Column(each.semantics(mergeDescendants = true) { }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_REGULAR))
+            options.getOrNull(at)?.let { Text(it.note, fontSize = WhaleType.Caption, color = GlassPalette.Ink2) }
+        }
+    }
+    val pick: @Composable (Modifier) -> Unit = { each ->
+        WhaleSegmentedControl(options.map { it.label }, at, { onSelect(options[it].value) }, each, role = Role.RadioButton, folds = true, onClickLabel = { "${title}换成「$it」" })
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (SettingChoices.fitsBeside(maxWidth.value, title, options, scale)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SettingChoices.GAP_DP.dp)) {
+                words(Modifier.weight(1f))
+                pick(Modifier.width(SettingChoices.controlWidthDp(options, scale).dp))
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                words(Modifier.fillMaxWidth())
+                pick(Modifier)
+            }
         }
     }
 }

@@ -320,7 +320,7 @@ class RollingReplayTest {
         assertTrue("没有声音时不可点", row.contains("val enabled = playing || ready") && row.contains("enabled = enabled,"))
         assertTrue("「⋯」只在有声音时出现", row.contains("if (ready && !playing) {"))
         assertTrue("切页、切后台立即停止", row.contains("if (event == Lifecycle.Event.ON_STOP) ReplayPlayer.stop()"))
-        assertTrue("整行 46dp 高、横向全宽；单独的「⋯」仍是 48dp", WhaleGroupPolicy.ROW_MIN_HEIGHT_DP >= 44f && BusHomeGeometry.TOUCH_TARGET_DP >= 48f)
+        assertTrue("整行 44dp 高、横向全宽；单独的「⋯」仍是 48dp", WhaleGroupPolicy.ROW_MIN_HEIGHT_DP >= 44f && BusHomeGeometry.TOUCH_TARGET_DP >= 48f)
         assertEquals(1, src("GlassBusScreen.kt").split("BusReplayRow(").size - 1)
         assertTrue("经已有的 FileProvider 目录分享", File("src/main/res/xml/diagnostic_paths.xml").readText().contains("path=\"converted/\""))
         val vm = src("RvcViewModel.kt").substringAfter("private fun exportReplay(").substringBefore("\n    }\n")

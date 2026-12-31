@@ -42,7 +42,7 @@ class WhaleGroupTest {
         assertEquals(400, WhaleGroupPolicy.WEIGHT_REGULAR)
         assertFalse("浅色不描边", WhaleGroupPolicy.drawsRim(lightTheme = true))
         assertTrue("深色留极弱描边", WhaleGroupPolicy.drawsRim(lightTheme = false))
-        assertTrue("T-225：单行 46dp，整行可点", WhaleGroupPolicy.ROW_MIN_HEIGHT_DP in 44f..46f)
+        assertEquals("T-225：单行 44dp，整行可点", 44f, WhaleGroupPolicy.ROW_MIN_HEIGHT_DP, 0f)
         assertEquals(WhaleGroupPolicy.ROW_PADDING_H_DP, WhaleGroupPolicy.DIVIDER_INSET_DP, 0f)
         assertEquals(1, WhaleGroupPolicy.MAX_CONTAINER_DEPTH)
         val palette = source("GlassPalette.kt")
