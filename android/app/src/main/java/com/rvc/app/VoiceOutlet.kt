@@ -39,9 +39,21 @@ internal class VoiceOutlet(private val ring: OutputSpscRing) {
         }
     }
 
-    /** 合成线程：写一段。返回写进去多少；[REFUSED] = 现在不轮到它，一个样本都没写。 */
-    fun write(ticket: Any, samples: FloatArray): Int = synchronized(writers) {
-        if (onAir === ticket) ring.write(samples) else REFUSED.also { refused++ }
+    /**
+     * 合成线程：写一段。返回写进去多少；[REFUSED] = 现在不轮到它，一个样本都没写。
+     * [mark] 记下这一段写之前、写之后各排着多少；没写进去就标成没有，免得拿上一段的数冒充。
+     */
+    fun write(ticket: Any, samples: FloatArray, mark: QueueMark? = null): Int = synchronized(writers) {
+        if (onAir !== ticket) {
+            refused++
+            mark?.clear()
+            return REFUSED
+        }
+        // 作废的旧话还占着环，但不会再播，不算库存。取数到写进去之间播放线程可能刚好取走一拍，所以最多偏大 20 毫秒。
+        val before = (ring.written() - maxOf(ring.consumed(), fence)).coerceAtLeast(0L).toInt()
+        val accepted = ring.write(samples)
+        mark?.set(before, accepted)
+        accepted
     }
 
     /**
@@ -70,6 +82,30 @@ internal class VoiceOutlet(private val ring: OutputSpscRing) {
         ring.hush()
         dst.fill(0f)
         return SILENT
+    }
+
+    /** T-215：一台引擎最近一段写进播放环时的水位，单位是样本。只由写的那条线程改，每台引擎各拿一个。 */
+    class QueueMark {
+        /** 写之前还排着多少：这才是真正的余量。 */
+        @Volatile var before = NONE
+            private set
+        /** 写之后排着多少，等于 [before] 加上收下的这一段。 */
+        @Volatile var after = NONE
+            private set
+
+        internal fun set(before: Int, accepted: Int) {
+            this.before = before
+            after = before + accepted
+        }
+
+        internal fun clear() {
+            before = NONE
+            after = NONE
+        }
+
+        companion object {
+            const val NONE = -1
+        }
     }
 
     companion object {

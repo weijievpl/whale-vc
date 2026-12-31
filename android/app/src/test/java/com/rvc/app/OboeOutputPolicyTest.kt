@@ -6,6 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OboeOutputPolicyTest {
+    private fun mayTry(userEnabled: Boolean, apiLevel: Int, aecAvailable: Boolean) =
+        OboeOutputPolicy.refusalBefore(userEnabled, apiLevel, aecAvailable) == null
+
+    private fun uses(available: Boolean, started: Boolean, echoControlActive: Boolean) =
+        OboeOutputPolicy.refusalAfter(available, started, echoControlActive) == null
+
     @Test fun stoppedOboeAtPlaybackStartSelectsAndStartsAudioTrackFallback() {
         assertTrue(OboeOutputPolicy.shouldStartAudioTrackAtPlaybackStart(oboeSelected = true, oboeRunning = false))
         assertFalse(OboeOutputPolicy.shouldStartAudioTrackAtPlaybackStart(oboeSelected = true, oboeRunning = true))
@@ -22,26 +28,26 @@ class OboeOutputPolicyTest {
     }
 
     @Test fun experimentIsDisabledByDefault() {
-        assertFalse(OboeOutputPolicy.shouldAttempt(false, apiLevel = 35, aecAvailable = true))
+        assertFalse(mayTry(false, apiLevel = 35, aecAvailable = true))
     }
 
     @Test fun apiBelowAAudioMinimumRetainsAudioTrack() {
-        assertFalse(OboeOutputPolicy.shouldAttempt(true, apiLevel = 25, aecAvailable = true))
+        assertFalse(mayTry(true, apiLevel = 25, aecAvailable = true))
     }
 
     @Test fun missingEchoCancelerRetainsAudioTrack() {
-        assertFalse(OboeOutputPolicy.shouldAttempt(true, apiLevel = 35, aecAvailable = false))
+        assertFalse(mayTry(true, apiLevel = 35, aecAvailable = false))
     }
 
     @Test fun requestedSupportedPathMayAttemptOboe() {
-        assertTrue(OboeOutputPolicy.shouldAttempt(true, apiLevel = 26, aecAvailable = true))
+        assertTrue(mayTry(true, apiLevel = 26, aecAvailable = true))
     }
 
     @Test fun streamMustStartAndEchoControlMustBeActive() {
-        assertTrue(OboeOutputPolicy.shouldUseOboe(available = true, started = true, echoControlActive = true))
-        assertFalse(OboeOutputPolicy.shouldUseOboe(available = false, started = true, echoControlActive = true))
-        assertFalse(OboeOutputPolicy.shouldUseOboe(available = true, started = false, echoControlActive = true))
-        assertFalse(OboeOutputPolicy.shouldUseOboe(available = true, started = true, echoControlActive = false))
+        assertTrue(uses(available = true, started = true, echoControlActive = true))
+        assertFalse(uses(available = false, started = true, echoControlActive = true))
+        assertFalse(uses(available = true, started = false, echoControlActive = true))
+        assertFalse(uses(available = true, started = true, echoControlActive = false))
     }
 
     @Test fun fullWriteOnRunningStreamDoesNotFallback() {

@@ -98,6 +98,45 @@ class VoiceOutletTest {
         assertEquals(hop + 960L, outlet.position)
     }
 
+    /** T-215：写之前剩多少才是余量；写之后的数里有刚推进去的一整段，看着高并不说明不缺。 */
+    @Test fun theLevelBeforeAndAfterAWriteAreKeptApart() {
+        val mark = VoiceOutlet.QueueMark()
+        assertEquals(VoiceOutlet.QueueMark.NONE, mark.before)
+        outlet.admit("旧")
+        outlet.write("旧", FloatArray(hop), mark)
+        assertEquals(0, mark.before)
+        assertEquals(hop, mark.after)
+        repeat(13) { outlet.read(block) }
+        outlet.write("旧", FloatArray(hop), mark)
+        assertEquals("还剩两拍的时候下一段到了", 2 * 960, mark.before)
+        assertEquals(2 * 960 + hop, mark.after)
+    }
+
+    @Test fun onlyWhatWasReallyAcceptedCounts() {
+        val mark = VoiceOutlet.QueueMark()
+        outlet.admit("旧")
+        repeat(4) { outlet.write("旧", FloatArray(hop), mark) }
+        outlet.write("旧", FloatArray(hop), mark)
+        assertEquals(4 * hop, mark.before)
+        assertEquals("环只有这么大，多的没收", ring.capacitySamples, mark.after)
+    }
+
+    /** 新旧两台同时在写：被拒的那台不能拿别人的水位当自己的，作废的旧话也不算新引擎的余量。 */
+    @Test fun aRefusedWriteReportsNoLevelAndVoidedAudioIsNotAReserve() {
+        val old = VoiceOutlet.QueueMark()
+        val fresh = VoiceOutlet.QueueMark()
+        outlet.admit("旧")
+        outlet.write("旧", FloatArray(hop), old)
+        outlet.admit("新")
+        assertEquals(hop, outlet.write("新", FloatArray(hop), fresh))
+        assertEquals("播放线程还没来得及丢，但那一截不会再播", 0, fresh.before)
+        assertEquals(hop, fresh.after)
+        assertEquals(VoiceOutlet.REFUSED, outlet.write("旧", FloatArray(hop), old))
+        assertEquals(VoiceOutlet.QueueMark.NONE, old.before)
+        assertEquals(VoiceOutlet.QueueMark.NONE, old.after)
+        assertEquals("旧的被拒不影响新的那份", hop, fresh.after)
+    }
+
     @Test fun aRealGapStillFadesOutAndIsCounted() {
         outlet.admit("旧")
         say("旧", 0.5f)

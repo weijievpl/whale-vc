@@ -2480,6 +2480,8 @@ class NativeRvcEngine(
                             inDropsCum = ringProbe?.inDrops() ?: 0L,
                             engineDropsCum = dropped,
                             overBudget = slow > blockMs,
+                            outBeforeMs = levelOf(written > 0) { it.outBeforeWriteMs() },
+                            outAfterMs = levelOf(written > 0) { it.outAfterWriteMs() },
                         )
                         // T-108 N2：候选算出的块把测量写进本代的预分配槽（零分配），控制线程每 ≤ 20 ms 读一次判失速；尾音块不计入性能窗。
                         val route = generator.route
@@ -2533,6 +2535,8 @@ class NativeRvcEngine(
                             inDropsCum = ringProbe?.inDrops() ?: 0L,
                             engineDropsCum = dropped,
                             overBudget = false,
+                            outBeforeMs = levelOf(routeSynth.hasOutput(id)) { it.outBeforeWriteMs() },
+                            outAfterMs = levelOf(routeSynth.hasOutput(id)) { it.outAfterWriteMs() },
                         )
                     } finally {
                         lease.release()
@@ -2817,6 +2821,10 @@ class NativeRvcEngine(
         return done
     }
 
+    /** T-215：这一段真写进了播放环，水位才是它的；没写（刚好停下、别的路已经送过）就是没有，不拿上一段的数顶。 */
+    private inline fun levelOf(sent: Boolean, read: (AudioTimelineTelemetry.RingProbe) -> Int): Int =
+        if (sent && ringProbe != null) read(ringProbe) else AudioTimelineTelemetry.UNMEASURED
+
     /** 静音块也要更新成品尾音：静音之后切角色时不会淡入一段更早的声音。 */
     private fun rememberOutputTail(pcm: FloatArray) = swapFade.remember(pcm)
 
@@ -2860,7 +2868,7 @@ class NativeRvcEngine(
                     // 【声学 B1】静音块也过后级：混响尾巴与压缩释放自然收尾，不在门限处被一刀切断。
                     if (detachedPostRack != null) detachedPostRack.processInPlace(output, output.size) else com.rvc.app.EchidnaRack.processPost(output, output.size)
                     rememberOutputTail(output)
-                    if (routeSynth.claim(seq)) onOutput(output)
+                    val sent = if (routeSynth.claim(seq)) onOutput(output) else 0
                     val t3 = System.nanoTime()
                     val lag = (t3 - tAvail) / 1_000_000
                     lastLagMs = lag
@@ -2890,6 +2898,8 @@ class NativeRvcEngine(
                         inDropsCum = ringProbe?.inDrops() ?: 0L,
                         engineDropsCum = dropped,
                         overBudget = false,
+                        outBeforeMs = levelOf(sent > 0) { it.outBeforeWriteMs() },
+                        outAfterMs = levelOf(sent > 0) { it.outAfterWriteMs() },
                     )
                 } finally {
                     blockOrder.finish()

@@ -273,6 +273,86 @@ class AudioTimelineTelemetryTest {
         assertTrue(summary.playback.adpfActiveNow)
     }
 
+    private fun AudioTimelineTelemetry.block(seq: Long, gate: Int, before: Int, after: Int) = recordBlock(
+        seq = seq, nowNanoTime = seq * 300_000_000L, gateCode = gate, decimUs = 0, hubertUs = 0, indexUs = 0, f0Us = 0, featUs = 0,
+        queueWaitUs = 0, synUs = 0, emitUs = 0, workMs = 90, blockBudgetMs = 300, monotonicLagMs = 100, legacyLagMs = 100, clockSkewMs = 0,
+        inFlight = 1, inRingMs = 0, outRingMs = after.coerceAtLeast(0), outUnderrunsCum = 0L, inOverrunsCum = 0L, inDropsCum = 0L,
+        engineDropsCum = 0L, overBudget = false, outBeforeMs = before, outAfterMs = after,
+    )
+
+    /** T-215：写前和写后各算各的。写前是 0 说明刚好用光，没写进去的那一段则根本没有这个数。 */
+    @Test
+    fun theReportKeepsTheLevelBeforeAndAfterEachWriteApart() {
+        val telemetry = AudioTimelineTelemetry(capacity = 16)
+        telemetry.beginSession(AudioTimelineTelemetry.SessionMeta(blockMs = 300), startNanoTime = 1L)
+        assertNull(telemetry.summary().queueBefore)
+        telemetry.block(1, AudioTimelineTelemetry.GATE_ACTIVE, before = 0, after = 300)
+        telemetry.block(2, AudioTimelineTelemetry.GATE_ACTIVE, before = 440, after = 740)
+        telemetry.block(3, AudioTimelineTelemetry.GATE_TAIL, before = 140, after = 440)
+        telemetry.block(4, AudioTimelineTelemetry.GATE_ACTIVE, before = AudioTimelineTelemetry.UNMEASURED, after = AudioTimelineTelemetry.UNMEASURED)
+        telemetry.block(5, AudioTimelineTelemetry.GATE_QUIET, before = 900, after = 1_200)
+        val s = telemetry.summary()
+        assertEquals(AudioTimelineTelemetry.QueueSpread(blocks = 3, least = 0, p5 = 0, p50 = 140, p95 = 140, most = 440), s.queueBefore)
+        assertEquals(AudioTimelineTelemetry.QueueSpread(blocks = 3, least = 300, p5 = 300, p50 = 440, p95 = 440, most = 740), s.queueAfter)
+        telemetry.recordPlaybackQuantum(ringUnderran = false, workUs = 1_000, gapUs = 20_000, outRingMs = 40)
+        val md = telemetry.formatMarkdownReport()
+        assertTrue(md, md.contains("写前 Qpre 最少/p5/p50/p95/最多=0/0/140/140/440ms（3 块） | 写后 Qpost 最少/p5/p50/p95/最多=300/300/440/440/740ms（3 块）"))
+        assertTrue(md.contains("| inR | Qpre | Qpost | und | drop |"))
+        assertTrue("第二块", md.contains(" | 0 | 440 | 740 | 0 | 0 |"))
+        assertTrue("没写进去的写成横线，不写成 0", md.contains(" | 0 | - | - | 0 | 0 |"))
+    }
+
+    /** T-215：只说「>35 ms 有 3 次」分不出是一分钟里的还是一秒里的；连着缺和零散缺也不是一回事。 */
+    @Test
+    fun lateBeatsComeWithADenominatorAndTheLongestRun() {
+        val telemetry = AudioTimelineTelemetry(capacity = 4)
+        telemetry.beginSession(AudioTimelineTelemetry.SessionMeta(blockMs = 300))
+        fun beat(gapUs: Int, dry: Boolean = false) =
+            telemetry.recordPlaybackQuantum(ringUnderran = dry, workUs = 1_000, gapUs = gapUs, outRingMs = 40)
+        beat(0)
+        repeat(4) { beat(20_000) }
+        beat(36_000, dry = true)
+        beat(20_000)
+        beat(40_000, dry = true)
+        beat(50_000, dry = true)
+        beat(20_000)
+        val pb = telemetry.summary().playback
+        assertEquals("第一拍前面没有上一拍", 9L, pb.gaps)
+        assertEquals(10L, pb.quanta)
+        assertEquals(3L, pb.gapOver35ms)
+        assertEquals(2, pb.gapOver35Run)
+        assertEquals(3L, pb.ringUnderruns)
+        assertEquals(2, pb.underrunRun)
+        val md = telemetry.formatMarkdownReport()
+        assertTrue(md, md.contains("拍间隔>35ms=3/9（33.33%，最多连着 2 次）"))
+        assertTrue(md.contains("OutputRing 欠载=3（最多连着 2 拍）"))
+
+        telemetry.reset()
+        beat(45_000, dry = true)
+        val fresh = telemetry.summary().playback
+        assertEquals("上一次变声没断完的那一串不能接着数", 1, fresh.gapOver35Run)
+        assertEquals(1, fresh.underrunRun)
+        assertEquals(1L, fresh.gaps)
+    }
+
+    /** 关着遥测的那一会儿放得好好的，只是没记：前后两次缺拍不能连成一串。 */
+    @Test
+    fun turningTelemetryOffBreaksTheRun() {
+        val telemetry = AudioTimelineTelemetry(capacity = 4)
+        fun late() = telemetry.recordPlaybackQuantum(ringUnderran = true, workUs = 1_000, gapUs = 40_000, outRingMs = 0)
+        late()
+        telemetry.enabled = false
+        telemetry.recordPlaybackQuantum(ringUnderran = false, workUs = 1_000, gapUs = 20_000, outRingMs = 40)
+        telemetry.enabled = true
+        late()
+        val pb = telemetry.summary().playback
+        assertEquals(2L, pb.gapOver35ms)
+        assertEquals(1, pb.gapOver35Run)
+        assertEquals(1, pb.underrunRun)
+        late()
+        assertEquals(2, telemetry.summary().playback.underrunRun)
+    }
+
     @Test
     fun markdownReportIncludesHardwareMetaClockSkewAndRecentTable() {
         val telemetry = AudioTimelineTelemetry(capacity = 8)

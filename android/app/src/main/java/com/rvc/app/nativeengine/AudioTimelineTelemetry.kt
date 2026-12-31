@@ -28,6 +28,10 @@ class AudioTimelineTelemetry(
     interface RingProbe {
         fun inRingMs(): Int
         fun outRingMs(): Int
+        /** T-215：这台引擎最近一段写进播放环之前，环里还排着多少毫秒；-1 = 那一段没写进去。 */
+        fun outBeforeWriteMs(): Int = UNMEASURED
+        /** T-215：写进去之后排着多少毫秒，等于写之前的加上这一段。 */
+        fun outAfterWriteMs(): Int = UNMEASURED
         fun outUnderruns(): Long
         fun inOverruns(): Long
         fun inDrops(): Long
@@ -119,6 +123,20 @@ class AudioTimelineTelemetry(
         outputSummary = provider
     }
 
+    /** T-215：Oboe 从想用到真在用走到了哪一步（变声会话登记，生成报告时才拼）。 */
+    @Volatile private var oboePath: () -> String = { "" }
+
+    fun updateOboePath(provider: () -> String) {
+        oboePath = provider
+    }
+
+    /** T-215：本机 AudioTrack 的有效缓冲和还没播的总量（变声会话登记，生成报告时才拼）。 */
+    @Volatile private var trackSummary: () -> String = { "" }
+
+    fun updateTrackSummary(provider: () -> String) {
+        trackSummary = provider
+    }
+
     /** T-205：后级机架在哪条线程上、一块要多久（变声会话登记，生成报告时才拼）。 */
     @Volatile private var rackSummary: () -> String = { "" }
 
@@ -197,6 +215,9 @@ class AudioTimelineTelemetry(
         val inDropsCum: Long,
         val engineDropsCum: Long,
         val overBudget: Boolean,
+        /** T-215：写进播放环之前、之后各排着多少；[UNMEASURED] = 这一段没写进去，或者没人报。 */
+        val outBeforeMs: Int = UNMEASURED,
+        val outAfterMs: Int = UNMEASURED,
     )
 
     private class BlockSlot {
@@ -224,6 +245,8 @@ class AudioTimelineTelemetry(
         var inDropsCum: Long = 0L
         var engineDropsCum: Long = 0L
         var overBudget: Boolean = false
+        var outBeforeMs: Int = UNMEASURED
+        var outAfterMs: Int = UNMEASURED
 
         fun snapshot(): BlockSample = BlockSample(
             seq = seq,
@@ -250,6 +273,8 @@ class AudioTimelineTelemetry(
             inDropsCum = inDropsCum,
             engineDropsCum = engineDropsCum,
             overBudget = overBudget,
+            outBeforeMs = outBeforeMs,
+            outAfterMs = outAfterMs,
         )
     }
 
@@ -267,6 +292,12 @@ class AudioTimelineTelemetry(
         val oboeFallbacks: Long,
         val oboeActiveNow: Boolean,
         val adpfActiveNow: Boolean,
+        /** T-215：量到了多少个拍间隔，[gapOver35ms] 的分母。每次开始的第一拍前面没有上一拍，不算。 */
+        val gaps: Long = 0L,
+        /** T-215：最多连着几个间隔都超过 35 ms。 */
+        val gapOver35Run: Int = 0,
+        /** T-215：最多连着几拍播放环都没给够。 */
+        val underrunRun: Int = 0,
     )
 
     data class CaptureStats(
@@ -282,6 +313,16 @@ class AudioTimelineTelemetry(
         val p95: Double,
         val p99: Double,
         val max: Double,
+    )
+
+    /** T-215：播放环的水位。余量看的是最少的那一头，所以和耗时用的 [Percentiles] 不是同一组数。 */
+    data class QueueSpread(
+        val blocks: Int,
+        val least: Int,
+        val p5: Int,
+        val p50: Int,
+        val p95: Int,
+        val most: Int,
     )
 
     data class Summary(
@@ -313,6 +354,9 @@ class AudioTimelineTelemetry(
         /** T-140：停顿之后第一块从录满到送出用了多久；醒得慢会在这里看出来。 */
         val wakeLagMs: Percentiles? = null,
         val wakeBlocks: Int = 0,
+        /** T-215：说话的那些块，写进播放环之前、之后各排着多少毫秒。 */
+        val queueBefore: QueueSpread? = null,
+        val queueAfter: QueueSpread? = null,
     )
 
     @Volatile var enabled: Boolean = true
@@ -352,6 +396,12 @@ class AudioTimelineTelemetry(
     @Volatile private var pbOboeFallbacks = 0L
     @Volatile private var pbOboeActive = false
     @Volatile private var pbAdpfActive = false
+    @Volatile private var pbGaps = 0L
+    @Volatile private var pbGapOver35Run = 0
+    @Volatile private var pbUnderrunRun = 0
+    // 正在连着的这一串，只有播放线程自己看。
+    private var pbGapStreak = 0
+    private var pbUnderrunStreak = 0
 
     @Volatile private var capSeq = 0L
     @Volatile private var capResetReq = 0L
@@ -441,6 +491,11 @@ class AudioTimelineTelemetry(
         pbOboeFallbacks = 0L
         pbOboeActive = false
         pbAdpfActive = false
+        pbGaps = 0L
+        pbGapOver35Run = 0
+        pbUnderrunRun = 0
+        pbGapStreak = 0
+        pbUnderrunStreak = 0
         pbResetSeen = req
     }
 
@@ -482,6 +537,8 @@ class AudioTimelineTelemetry(
         inDropsCum: Long,
         engineDropsCum: Long,
         overBudget: Boolean,
+        outBeforeMs: Int = UNMEASURED,
+        outAfterMs: Int = UNMEASURED,
     ) {
         if (!enabled) return
         val startNs = sessionStartNano
@@ -512,6 +569,8 @@ class AudioTimelineTelemetry(
             slot.inDropsCum = inDropsCum.coerceAtLeast(0L)
             slot.engineDropsCum = engineDropsCum.coerceAtLeast(0L)
             slot.overBudget = overBudget
+            slot.outBeforeMs = outBeforeMs.coerceAtLeast(UNMEASURED)
+            slot.outAfterMs = outAfterMs.coerceAtLeast(UNMEASURED)
 
             writeCursor = (writeCursor + 1) % capacity
             if (retainedCount < capacity) retainedCount++
@@ -543,7 +602,12 @@ class AudioTimelineTelemetry(
         oboeActive: Boolean = false,
         adpfActive: Boolean = false,
     ) {
-        if (!enabled) return
+        if (!enabled) {
+            // 关着的时候好好放过几拍也看不见，再打开不能接着数。
+            pbGapStreak = 0
+            pbUnderrunStreak = 0
+            return
+        }
         val safeWorkUs = workUs.coerceAtLeast(0)
         val safeGapUs = gapUs.coerceAtLeast(0)
         val safeOutRingMs = outRingMs.coerceAtLeast(0)
@@ -551,9 +615,20 @@ class AudioTimelineTelemetry(
         try {
             applyPlaybackResetIfRequested()
             pbQuanta++
-            if (ringUnderran) pbRingUnderruns++
+            if (ringUnderran) {
+                pbRingUnderruns++
+                if (++pbUnderrunStreak > pbUnderrunRun) pbUnderrunRun = pbUnderrunStreak
+            } else {
+                pbUnderrunStreak = 0
+            }
             if (safeWorkUs > 20_000) pbWorkOver20ms++
-            if (safeGapUs > 35_000) pbGapOver35ms++
+            if (safeGapUs > 0) pbGaps++
+            if (safeGapUs > 35_000) {
+                pbGapOver35ms++
+                if (++pbGapStreak > pbGapOver35Run) pbGapOver35Run = pbGapStreak
+            } else {
+                pbGapStreak = 0
+            }
             if (safeWorkUs > pbMaxWorkUs) pbMaxWorkUs = safeWorkUs
             if (safeGapUs > pbMaxGapUs) pbMaxGapUs = safeGapUs
             if (safeOutRingMs < pbMinOutRingMs) pbMinOutRingMs = safeOutRingMs
@@ -609,6 +684,9 @@ class AudioTimelineTelemetry(
                 oboeFallbacks = pbOboeFallbacks,
                 oboeActiveNow = pbOboeActive,
                 adpfActiveNow = pbAdpfActive,
+                gaps = pbGaps,
+                gapOver35Run = pbGapOver35Run,
+                underrunRun = pbUnderrunRun,
             )
             if ((s1 and 1L) == 0L && s1 == pbSeq) return pbWhole.keepNewest(s1, resets, stats)
             Thread.yield()
@@ -696,6 +774,8 @@ class AudioTimelineTelemetry(
             roomBlocksRecorded = room,
             wakeLagMs = percentiles(waking),
             wakeBlocks = waking.size,
+            queueBefore = spread(speechSamples.map { it.outBeforeMs }),
+            queueAfter = spread(speechSamples.map { it.outAfterMs }),
         )
     }
 
@@ -771,6 +851,10 @@ class AudioTimelineTelemetry(
                 .append(" earback=").append(meta.earbackEnabled)
                 .append(" inject=").append(meta.injectMode)
                 .append("(running=").append(meta.injectRunning).append(")\n")
+            val path = runCatching { oboePath() }.getOrDefault("")
+            if (path.isNotBlank()) sb.append("- Oboe 四步: ").append(path).append('\n')
+            val local = runCatching { trackSummary() }.getOrDefault("")
+            if (local.isNotBlank()) sb.append("- AudioTrack 缓冲: ").append(local).append('\n')
             val output = runCatching { outputSummary() }.getOrDefault("")
             if (output.isNotBlank()) sb.append("- Oboe 输出: ").append(output).append('\n')
             val keepAlive = runCatching { keepAliveSummary() }.getOrDefault("")
@@ -835,15 +919,19 @@ class AudioTimelineTelemetry(
             val pb = s.playback
             val cap = s.capture
             sb.append("- 播放拍数: ").append(pb.quanta)
-                .append(" | OutputRing 欠载=").append(pb.ringUnderruns)
+                .append(" | OutputRing 欠载=").append(pb.ringUnderruns).append("（最多连着 ").append(pb.underrunRun).append(" 拍）")
                 .append(" | AudioTrack 硬件欠载=").append(if (pb.audioTrackUnderruns >= 0) pb.audioTrackUnderruns else "未测")
                 .append(" | Oboe 短写=").append(pb.oboeShortfalls)
                 .append(" 回退=").append(pb.oboeFallbacks).append('\n')
             sb.append("- 播放抖动: work>20ms=").append(pb.workOver20ms)
-                .append(" | 拍间隔>35ms=").append(pb.gapOver35ms)
+                .append(" | 拍间隔>35ms=").append(pb.gapOver35ms).append('/').append(pb.gaps)
+                .append("（").append(if (pb.gaps > 0L) fmt(pb.gapOver35ms * 100.0 / pb.gaps, 2) + "%" else "未测")
+                .append("，最多连着 ").append(pb.gapOver35Run).append(" 次）")
                 .append(" | maxWork=").append(fmt1(pb.maxWorkUs / 1000.0)).append("ms")
                 .append(" | maxGap=").append(fmt1(pb.maxGapUs / 1000.0)).append("ms")
                 .append(" | outRing min/max=").append(pb.minOutRingMs).append('/').append(pb.maxOutRingMs).append("ms\n")
+            sb.append("- 播放环库存（说话的块）: 写前 Qpre ").append(spreadLine(s.queueBefore))
+                .append(" | 写后 Qpost ").append(spreadLine(s.queueAfter)).append('\n')
             sb.append("- 采集统计: reads=").append(cap.reads)
                 .append(" | short/zero=").append(cap.shortOrZeroReads)
                 .append(" | silentBlocks=").append(cap.silentBlocks)
@@ -853,8 +941,8 @@ class AudioTimelineTelemetry(
 
         if (s.recentBlocks.isNotEmpty()) {
             sb.append("\n## 3. 最近 ").append(s.recentBlocks.size).append(" 块时间线明细\n")
-            sb.append("| #seq | t(ms) | gate | hub | idx | f0 | feat | qWait | syn | emit | work/bud | monoLag | inR | outR | und | drop |\n")
-            sb.append("|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|\n")
+            sb.append("| #seq | t(ms) | gate | hub | idx | f0 | feat | qWait | syn | emit | work/bud | monoLag | inR | Qpre | Qpost | und | drop |\n")
+            sb.append("|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|\n")
             for (b in s.recentBlocks) {
                 sb.append("| ").append(b.seq)
                     .append(" | ").append(b.wallOffsetMs)
@@ -869,7 +957,8 @@ class AudioTimelineTelemetry(
                     .append(" | ").append(b.workMs).append('/').append(b.blockBudgetMs).append(if (b.overBudget) "!" else "")
                     .append(" | ").append(b.monotonicLagMs)
                     .append(" | ").append(b.inRingMs)
-                    .append(" | ").append(b.outRingMs)
+                    .append(" | ").append(cell(b.outBeforeMs))
+                    .append(" | ").append(cell(b.outAfterMs))
                     .append(" | ").append(b.outUnderrunsCum)
                     .append(" | ").append(b.inOverrunsCum + b.inDropsCum + b.engineDropsCum)
                     .append(" |\n")
@@ -882,6 +971,9 @@ class AudioTimelineTelemetry(
         private const val SNAPSHOT_RETRIES = 1_000
         private val EMPTY_PLAYBACK = PlaybackStats(0L, 0L, 0L, 0L, 0, 0, 0, 0, -1, 0L, 0L, false, false)
         private val EMPTY_CAPTURE = CaptureStats(0L, 0L, 0L, false, 0)
+
+        /** 没量到。不能写成 0：播放环真的空着也是 0。 */
+        const val UNMEASURED = -1
 
         const val DEFAULT_CAPACITY = 256
         const val MAX_CAPACITY = 4096
@@ -924,6 +1016,19 @@ class AudioTimelineTelemetry(
                 max = sorted.last(),
             )
         }
+
+        /** 没量到的块不算进去；一块都没有就是 null。 */
+        internal fun spread(values: List<Int>): QueueSpread? {
+            val sorted = values.filter { it != UNMEASURED }.sorted()
+            if (sorted.isEmpty()) return null
+            fun at(p: Double) = sorted[((sorted.size - 1) * p).toInt()]
+            return QueueSpread(sorted.size, sorted.first(), at(0.05), at(0.50), at(0.95), sorted.last())
+        }
+
+        private fun cell(ms: Int): String = if (ms == UNMEASURED) "-" else ms.toString()
+
+        private fun spreadLine(q: QueueSpread?): String =
+            if (q == null) "未测" else "最少/p5/p50/p95/最多=${q.least}/${q.p5}/${q.p50}/${q.p95}/${q.most}ms（${q.blocks} 块）"
 
         private fun appendMetricRow(sb: StringBuilder, name: String, pct: Percentiles?, digits: Int = 1) {
             if (pct == null) return

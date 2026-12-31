@@ -36,6 +36,18 @@ class LocalTrackWriterTest {
         assertEquals(0L, stats.droppedSamples)
     }
 
+    /** T-215：减去播放位置就是声卡里还有多少，所以只能数真写进去的。 */
+    @Test fun onlySamplesTheDeviceTookAreCountedAsWritten() {
+        val stats = LocalTrackWriter.Stats()
+        LocalTrackWriter.writeBlock(FakeSink(intArrayOf(960)), open, block(), 960, stats)
+        assertEquals(960L, stats.writtenSamples)
+        LocalTrackWriter.writeBlock(FakeSink(intArrayOf(320, 0)), open, block(), 960, stats)
+        assertEquals("丢掉的尾巴不算", 1_280L, stats.writtenSamples)
+        LocalTrackWriter.writeBlock(FakeSink(intArrayOf(-6)), open, block(), 960, stats)
+        LocalTrackWriter.writeBlock(FakeSink(intArrayOf(960)), LocalTrackWriter.Gate { false }, block(), 960, stats)
+        assertEquals("出错和静音都没写进去", 1_280L, stats.writtenSamples)
+    }
+
     @Test fun zeroProgressDropsTheTailAndCountsIt() {
         val sink = FakeSink(intArrayOf(320, 0))
         val stats = LocalTrackWriter.Stats()

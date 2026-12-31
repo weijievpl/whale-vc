@@ -29,6 +29,9 @@ object LocalTrackWriter {
     class Stats {
         @Volatile var shortWrites = 0L
             private set
+        /** T-215：一共写成了多少；减去声卡的播放位置就是它还没取走的。 */
+        @Volatile var writtenSamples = 0L
+            private set
         @Volatile var droppedSamples = 0L
             private set
         @Volatile var droppedBlocks = 0L
@@ -45,6 +48,7 @@ object LocalTrackWriter {
             private set
 
         internal fun onShort() { shortWrites++ }
+        internal fun onWritten(samples: Int) { writtenSamples += samples }
         internal fun onError(code: Int) { errors++; lastError = code }
         internal fun onDropped(samples: Int) { droppedSamples += samples; droppedBlocks++ }
         internal fun onBlockDone(progressed: Boolean) {
@@ -81,6 +85,7 @@ object LocalTrackWriter {
             offset += minOf(n, total - offset)
             if (offset < total) stats.onShort()
         }
+        stats.onWritten(offset)
         if (offset < total) stats.onDropped(total - offset)
         stats.onBlockDone(progressed = offset > 0 || total == 0)
         return offset
