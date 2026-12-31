@@ -564,7 +564,7 @@ private fun WorkshopVoiceRow(vm: RvcViewModel, role: RoleInfo?, avatarRevision: 
                 val formant = VoiceParamText.parse(formantText, VoiceParamDefaults.FORMANT)
                 Text(
                     text = BusHomeCopy.paramsLine(pitch, idx, rms) + (if (role.indexed) " · 辅音保护 ${VoiceParamText.format(prot)}" else "") +
-                        if (formant != 0f) " · 共振峰 ${BusHomeCopy.signedTenths(formant)}" else "",
+                        if (formant != 0f) " · 共振峰 ${BusHomeCopy.signedHundredths(formant)}" else "",
                     fontSize = WhaleType.Caption,
                     color = GlassPalette.Ink2,
                     style = WhaleType.Tabular,

@@ -57,7 +57,7 @@ class HotSwapLiveParamsTest {
         val vm = src("RvcViewModel.kt")
         val switch = vm.substringAfter("restoreParams(id)\n        if (AppAudioPreview.isRunning()) {").substringBefore("if (!accepted)")
         assertTrue("切换时把恢复出的参数随请求带下去", switch.contains("val restored = params()") &&
-            switch.contains("selected.dir, restored.key, restored.rms, restored.idx, restored.prot,"))
+            switch.contains("requestNativeRoleHotSwap(selected.dir, restored)"))
 
         val preview = src("AppAudioPreview.kt").substringAfter("fun requestNativeRoleHotSwap(").substringBefore("\n    }\n")
         // T-116 P2-A1：请求同时带上本角色的音域快照（C2 / 参考音高 / 声纹），与参数一起冻结。

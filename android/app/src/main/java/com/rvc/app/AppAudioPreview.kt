@@ -379,16 +379,11 @@ object AppAudioPreview {
      */
     fun requestNativeRoleHotSwap(
         roleDir: java.io.File,
-        key: Int,
-        rms: Float,
-        indexRate: Float,
-        protect: Float,
-        formant: Float,
+        params: com.rvc.app.nativeengine.LiveVoiceParams,
         onFallback: (String) -> Unit,
     ): Boolean {
         val engine = activeNativeEngine?.takeIf { it.running } ?: return false
         // 审查 B01：新角色恢复出的参数随新生成器同一切换点生效，不再沿用旧角色的快照。
-        val params = com.rvc.app.nativeengine.LiveVoiceParams.clamped(key.toFloat(), indexRate, rms, protect, formant)
         // T-116 P2-A1：音域映射、参考音高与声纹取本角色已发布的快照，和参数、生成器一起生效；加载期间旧角色不受影响。
         return engine.requestRoleHotSwap(roleDir, params, com.rvc.app.audio.PitchRangeSession.forRole(roleDir)) { reason ->
             if (activeNativeEngine === engine && engine.running) {
@@ -407,19 +402,14 @@ object AppAudioPreview {
      * 下一块开始生效，不重启试听。[roleDir] 是这组参数所属的角色：它还在加载时随它一起生效。
      * 返回 false 表示引擎还没就绪（先记住，就绪后补送），或引擎里已经不是这个角色。
      */
-    fun updateLiveParams(roleDir: java.io.File?, key: Int, rms: Float, indexRate: Float, protect: Float, formant: Float): Boolean {
-        val params = com.rvc.app.nativeengine.LiveVoiceParams.clamped(key.toFloat(), indexRate, rms, protect, formant)
+    fun updateLiveParams(roleDir: java.io.File?, params: com.rvc.app.nativeengine.LiveVoiceParams): Boolean {
         return startupParams.offer(roleDir to params) { (dir, latest) -> activeNativeEngine?.takeIf { it.running }?.updateLiveParams(dir, latest) }
     }
 
     fun start(
         context: Context,
         core: RvcCore,
-        key: Int,
-        rms: Float,
-        indexRate: Float,
-        protect: Float,
-        formant: Float,
+        params: com.rvc.app.nativeengine.LiveVoiceParams,
         roleDir: String?,
         timeline: com.rvc.app.nativeengine.StartTimeline,
         /** T-187：手机跟不跟得上、让出了什么，说给界面听。 */
@@ -598,14 +588,6 @@ object AppAudioPreview {
                     tier = tier,
                     modelStore = NativeModelStore(),
                     f0Kind = f0Kind,
-                    pitchShift = key.toFloat(),
-                    // P2-13：检索率与音量包络使用 UI 传入的真实值（不再写死）。
-                    indexRate = indexRate.coerceIn(0f, 1f),
-                    protect = protect.coerceIn(0f, 0.5f),
-                    rmsMix = rms.coerceIn(0f, 1f),
-                    formantShift = formant.coerceIn(
-                        -com.rvc.app.nativeengine.VoiceParamDefaults.FORMANT_LIMIT, com.rvc.app.nativeengine.VoiceParamDefaults.FORMANT_LIMIT,
-                    ),
                     backend = backend,
                     splice = splice,
                     qnnContext = if (backend == NativeEngineConfig.BackendPreference.QNN) context.applicationContext else null,
@@ -614,7 +596,7 @@ object AppAudioPreview {
                         core.prefs.getBoolean(com.rvc.app.nativeengine.LivePrecisionPolicy.KEY, false), backend,
                     ),
                     roleRange = com.rvc.app.audio.PitchRangeSession.forRole(selectedRoleDir),
-                )
+                ).with(params)
                 class LiveRingProbe(private val mark: VoiceOutlet.QueueMark) : AudioTimelineTelemetry.RingProbe {
                     override fun inRingMs(): Int = tripleSession.input.bufferedMs(INPUT_RATE)
                     override fun outRingMs(): Int = tripleSession.output.bufferedMs(OUTPUT_RATE)
@@ -1107,9 +1089,8 @@ object AppAudioPreview {
                     override fun create(lighter: Boolean): NativeRvcEngine = engineFor(
                         config.copy(
                             roleDir = dir, tier = if (lighter) NativeEngineConfig.Tier.POWER_SAVE else tier, f0Kind = f0,
-                            pitchShift = voice.pitchShift, indexRate = voice.indexRate, protect = voice.protect, rmsMix = voice.rmsMix,
-                            formantShift = voice.formantShift, roleRange = com.rvc.app.audio.PitchRangeSession.forRole(dir),
-                        ),
+                            roleRange = com.rvc.app.audio.PitchRangeSession.forRole(dir),
+                        ).with(voice),
                         com.rvc.app.nativeengine.StartTimeline(),
                     )
 

@@ -6,6 +6,7 @@ package com.rvc.app.nativeengine
 
 import com.rvc.app.audio.PitchRangeMapper
 import com.rvc.app.audio.RoleRange
+import com.rvc.app.audio.VitalityPlan
 
 /**
  * T-116 P2-A1：一个角色此刻对声音生效的全部取值（不可变）——五项参数、C2 音域映射、D1 驱动与它们的修订号。
@@ -18,6 +19,10 @@ internal class RoleVoice(
     val driver: AdaptiveFrameDriver?,
     /** [RoleRange.rev]：同一角色迟到的旧音域快照不得覆盖新的。 */
     val rangeRev: Long,
+    /** T-217：说话人自己的音高中位；换参数时沿用。 */
+    val speakerHz: Float? = null,
+    /** T-217：活力怎么算；null = 没开，或者现在算不了。参数、音域、声纹任何一样变了都重新算。 */
+    val vitality: VitalityPlan? = null,
 )
 
 /** 跟着一个生成器会话走的快照格：只有 [RoleVoiceBoard] 写，特征线程只做一次 volatile 读。 */
@@ -35,6 +40,8 @@ internal class RoleVoiceCell(val roleKey: String, initial: RoleVoice) {
  * 因此落地时天然以用户最后一次操作为准。写者（UI、加载、切换点）用一把短锁串行，驱动在锁外预建。
  */
 internal class RoleVoiceBoard(
+    /** C2 音域映射开着没有：关了，活力就不看角色的音域。 */
+    private val rangeOn: () -> Boolean = { true },
     /** 按角色中心与快照键建一只新驱动；D1 关闭时返回 null。 */
     private val newDriver: (centerHz: Float, snapshotKey: String) -> AdaptiveFrameDriver?,
 ) {
@@ -44,6 +51,9 @@ internal class RoleVoiceBoard(
 
     /** 当前生效角色的音域映射（报告用）。 */
     val activeRange: PitchRangeMapper.Config? get() = active?.value?.range
+
+    /** 当前生效角色的整份取值（报告用）。 */
+    val activeVoice: RoleVoice? get() = active?.value
 
     /** 当前生效角色的参数（报告用）。 */
     val activeParams: LiveVoiceParams? get() = active?.value?.params
@@ -75,7 +85,7 @@ internal class RoleVoiceBoard(
             val cell = active?.takeIf { it.roleKey == roleKey } ?: return false
             pending = null
             val now = cell.value
-            cell.value = RoleVoice(params, now.range, now.driver, now.rangeRev)
+            cell.value = voice(params, now.range, now.driver, now.rangeRev, now.speakerHz)
         }
         if (range != null) updateRange(range)
         return true
@@ -93,7 +103,7 @@ internal class RoleVoiceBoard(
     fun updateParams(roleKey: String?, params: LiveVoiceParams): Boolean = synchronized(lock) {
         val cell = cellFor(roleKey) ?: return false
         val now = cell.value
-        cell.value = RoleVoice(params, now.range, now.driver, now.rangeRev)
+        cell.value = voice(params, now.range, now.driver, now.rangeRev, now.speakerHz)
         true
     }
 
@@ -110,7 +120,7 @@ internal class RoleVoiceBoard(
             val now = cell.value
             if (range.rev < now.rangeRev) return false
             val driver = if (now.driver?.snapshotKey == key) now.driver else prebuilt ?: newDriver(center(range), key)
-            cell.value = RoleVoice(now.params, range.config, driver, range.rev)
+            cell.value = voice(now.params, range.config, driver, range.rev, range.speakerHz)
         }
         return true
     }
@@ -124,7 +134,13 @@ internal class RoleVoiceBoard(
         range?.takeIf { it.roleKey == roleKey } ?: RoleRange(roleKey)
 
     private fun build(params: LiveVoiceParams, range: RoleRange): RoleVoice =
-        RoleVoice(params, range.config, newDriver(center(range), driverKey(range)), range.rev)
+        voice(params, range.config, newDriver(center(range), driverKey(range)), range.rev, range.speakerHz)
+
+    private fun voice(params: LiveVoiceParams, range: PitchRangeMapper.Config?, driver: AdaptiveFrameDriver?, rev: Long, speakerHz: Float?): RoleVoice =
+        RoleVoice(
+            params, range, driver, rev, speakerHz,
+            VitalityPlan.of(params.vitality, params.pitchShift, speakerHz, if (rangeOn()) range else null),
+        )
 
     private fun center(range: RoleRange): Float = RoleCenterPolicy.center(range.roleRefHz, range.config?.roleCenterHz)
 

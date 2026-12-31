@@ -96,6 +96,8 @@ data class RoleRange(
     val roleRefHz: Float? = null,
     val profileRev: String? = null,
     val rev: Long = 0L,
+    /** T-217：说话人自己的音高中位（声纹里的）；null = 没有声纹。 */
+    val speakerHz: Float? = null,
 )
 
 /**
@@ -113,8 +115,8 @@ object PitchRangeSession {
 
     /** 发布 [roleDir] 的新快照；没有选中角色时清空并返回 null。 */
     @Synchronized
-    fun publish(roleDir: java.io.File?, config: PitchRangeMapper.Config?, roleRefHz: Float?, profileRev: String?): RoleRange? {
-        latest = roleDir?.let { RoleRange(keyOf(it), config, roleRefHz, profileRev, ++serial) }
+    fun publish(roleDir: java.io.File?, config: PitchRangeMapper.Config?, roleRefHz: Float?, profileRev: String?, speakerHz: Float? = null): RoleRange? {
+        latest = roleDir?.let { RoleRange(keyOf(it), config, roleRefHz, profileRev, ++serial, speakerHz) }
         return latest
     }
 

@@ -575,8 +575,8 @@ internal fun VoiceParamsSheet(vm: RvcViewModel, roleName: String, onDismiss: () 
             WhaleParamLine("音调", IDLE_PARAM, note = "这个音色不能移调，语调由它自己决定")
         }
         // T-133：声道粗细。作用在合成好的声音上，和音高无关，没有音高的模型也能用。
-        WhaleParamLine("共振峰", BusHomeCopy.signedTenths(formantValue), note = "声道粗细，正数更细更亮")
-        WhaleSlider("共振峰", formantValue, "${BusHomeCopy.signedTenths(formantValue)} 半音", -formantLimit..formantLimit, { vm.setDebugFormant(VoiceParamText.format(it, 1)) }, step = .1f)
+        WhaleParamLine("共振峰", BusHomeCopy.signedHundredths(formantValue), note = "声道粗细，正数更细更亮")
+        WhaleSlider("共振峰", formantValue, "${BusHomeCopy.signedHundredths(formantValue)} 半音", -formantLimit..formantLimit, { vm.setDebugFormant(VoiceParamText.formant(it)) }, step = VoiceParamText.FORMANT_STEP)
         WhaleParamLine("音量比", BusHomeCopy.percent(rmsValue), note = "越低越跟着你的轻重")
         WhaleSlider("音量比", rmsValue, BusHomeCopy.percent(rmsValue), 0f..1f, { vm.setDebugRms(VoiceParamText.format(it)) }, step = .01f)
         if (voice?.indexed != false) {

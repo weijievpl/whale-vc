@@ -171,6 +171,20 @@ internal class RackDesk(
         offerUndo(point, spot, text)
     }
 
+    /** T-217：整台换掉（麦克风那一头还是现在的）。[before] 是之后点「去闷」关掉时回到哪一份。 */
+    fun wear(next: EchidnaRack.Params, before: EchidnaRack.Params? = null) {
+        cancel()
+        dropUndo()
+        store(next.withMicOf(rack), before?.withMicOf(rack))
+    }
+
+    /** T-217：不要自己的那份了，跟着默认走。本来就没有自己的一份，什么都不做。 */
+    fun follow() {
+        cancel()
+        dropUndo()
+        if (noteOf(voice) != null) release()
+    }
+
     fun pick(preset: RackPreset) {
         if (preset == RackPreset.CLEAR && !clearOn(rack)) clear(true) else edit(preset::on)
     }

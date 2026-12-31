@@ -88,7 +88,7 @@ class AcousticHandoverTest {
         val feature = src("nativeengine/NativeRvcEngine.kt").substringAfter("fun submitHop(").substringAfter("featExec.execute {").substringBefore("synExec.execute {")
         val update = feature.indexOf("speechMasks.update(prosody, transientGuard, f0, frameLowEnergy, frameEnergy, win48, UPP, prosodyCounters)")
         assertTrue("掩码在进入有原特征的分支之前算好", update in 0 until feature.indexOf("hubOut.raw?.let { raw ->"))
-        assertTrue("C3 开着就算，不看检索", feature.contains("if (hubOut.raw != null || formantShift) {\n                    speechMasks.update("))
+        assertTrue("C3 开着就算，不看检索", feature.contains("if (hubOut.raw != null || formantShift || lively) {\n                    speechMasks.update("))
         assertTrue("C3 判定不再附带有没有原特征的条件", feature.contains("whisper = if (prosody) speechMasks.whisper else null,") &&
             feature.contains("transient = if (transientGuard) speechMasks.transient else null,"))
     }

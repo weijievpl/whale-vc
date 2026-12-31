@@ -180,7 +180,7 @@ class TuningAdvisorTest {
         val advice = advise(98f, 210f)
         val lively = advice.tunings.getValue(Flavor.LIVELY)
         assertEquals("98 Hz 到 210 Hz", 13, lively.pitch)
-        assertEquals("移调 +13 · 共振峰 +0.6 · 噪声门 -32 dB", lively.line())
+        assertEquals("移调 +13 · 共振峰 +0.60 · 噪声门 -32 dB", lively.line())
         assertEquals("从跨性别甜点出发", ModelVoiceCard.CROSS_GENDER.indexRate * 0.6f, lively.index, 1e-6f)
         assertFalse("不压缩，轻重都留着", lively.rack.compOn || lively.rack.eqOn)
         val bright = advice.tunings.getValue(Flavor.BRIGHT)
@@ -188,7 +188,7 @@ class TuningAdvisorTest {
         assertEquals("目标是女声，低频可以收高一点", 110f, bright.rack.highpassHz, 0f)
         assertEquals("低音目标不切自己的基频", 80f, advise(210f, 115f).tunings.getValue(Flavor.BRIGHT).rack.highpassHz, 0f)
         val singing = advice.tunings.getValue(Flavor.SINGING)
-        assertEquals("移调 +12 · 共振峰 +0.6 · 噪声门关", singing.line())
+        assertEquals("移调 +12 · 共振峰 +0.60 · 噪声门关", singing.line())
         assertTrue(singing.rack.reverbOn && !singing.rack.gateOn)
         assertEquals("门关着也记下算好的门限", -32f, singing.rack.gateThresholdDb, 0f)
     }
@@ -200,6 +200,7 @@ class TuningAdvisorTest {
                 val what = "$kind $user→$target $flavor $t"
                 assertTrue(what, t.pitch in -24..24 && t.index in 0f..1f && t.protect in 0f..0.45f && t.rms in 0f..1f)
                 assertTrue(what, abs(t.formant) <= VoiceParamDefaults.FORMANT_LIMIT)
+                assertTrue("推荐的共振峰已经按移调算过：$what", t.formantExact && t.vitality == null)
                 assertTrue(what, t.rack.gateThresholdDb in -60f..-20f && t.rack.masterEnabled)
                 assertTrue(what, EchidnaRackPresets.validate(EchidnaRackPresets.Preset(EchidnaRackPresets.Id.CLEAN, flavor.title, t.rack, 2f)))
             }

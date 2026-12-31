@@ -44,6 +44,9 @@ data class NativeEngineConfig(
     val rmsMix: Float = VoiceParamDefaults.RMS_MIX,
     /** T-133：共振峰偏移（半音，±[VoiceParamDefaults.FORMANT_LIMIT]）；0 = 不处理。 */
     val formantShift: Float = VoiceParamDefaults.FORMANT,
+    /** T-217：语调活力与共振峰的补偿方式，见 [LiveVoiceParams]。 */
+    val vitality: Int = 0,
+    val formantExact: Boolean = false,
     /** 相位锁定：把生成器 l_sin_gen 的初相换成 ph0 输入（MicMask 默认开）。 */
     val phaseLock: Boolean = true,
     /** true = 特征与合成串行（等这块合成完才接下一块）；false = 两段并行流水。 */
@@ -67,6 +70,12 @@ data class NativeEngineConfig(
     /** T-116 P2-A1：本角色的音域快照（C2 映射、参考音高、声纹修订）；引擎启动时冻结，之后只随角色更新。 */
     val roleRange: com.rvc.app.audio.RoleRange? = null,
 ) {
+    /** 换上一套音色参数，其余不动；和 [LiveVoiceParams.from] 互为反向，实时、文件、试衣间都从这里进引擎。 */
+    fun with(voice: LiveVoiceParams): NativeEngineConfig = copy(
+        pitchShift = voice.pitchShift, indexRate = voice.indexRate, rmsMix = voice.rmsMix, protect = voice.protect,
+        formantShift = voice.formantShift, vitality = voice.vitality, formantExact = voice.formantExact,
+    )
+
     /**
      * 档位（MicMask LiveRvc.kt:82-100 同构；blockMs = block×10，blockSamples = block×480）。
      * 解码的 [len] 帧依次是：丢掉的 [cut]、播出的 [block]、和下一块淡化用的 [NativeRvcEngine.XF_FR]、丢掉的 [ahead]。
@@ -116,6 +125,7 @@ data class NativeEngineConfig(
         require(protect in 0f..0.5f) { "protect 须在 0..0.5 内（0.5 = 关闭）" }
         require(rmsMix in 0f..1f) { "rmsMix 须在 0..1 内（1 = 直通）" }
         require(formantShift in -VoiceParamDefaults.FORMANT_LIMIT..VoiceParamDefaults.FORMANT_LIMIT) { "formantShift 须在 ±2 半音内" }
+        require(vitality in 0..com.rvc.app.audio.VitalityCurve.FULL) { "vitality 须在 0..100 内" }
         require(featThreads in 0..8 && synThreads in 0..8) { "线程数须为 0（自适应）或 1..8" }
         require(backend != BackendPreference.QNN || qnnContext != null) { "backend=QNN 时须传 qnnContext" }
         GeneratorSelection.admissible(purpose, precision, backend)?.let { throw IllegalArgumentException(it) }

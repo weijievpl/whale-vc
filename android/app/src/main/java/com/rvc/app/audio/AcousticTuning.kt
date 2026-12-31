@@ -117,6 +117,10 @@ object AcousticTuning {
         uvb: String = "",
         /** T-140 #6：起疑去听了几块、认定真跳了几处。 */
         octaveLabel: String = "",
+        /** T-217：C3 对这个音色叠不叠。 */
+        formantExact: Boolean = false,
+        /** T-217：语调活力的强度与用量。 */
+        vitality: String = "",
     ): String = buildString {
         append("A2 F0 后处理=").append(if (switches.f0Refine) "开" else "关（对照）")
         if (switches.f0Refine) {
@@ -135,7 +139,8 @@ object AcousticTuning {
         append(" | A5 按帧检索保护=").append(if (switches.frameWeights) "开" else "关（对照）")
         append(" | B1 后级机架=").append(if (switches.postRack) "开（EQ / 压缩 / 混响在变声后）" else "关（对照：全部在变声前）")
         append(" | C2 音域映射=").append(PitchRangeSession.summary(switches.rangeMap, range))
-        append(" | C3 共振峰偏移=").append(formantLabel(formantSt, switches.formantShift))
+        append(" | C3 共振峰偏移=").append(formantLabel(formantSt, switches.formantShift && !formantExact))
+        if (vitality.isNotBlank()) append(" | 语调活力=").append(vitality)
         append(" | D1 动态磨合=").append(if (switches.tracker) trackerLabel.ifBlank { "开" } else "关")
         append(" | D2 语气保留=").append(if (switches.prosody) prosodyLabel.ifBlank { "开" } else "关（对照）")
         if (switches.f0Refine) append(" | 八度听原声=").append(if (switches.octaveEar) octaveLabel.ifBlank { "开" } else "关（对照：邻帧多数票）")
@@ -148,7 +153,7 @@ object AcousticTuning {
 
     /** 滑杆与自动补偿可以同时有，报告里分开写。 */
     private fun formantLabel(sliderSt: Float, auto: Boolean): String = listOfNotNull(
-        if (sliderSt != 0f) String.format(java.util.Locale.US, "滑杆 %+.1f 半音", sliderSt) else null,
+        if (sliderSt != 0f) String.format(java.util.Locale.US, "滑杆 %+.2f 半音", sliderSt) else null,
         if (auto) "自动补偿（移调 × 0.3，±3 半音内）" else null,
     ).joinToString(" + ").ifEmpty { "关" }
 }

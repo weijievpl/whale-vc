@@ -27,11 +27,15 @@ internal data class Tuning(
     val rms: Float,
     val formant: Float,
     val rack: EchidnaRack.Params,
+    /** T-217：[formant] 就是最终的量，开发者开关「按移调自动补偿」不再往上叠。点了推荐或档位的都是。 */
+    val formantExact: Boolean = false,
+    /** T-217：语调活力 0–100；null = 套用时不动它。 */
+    val vitality: Int? = null,
 ) {
     /** 套用之前就能看见的三个数。 */
     fun line(): String = listOfNotNull(
         pitch?.let { "移调 ${BusHomeCopy.signed(it)}" },
-        "共振峰 ${BusHomeCopy.signedTenths(formant)}",
+        "共振峰 ${BusHomeCopy.signedHundredths(formant)}",
         if (rack.gateOn) "噪声门 ${rack.gateThresholdDb.roundToInt()} dB" else "噪声门关",
     ).joinToString(" · ")
 }
@@ -168,7 +172,7 @@ internal object TuningAdvisor {
         val doors = EchidnaRack.Params(gateOn = gate.open, gateThresholdDb = gate.thresholdDb)
         return when (flavor) {
             Flavor.LIVELY -> Tuning(
-                pitch, hundredths(card.indexRate * 0.6f), min(card.protect, 0.25f), min(card.rmsMix, 0.25f), formantFor(pitch), doors,
+                pitch, hundredths(card.indexRate * 0.6f), min(card.protect, 0.25f), min(card.rmsMix, 0.25f), formantFor(pitch), doors, formantExact = true,
             )
             Flavor.BRIGHT -> {
                 val bright = EchidnaRackPresets.all.first { it.id == EchidnaRackPresets.Id.M2F }.params
@@ -179,6 +183,7 @@ internal object TuningAdvisor {
                         highpassHz = if (targetHz >= FEMALE_HZ) bright.highpassHz else doors.highpassHz,
                         gateOn = doors.gateOn, gateThresholdDb = doors.gateThresholdDb,
                     ),
+                    formantExact = true,
                 )
             }
             Flavor.SINGING -> {
@@ -191,6 +196,7 @@ internal object TuningAdvisor {
                         compOn = true, compThresholdDb = -22f, compRatio = 2f, compMakeupDb = 1.5f,
                         reverbOn = true, reverbWetPercent = 10f,
                     ),
+                    formantExact = true,
                 )
             }
         }
