@@ -48,11 +48,12 @@ class BusHomeVisualGuardTest {
     }
 
     @Test fun controlsExposeRealSemantics() {
-        assertTrue(bus.contains(".toggleable(value = earbackEnabled, role = Role.Switch)"))
+        assertTrue(bus.contains(".toggleable(value = earbackEnabled, interactionSource = press, indication = LocalIndication.current, role = Role.Switch)"))
         assertTrue(bus.contains("this.role = Role.Tab; this.selected = selected"))
         assertTrue(bus.contains("onClickLabel = if (running) \"停止变声\" else if (curRole == null) \"打开音色库\" else \"开始变声\""))
         assertTrue(bus.contains("onClickLabel = \"打开音色库\""))
-        assertEquals(2, Regex("heightIn\\(min = BusHomeGeometry\\.TOUCH_TARGET_DP\\.dp\\)").findAll(bus).count())
+        assertEquals("耳返行按列表行的高度", 1, Regex("heightIn\\(min = WhaleGroupPolicy\\.ROW_MIN_HEIGHT_DP\\.dp\\)").findAll(bus).count())
+        assertEquals("速切胶囊占 40dp，热区由 Compose 补到 48dp", 1, Regex("heightIn\\(min = WhaleDialogPolicy\\.SLOT_DP\\.dp\\)").findAll(bus).count())
     }
 
     /** 视觉改版不得丢任何真实能力（零假按钮）。 */

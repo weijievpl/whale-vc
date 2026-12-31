@@ -352,7 +352,7 @@ private fun EnrollProgress(stage: EnrollStage, progress: FloatState) {
             EnrollStage.ANALYZING -> OwnerGateCopy.ANALYZING
             else -> prompt
         },
-        Modifier.fillMaxWidth().heightIn(min = 76.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).semantics { liveRegion = LiveRegionMode.Polite },
         fontSize = WhaleType.Headline,
         color = GlassPalette.Ink,
         fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),

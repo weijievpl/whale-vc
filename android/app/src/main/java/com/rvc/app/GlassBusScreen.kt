@@ -18,6 +18,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -353,7 +354,7 @@ fun GlassBusScreen(
                                     )
                                 }
 
-                                // ---- 56dp 一键变声核心主按钮 ----
+                                // ---- 一键变声核心主按钮 ----
                                 val goInteraction = remember { MutableInteractionSource() }
                                 Row(
                                     modifier = Modifier
@@ -380,7 +381,7 @@ fun GlassBusScreen(
                                                 vm.postNotice("需要麦克风权限才能启动变声，请前往系统设置开启")
                                             }
                                         }
-                                        .padding(horizontal = 16.dp),
+                                        .padding(horizontal = 14.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -442,15 +443,16 @@ fun GlassBusScreen(
                                     .frostRim(earShape)
                                     .border(1.dp, GlassPalette.busToggleRowRim(earbackEnabled), earShape),
                             ) {
+                                val press = remember { MutableInteractionSource() }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(min = BusHomeGeometry.TOUCH_TARGET_DP.dp)
-                                        .toggleable(value = earbackEnabled, role = Role.Switch) { on ->
+                                        .heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
+                                        .toggleable(value = earbackEnabled, interactionSource = press, indication = LocalIndication.current, role = Role.Switch) { on ->
                                             haptics.toggled(on)
                                             toggleEarback()
                                         }
-                                        .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 8.dp),
+                                        .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = WhaleGroupPolicy.ROW_PADDING_V_DP.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -469,7 +471,7 @@ fun GlassBusScreen(
                                     // 【第四波 8a】统一改用全 App 共用的 GlassSwitch；整行仍是读屏的唯一开关，
                                     // 开关本身对读屏隐藏，避免同一功能被朗读两次。
                                     Box(Modifier.clearAndSetSemantics { }) {
-                                        GlassSwitch(on = earbackEnabled, onChange = { toggleEarback() })
+                                        GlassSwitch(on = earbackEnabled, press = press, onChange = null)
                                     }
                                 }
                                 AnimatedVisibility(
@@ -524,7 +526,7 @@ fun GlassBusScreen(
                                     )
                                     Row(
                                         modifier = Modifier
-                                            .heightIn(min = BusHomeGeometry.TOUCH_TARGET_DP.dp)
+                                            .heightIn(min = WhaleDialogPolicy.SLOT_DP.dp)
                                             .clip(chipShape)
                                             .background(GlassPalette.busRoleChipBg(selected))
                                             .border(if (selected) 1.dp else .8.dp, GlassPalette.busRoleChipRim(selected), chipShape)
@@ -533,8 +535,8 @@ fun GlassBusScreen(
                                                 haptics.picked(already = selected)
                                                 vm.pickVoice(role.modelId)
                                             }
-                                            // 24dp 记号在 48dp 胶囊里上下各空 12dp，左侧同样空 12dp 才同心。
-                                            .padding(start = 12.dp, end = 16.dp),
+                                            // 24dp 记号在 40dp 胶囊里上下各空 8dp，左侧同样空 8dp 才同心。
+                                            .padding(start = 8.dp, end = 14.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
@@ -663,9 +665,9 @@ private fun BusLiveWaveAndMeters(
         modeLabelColor = if (scopeModeAlert) GlassPalette.DangerInk else null,
         modifier = Modifier
             .fillMaxWidth()
-            .height(88.dp),
+            .height(76.dp),
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         BusMeter("输入", inputDb, history, drawTick, running, false, Modifier.weight(1f))
         BusMeter("输出", outputDb, history, drawTick, running, true, Modifier.weight(1f))
     }
@@ -715,12 +717,12 @@ private fun BusSignalChainCard(
     Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(BusHomeGeometry.CARD_PADDING_DP.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
                     text = "信号链路",
@@ -784,7 +786,7 @@ private fun BusLiveTelemetryCard(
                 Modifier.fillMaxWidth()
                     .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp)
                     .padding(bottom = BusHomeGeometry.CARD_PADDING_DP.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 // T-111：三个读数等分一行、数字等宽；数值跳动只在自己的格子里变，不再推着旁边的字左右抖。
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -858,7 +860,7 @@ private fun EngineModeLine(mode: String?, ctxOk: String?, failReason: String?) {
         modifier = Modifier
             .fillMaxWidth()
             .background(GlassPalette.wellBackground())
-            .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
+            .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -895,7 +897,7 @@ private val ActionMarkDraw: CacheDrawScope.(ActionMark) -> DrawResult = { mark -
 /** 播放/停止向量图标 */
 @Composable
 private fun BusActionGlyph(running: Boolean, color: Color) {
-    Spacer(Modifier.size(16.dp).drawCached(ActionMark(running, color), ActionMarkDraw))
+    Spacer(Modifier.size(14.dp).drawCached(ActionMark(running, color), ActionMarkDraw))
 }
 
 /** 电平表单元：标签 + 等宽数字 dB（4Hz 叶子文本，靠右对齐）+ 16 段 LED 玻璃槽（绘制阶段 20Hz）。 */

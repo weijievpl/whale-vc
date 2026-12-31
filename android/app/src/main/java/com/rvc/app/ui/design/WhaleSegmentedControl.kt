@@ -19,7 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -37,15 +36,16 @@ import androidx.compose.ui.unit.dp
 import com.rvc.app.GlassMotion
 import com.rvc.app.GlassPalette
 import com.rvc.app.LocalGlassReduceMotion
+import com.rvc.app.WhaleDialogPolicy
 import com.rvc.app.WhaleType
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 分段控件的几何（纯 JVM，可单测）。 */
 object WhaleSegmentPolicy {
-    /** 每一格的可点高度，也是整条槽的高度。 */
-    const val CELL_HEIGHT_DP: Float = 48f
+    /** 每一格的高度，也是整条槽的高度；热区由 Compose 补到 48dp，见 [WhaleDialogPolicy.SLOT_DP]。 */
+    const val CELL_HEIGHT_DP: Float = WhaleDialogPolicy.SLOT_DP
     /** 滑块四周留给槽的边。 */
-    const val INSET_DP: Float = 4f
+    const val INSET_DP: Float = 3f
     const val DISABLED_ALPHA: Float = 0.38f
 
     fun thumbWidth(trackWidth: Float, count: Int, inset: Float): Float =
@@ -87,8 +87,8 @@ internal fun Modifier.whaleSegmentTrack(count: Int, selectedIndex: Int): Modifie
     val hairline = with(LocalDensity.current) { 1.dp.toPx() }
     val rimLine = remember(hairline) { Stroke(hairline) }
     return this
-        .clip(GlassPalette.PillShape)
-        .background(GlassPalette.segmentTrackBg())
+        // 只铺底、不裁剪：里面没有会画出界的东西，裁了反而把格子补到槽外的那一圈热区切掉。
+        .background(GlassPalette.segmentTrackBg(), GlassPalette.PillShape)
         .drawBehind {
             if (!visible) return@drawBehind
             val inset = WhaleSegmentPolicy.INSET_DP.dp.toPx()
@@ -103,7 +103,7 @@ internal fun Modifier.whaleSegmentTrack(count: Int, selectedIndex: Int): Modifie
 }
 
 /**
- * 【T-111】全站唯一的文字分段控件：48dp 可点、滑块 40dp，选中靠明度与字重。
+ * 【T-111】全站唯一的文字分段控件：槽高 40dp、滑块 34dp，选中靠明度与字重。
  * 整条是一个单选组，每一格报出自己的选中状态。[folds] = 字号调大、一行放不下时把名字折成两行，槽跟着变高。
  */
 @Composable

@@ -236,29 +236,29 @@ object ModelLibraryGeometry {
     /** 手机上一行一张；平板、展开的折叠屏够宽才并排两张。 */
     const val WIDE_SCREEN_DP = 720
     fun columns(screenWidthDp: Int): Int = if (screenWidthDp >= WIDE_SCREEN_DP) 2 else 1
-    const val GRID_SPACING_DP = 12f
-    const val PAGE_SIDE_PADDING_DP = 16f
-    // 【第四波 8b】并入圆角 4 级：卡片 24、图片 16。
+    const val GRID_SPACING_DP = com.rvc.app.ui.design.WhaleTokens.Spacing.md
+    const val PAGE_SIDE_PADDING_DP = com.rvc.app.ui.design.WhaleTokens.Spacing.lg
+    // 【第四波 8b】并入圆角 4 级：卡片 20、图片 12。
     const val CARD_CORNER_DP = com.rvc.app.ui.design.WhaleTokens.Radius.large
     const val COVER_CORNER_DP = com.rvc.app.ui.design.WhaleTokens.Radius.medium
     /** 音色卡：名字、标签、声纹线三行；导入卡和它一样高。 */
-    const val VOICE_CARD_MIN_HEIGHT_DP = 96f
-    const val VOICE_LINE_HEIGHT_DP = 22f
+    const val VOICE_CARD_MIN_HEIGHT_DP = 80f
+    const val VOICE_LINE_HEIGHT_DP = 18f
 
     /**
      * 无悬浮底栏时的基础阅读留白。【镂空悬浮底栏】实际页面由 Shell 传入
      * [FloatingBarGeometry.contentBottomDp]（胶囊占高 + 手势条 + 安全余量）作为基础留白。
      */
     const val PAGE_BASE_BOTTOM_DP = 28f
-    const val MINI_BAR_HEIGHT_DP = 64f
+    const val MINI_BAR_HEIGHT_DP = 56f
     const val MINI_BAR_GAP_DP = 10f
 
     /** 卡片上的播放键：视觉圆 + 不小于 48dp 的触控区。 */
     const val TOUCH_TARGET_DP = 48f
-    const val PLAY_BUTTON_VISUAL_DP = 40f
+    const val PLAY_BUTTON_VISUAL_DP = 36f
 
     /** 【第二波 5a】搜索框右侧筛选胶囊与其浮层（浮层顶边在胶囊下方 8dp）。 */
-    const val FILTER_BUTTON_HEIGHT_DP = 48f
+    const val FILTER_BUTTON_HEIGHT_DP = 44f
     const val FILTER_POPUP_OFFSET_DP = FILTER_BUTTON_HEIGHT_DP + 8f
     const val FILTER_POPUP_MAX_WIDTH_DP = 340f
 

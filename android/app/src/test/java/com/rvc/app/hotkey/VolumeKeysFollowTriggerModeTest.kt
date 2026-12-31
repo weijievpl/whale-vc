@@ -4,6 +4,7 @@
  */
 package com.rvc.app.hotkey
 
+import com.rvc.app.SettingChoices
 import com.rvc.app.UserFacingLabels
 import com.rvc.app.island.IslandTriggerMode
 import com.rvc.app.island.IslandTriggerPolicy
@@ -92,7 +93,8 @@ class VolumeKeysFollowTriggerModeTest {
         for (item in listOf("title = \"音量键接管\"", "VolumeKeyTransportController.setExpandKey(settingsContext, picked)", "单击照常调音量，不需要无障碍权限。")) {
             assertTrue("$item 跟着模式收放", fold.contains(item) && !head.contains(item))
         }
-        for (mode in IslandTriggerMode.entries) assertTrue("三种模式始终都能选", head.contains("IslandTriggerMode.$mode.storageValue, "))
+        assertTrue("选模式的那一行不跟着收放", head.contains("SettingChoices.ISLAND_TRIGGER, islandTriggerMode.storageValue, pickTriggerMode)"))
+        for (mode in IslandTriggerMode.entries) assertTrue("三种模式始终都能选", SettingChoices.ISLAND_TRIGGER.any { it.value == mode.storageValue })
         assertTrue("接不上时能点进去授权", fold.contains("onClick = if (takeover.blocked) onGoVmic else null,"))
     }
 

@@ -46,7 +46,7 @@ class PageHeaderUnificationTest {
         assertTrue(library.contains("WhalePageHeader("))
         assertTrue(source("GlassRealModelScreen.kt").contains("GlobalChannelPill(vm, onClick = onGoVmic)"))
         val header = source("GlassPageHeader.kt")
-        assertTrue("页头标题统一用 28sp 页标题令牌", header.contains("fontSize = GlassPalette.Compact.PageTitle.sp"))
+        assertTrue("页头标题统一用 24sp 页标题令牌", header.contains("fontSize = GlassPalette.Compact.PageTitle.sp"))
         assertTrue("页头标题带读屏标题语义", header.contains("Modifier.semantics { heading() }"))
         assertTrue("通道胶囊带启动期口径", header.contains("starting = engineStartStatus != null"))
     }

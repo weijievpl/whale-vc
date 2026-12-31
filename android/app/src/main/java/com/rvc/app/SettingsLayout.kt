@@ -1,6 +1,9 @@
 package com.rvc.app
 
+import com.rvc.app.hotkey.VolumeKeyStateMachine
+import com.rvc.app.island.IslandTriggerMode
 import com.rvc.app.theme.AccentHue
+import com.rvc.app.ui.design.WhaleTokens
 
 /**
  * 设置页布局几何（纯 JVM，可单测）。
@@ -17,11 +20,11 @@ object SettingsGeometry {
     const val CARD_PADDING_DP = BusHomeGeometry.CARD_PADDING_DP
     const val TOUCH_TARGET_DP = ModelLibraryGeometry.TOUCH_TARGET_DP
     /** 日夜海景卡里风景的高度。 */
-    const val SCENE_HEIGHT_DP = 96f
-    /** 强调色渐变条：28dp 高的长椭圆色带，34dp 的圆钮骑在上面，整条 56dp 都能拖。圆钮滑到头时边缘正好与卡片文字对齐。 */
-    const val ACCENT_BAR_HEIGHT_DP = 56f
-    const val ACCENT_BAND_DP = 28f
-    const val ACCENT_KNOB_DP = 34f
+    const val SCENE_HEIGHT_DP = 76f
+    /** 强调色渐变条：22dp 高的长椭圆色带，28dp 的圆钮骑在上面，整条 48dp 都能拖。圆钮滑到头时边缘正好与卡片文字对齐。 */
+    const val ACCENT_BAR_HEIGHT_DP = 48f
+    const val ACCENT_BAND_DP = 22f
+    const val ACCENT_KNOB_DP = 28f
     /** 延迟示意图：左侧名称列（放得下四个字）/ 右侧数值列的宽度，两条轨道靠它们对齐。 */
     const val TIMELINE_LABEL_WIDTH_DP = 56f
     const val TIMELINE_VALUE_WIDTH_DP = 52f
@@ -95,4 +98,35 @@ object ThemeModePolicy {
 
     /** 关掉「跟随系统」时停在当前的样子，画面不跳变。 */
     fun afterToggle(followSystem: Boolean, effective: String): String = if (followSystem) AUTO else effective
+}
+
+/** 设置里「几样挑一样」的一项：存下来的值、格子里写什么、选中以后补在名字下面的那一句。 */
+data class SettingChoice(val value: String, val label: String, val note: String)
+
+/**
+ * 【T-225】挑一样的那几行。原来每一样都是一块两行字的方块，光「打开方式」就占约 96dp；
+ * 现在名字和说明在左、分段在右，与开关行差不多高。并排放不下（屏幕窄、字号大）时分段另起一行占满。
+ */
+object SettingChoices {
+    val ISLAND_TRIGGER: List<SettingChoice> = listOf(
+        SettingChoice(IslandTriggerMode.TOUCH_ONLY.storageValue, "仅手点", "不接管音量键"),
+        SettingChoice(IslandTriggerMode.VOLUME_KEY_ONLY.storageValue, "仅音量键", "只留一个小点"),
+        SettingChoice(IslandTriggerMode.HYBRID.storageValue, "混合", "手点和音量键"),
+    )
+    val EXPAND_KEY: List<SettingChoice> = listOf(
+        SettingChoice(VolumeKeyStateMachine.Key.VOLUME_UP.storageValue, VolumeKeyStateMachine.Key.VOLUME_UP.label, "下键切回原声"),
+        SettingChoice(VolumeKeyStateMachine.Key.VOLUME_DOWN.storageValue, VolumeKeyStateMachine.Key.VOLUME_DOWN.label, "和旧版一样"),
+    )
+
+    const val GAP_DP = WhaleTokens.Spacing.md
+
+    /** 分段要多宽：每格一样宽，放得下最长的那个名字，再多留 2dp 免得取整时差半个像素。 */
+    fun controlWidthDp(options: List<SettingChoice>, fontScale: Float): Float =
+        options.size * (options.maxOf { it.label.length } * WhaleTokens.Type.callout * fontScale + 2 * WhaleTokens.Spacing.sm + 2f)
+
+    /** 左边的名字和最长的那句说明都能一行写完，才并排放。 */
+    fun fitsBeside(rowWidthDp: Float, title: String, options: List<SettingChoice>, fontScale: Float): Boolean {
+        val words = maxOf(title.length * WhaleTokens.Type.body, options.maxOf { it.note.length } * WhaleTokens.Type.caption) * fontScale
+        return rowWidthDp - controlWidthDp(options, fontScale) - GAP_DP >= words
+    }
 }

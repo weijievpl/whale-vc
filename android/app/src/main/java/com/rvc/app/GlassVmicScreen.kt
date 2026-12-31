@@ -95,7 +95,7 @@ private fun VmicSheetBody(vm: RvcViewModel, onGuide: () -> Unit) {
         snapshot = vm.probeVirtualMic()
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // ===== 顶部：一行大字人话状态 + 一行补充 + 唯一主开关 =====
         val headline = VmicChannelPolicy.headline(
             mode = injectMode,
@@ -134,7 +134,7 @@ private fun VmicSheetBody(vm: RvcViewModel, onGuide: () -> Unit) {
                 )
             }
             if (headline.showMainSwitch) {
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
                 if (injectOpening) {
                     GlassSwitch(on = false, enabled = false, onChange = { })
                 } else {
@@ -215,7 +215,7 @@ private fun VmicSheetBody(vm: RvcViewModel, onGuide: () -> Unit) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+                .heightIn(min = WhaleDialogPolicy.SLOT_DP.dp)
                 .clip(GlassPalette.PillShape)
                 .semantics { stateDescription = if (detailsOpen) "已展开" else "已收起" }
                 .clickable(role = Role.Button, onClickLabel = if (detailsOpen) "收起通道详情" else "展开通道详情") { detailsOpen = !detailsOpen },
@@ -271,7 +271,7 @@ private fun VmicSheetBody(vm: RvcViewModel, onGuide: () -> Unit) {
         )
         Column(Modifier.fillMaxWidth().whaleGroupSurface().padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp)) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp).padding(vertical = 8.dp),
+                Modifier.fillMaxWidth().heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp).padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(
@@ -292,7 +292,7 @@ private fun VmicSheetBody(vm: RvcViewModel, onGuide: () -> Unit) {
                     )
                 }
                 if (selfTesting) {
-                    SelfTestSpinner(Modifier.padding(end = 12.dp))
+                    SelfTestSpinner(Modifier.padding(end = 10.dp))
                 }
                 WhaleButton(
                     VmicSelfTestPolicy.actionLabel(selfTesting, selfTestReport != null),
@@ -322,7 +322,7 @@ private fun VmicSheetBody(vm: RvcViewModel, onGuide: () -> Unit) {
             // 只有部分通过 / 未通过时才列出步骤：哪一步卡住一眼可见，原始报告折在最下面一行。
             if (selfLine.showSteps) {
                 WhaleHairline()
-                Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     VmicSelfTestPolicy.steps(injectMode).forEachIndexed { i, label ->
                         val state = VmicSelfTestPolicy.stepState(i, selfTestStage, selfPassed)
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -353,10 +353,10 @@ private fun VmicSheetBody(vm: RvcViewModel, onGuide: () -> Unit) {
 @Composable
 internal fun VmicSwitchRow(title: String, note: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp).padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(600))
             Text(note, fontSize = WhaleType.Caption, color = GlassPalette.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
@@ -405,8 +405,8 @@ private fun InfoRow(label: String, value: String, warn: Boolean = false, last: B
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
-                .padding(vertical = 12.dp)
+                .heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
+                .padding(vertical = 10.dp)
                 .semantics(mergeDescendants = true) { },
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -418,7 +418,7 @@ private fun InfoRow(label: String, value: String, warn: Boolean = false, last: B
                 color = if (warn) GlassPalette.WarnInk else GlassPalette.Ink2,
                 textAlign = TextAlign.End,
                 style = WhaleType.Tabular,
-                modifier = Modifier.weight(1f).padding(start = 12.dp),
+                modifier = Modifier.weight(1f).padding(start = 10.dp),
             )
         }
         if (!last) WhaleHairline()

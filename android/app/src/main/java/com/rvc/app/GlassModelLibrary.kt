@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -94,7 +95,7 @@ import top.yukonga.miuix.kmp.icon.extended.Tune
 private val G = ModelLibraryGeometry
 
 /**
- * 【第一波 2】音色库页头：与总线 / 机架 / 设置共用 [WhalePageHeader]（28sp 标题 + 状态胶囊），
+ * 【第一波 2】音色库页头：与总线 / 机架 / 设置共用 [WhalePageHeader]（24sp 标题 + 状态胶囊），
  * 标题与底栏「音色」对应为「音色库」；数量并入副标题 [count]，右侧放与其它页同一颗通道状态胶囊。
  */
 @Composable
@@ -148,10 +149,10 @@ internal fun ModelSearchField(
             if (next.text != value) onValue(next.text)
             onEdit?.invoke(next.text, next.composition != null && spelling)
         },
-        // 与右侧筛选胶囊等高（48dp），同一行上下边缘对齐；文字由 decorationBox 的 Row 竖直居中。
+        // 与右侧筛选胶囊等高（44dp），同一行上下边缘对齐；文字由 decorationBox 的 Row 竖直居中。
         modifier = modifier.then(if (focus != null) Modifier.focusRequester(focus) else Modifier).onFocusChanged { if (it.isFocused) onFocus?.invoke() }.fillMaxWidth().holdsSwipe().heightIn(min = G.FILTER_BUTTON_HEIGHT_DP.dp).clip(shape).background(GlassPalette.searchFieldBg())
             .border(1.dp, GlassPalette.searchFieldRim(), shape)
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 14.dp)
             .semantics { contentDescription = hint },
         singleLine = true,
         textStyle = TextStyle(color = GlassPalette.Ink, fontSize = WhaleType.Callout),
@@ -168,7 +169,7 @@ internal fun ModelSearchField(
                 if (onClear != null) IconKey(WhaleGlyph.CLOSE, "清空搜索框", onClear)
                 if (sends && onSearch != null) {
                     Box(
-                        Modifier.size(G.TOUCH_TARGET_DP.dp).clip(WhaleRadius.Medium).clickable(role = Role.Button, onClickLabel = "搜索", onClick = onSearch),
+                        Modifier.size(G.TOUCH_TARGET_DP.dp, G.FILTER_BUTTON_HEIGHT_DP.dp).clip(WhaleRadius.Medium).clickable(role = Role.Button, onClickLabel = "搜索", onClick = onSearch),
                         contentAlignment = Alignment.CenterEnd,
                     ) {
                         Text("搜索", color = GlassPalette.PrimaryInk, fontSize = WhaleType.Callout, fontWeight = FontWeight(700), maxLines = 1)
@@ -210,9 +211,9 @@ internal fun ChoiceChips(
             val able = enabled(index)
             val shape = GlassPalette.PillShape
             val press = remember { MutableInteractionSource() }
-            // 可见胶囊约 32dp，外层热区补足到 48dp（与角色菜单里的标签胶囊同一写法）；按下的反馈只画在胶囊里，见 [pressMark]。
+            // 可见胶囊约 32dp，排版占 40dp，热区由 Compose 补到 48dp；按下的反馈只画在胶囊里，见 [pressMark]。
             Box(
-                Modifier.heightIn(min = G.TOUCH_TARGET_DP.dp)
+                Modifier.heightIn(min = WhaleDialogPolicy.SLOT_DP.dp)
                     .clickable(interactionSource = press, indication = null, enabled = able, role = Role.Tab, onClickLabel = onClickLabel(label)) { onSelect(index) }
                     .semantics { this.selected = active },
                 contentAlignment = Alignment.Center,
@@ -222,7 +223,7 @@ internal fun ChoiceChips(
                     Modifier.pressMark(press, shape)
                         .background(if (active) GlassPalette.filterChipSelectedBg() else GlassPalette.filterChipBg())
                         .border(1.dp, if (active) GlassPalette.filterChipSelectedRim() else GlassPalette.filterChipRim(), shape)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -287,7 +288,7 @@ internal fun FilterCapsule(
                 .border(1.dp, if (active) GlassPalette.filterChipSelectedRim() else GlassPalette.filterChipRim(), shape)
                 .clickable(role = Role.Button, onClickLabel = if (expanded) "收起筛选" else "展开筛选", onClick = onToggle)
                 .semantics { this.stateDescription = said }
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -309,8 +310,8 @@ internal fun FilterCapsule(
                         .clip(corners)
                         .background(GlassPalette.sheetSurface())
                         .border(1.dp, GlassPalette.sheetRim(), corners)
-                        // 胶囊自带 48dp 热区，上下只留 4dp，浮层高度与改版前一致。
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                        // 每颗胶囊上下自带 4dp，这里再留 4dp。
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                 ) {
                     panel()
                 }
@@ -323,20 +324,21 @@ internal fun FilterCapsule(
 @Composable
 internal fun ChoiceSwitch(title: String, note: String, on: Boolean, onChange: (Boolean) -> Unit) {
     val haptics = com.rvc.app.ui.design.rememberWhaleHaptics()
+    val press = remember { MutableInteractionSource() }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = G.TOUCH_TARGET_DP.dp).clip(WhaleRadius.Small)
-            .toggleable(value = on, role = Role.Switch) {
+        Modifier.fillMaxWidth().heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp).clip(WhaleRadius.Small)
+            .toggleable(value = on, interactionSource = press, indication = LocalIndication.current, role = Role.Switch) {
                 haptics.toggled(it)
                 onChange(it)
             },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, color = GlassPalette.Ink, fontSize = WhaleType.Callout)
             Text(note, color = GlassPalette.Ink3, fontSize = WhaleType.Micro)
         }
-        Box(Modifier.clearAndSetSemantics { }) { GlassSwitch(on = on, onChange = onChange) }
+        Box(Modifier.clearAndSetSemantics { }) { GlassSwitch(on = on, press = press, onChange = null) }
     }
 }
 
@@ -365,7 +367,7 @@ private val ChevronDraw: CacheDrawScope.(Chevron) -> DrawResult = { chevron ->
 internal fun TaskRing(percent: Int, modifier: Modifier = Modifier) {
     val ink = GlassPalette.Primary
     val track = GlassPalette.primarySoft()
-    Box(modifier.size(40.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.size(36.dp), contentAlignment = Alignment.Center) {
         Spacer(Modifier.matchParentSize().progressRing(rememberUpdatedState(percent), track, ink, 3.dp))
         Text("$percent", color = GlassPalette.Ink, fontSize = WhaleType.Micro, fontWeight = FontWeight(700), style = WhaleType.Tabular)
     }
@@ -408,11 +410,11 @@ internal fun LibraryTaskBar(task: LibraryTaskPolicy.Task, onCancel: () -> Unit, 
                 progressBarRangeInfo = ProgressBarRangeInfo(task.percent / 100f, 0f..1f)
                 liveRegion = LiveRegionMode.Polite
             }
-            .padding(start = 12.dp, end = 4.dp),
+            .padding(start = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TaskRing(task.percent)
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(task.title, color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(task.detail, color = GlassPalette.Ink2, fontSize = WhaleType.Micro, style = WhaleType.Tabular, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -433,12 +435,12 @@ internal fun ImportModelTile(onClick: () -> Unit, modifier: Modifier = Modifier)
             .background(GlassPalette.libraryImportTileBg())
             .drawCached(DashedRim(corner, dash), DashedRimDraw)
             .clickable(role = Role.Button, onClickLabel = "导入音色", onClick = onClick)
-            .padding(start = 8.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = 8.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(Modifier.size(G.TOUCH_TARGET_DP.dp), contentAlignment = Alignment.Center) {
-            WhaleGlyphIcon(WhaleGlyph.PLUS, tint = GlassPalette.libraryImportTileInk(), size = 24.dp)
+            WhaleGlyphIcon(WhaleGlyph.PLUS, tint = GlassPalette.libraryImportTileInk(), size = 20.dp)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("导入音色", color = GlassPalette.libraryImportTileInk(), fontSize = WhaleType.Headline, fontWeight = FontWeight(700))
@@ -484,8 +486,8 @@ internal fun CurrentVoiceMiniBar(
             .padding(start = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RoleAvatarView(name, role.dir, size = 46.dp, corner = 14.dp, revision = avatarRevision)
-        Spacer(Modifier.width(12.dp))
+        RoleAvatarView(name, role.dir, size = 40.dp, corner = 12.dp, revision = avatarRevision)
+        Spacer(Modifier.width(10.dp))
         // 两行：音色名 + 状态。「当前音色」四个字只留给读屏，看得见的地方头像和名字已经说明了。
         // T-119：状态里带上当前音调，右侧参数入口收成图标，长音色名多出约 30dp。
         val key by vm.debugKey.collectAsStateWithLifecycle()
@@ -510,7 +512,7 @@ internal fun CurrentVoiceMiniBar(
                 .clickable(role = Role.Button, onClickLabel = "调节音色参数", onClick = onOpenParams),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painter = rememberVectorPainter(MiuixIcons.Tune), contentDescription = "音色参数", tint = GlassPalette.Ink2, modifier = Modifier.size(22.dp))
+            Icon(painter = rememberVectorPainter(MiuixIcons.Tune), contentDescription = "音色参数", tint = GlassPalette.Ink2, modifier = Modifier.size(20.dp))
         }
         Box(
             Modifier.size(G.TOUCH_TARGET_DP.dp).clip(CircleShape)
@@ -522,7 +524,7 @@ internal fun CurrentVoiceMiniBar(
             contentAlignment = Alignment.Center,
         ) {
             Box(
-                Modifier.size(38.dp).clip(CircleShape)
+                Modifier.size(G.PLAY_BUTTON_VISUAL_DP.dp).clip(CircleShape)
                     .background(if (running) GlassPalette.libraryPlayingButtonBg() else GlassPalette.primarySoft())
                     .clearAndSetSemantics { },
                 contentAlignment = Alignment.Center,
@@ -530,7 +532,7 @@ internal fun CurrentVoiceMiniBar(
                 WhaleGlyphIcon(
                     if (running) WhaleGlyph.STOP else WhaleGlyph.PLAY,
                     tint = if (running) GlassPalette.libraryPlayingButtonInk() else GlassPalette.Primary,
-                    size = 18.dp,
+                    size = 16.dp,
                 )
             }
         }
@@ -670,7 +672,7 @@ internal fun RoleCardMenuDialog(
                     onValueChange = { newName = it },
                     modifier = Modifier.weight(1f).heightIn(min = WhaleButtonTier.MEDIUM.visualDp.dp).clip(fieldShape)
                         .background(GlassPalette.SurfaceAlt)
-                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                        .padding(horizontal = 10.dp, vertical = 10.dp)
                         .semantics { contentDescription = "新名称" },
                     singleLine = true,
                     textStyle = TextStyle(color = GlassPalette.Ink, fontSize = WhaleType.Callout),
@@ -698,9 +700,9 @@ internal fun RoleCardMenuDialog(
                 val on = tag in editedTags
                 val chipShape = GlassPalette.PillShape
                 val press = remember { MutableInteractionSource() }
-                // 可见胶囊约 32dp，外层热区补足到 48dp。
+                // 可见胶囊约 32dp，排版占 40dp，热区由 Compose 补到 48dp。
                 Box(
-                    Modifier.heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+                    Modifier.heightIn(min = WhaleDialogPolicy.SLOT_DP.dp)
                         .clickable(interactionSource = press, indication = null, role = Role.Checkbox, onClickLabel = if (on) "移除标签$tag" else "添加标签$tag") {
                             val next = if (on) editedTags - tag else editedTags + tag
                             editedTags = next
@@ -713,7 +715,7 @@ internal fun RoleCardMenuDialog(
                         Modifier.pressMark(press, chipShape)
                             .background(if (on) GlassPalette.filterChipSelectedBg() else GlassPalette.filterChipBg())
                             .border(1.dp, if (on) GlassPalette.filterChipSelectedRim() else GlassPalette.filterChipRim(), chipShape)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (on) WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.filterChipSelectedInk(), size = 12.dp)

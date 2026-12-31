@@ -547,7 +547,7 @@ private fun PillFace(label: String, selected: Boolean, interaction: MutableInter
             .background(GlassPalette.IslandConsolePillBg)
             .indication(interaction, LocalIndication.current)
             .border(1.dp, if (selected) ink else GlassPalette.IslandConsolePillBorder, WhaleRadius.Pill)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
     ) {

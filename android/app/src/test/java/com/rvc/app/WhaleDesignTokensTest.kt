@@ -20,12 +20,12 @@ class WhaleDesignTokensTest {
 
     @Test
     fun typeAndRadiusScalesAreSevenAndFourLevels() {
-        assertEquals(listOf(40f, 28f, 17f, 14f, 13f, 12f, 11f), WhaleTokens.Type.SCALE)
-        assertEquals(listOf(10f, 16f, 24f), WhaleTokens.Radius.SCALE.take(3))
+        assertEquals(listOf(36f, 24f, 16f, 14f, 13f, 12f, 11f), WhaleTokens.Type.SCALE)
+        assertEquals(listOf(8f, 12f, 20f), WhaleTokens.Radius.SCALE.take(3))
         assertEquals(4, WhaleTokens.Radius.SCALE.size)
         assertTrue(WhaleTokens.Radius.pill > WhaleTokens.Radius.large)
         // 旧字号就近收敛：等距取较大一级。
-        mapOf(18f to 17f, 16.5f to 17f, 13.5f to 14f, 12.5f to 13f, 11.5f to 12f, 10.5f to 11f, 10f to 11f, 9f to 11f, 64f to 40f)
+        mapOf(18f to 16f, 16.5f to 16f, 13.5f to 14f, 12.5f to 13f, 11.5f to 12f, 10.5f to 11f, 10f to 11f, 9f to 11f, 64f to 36f)
             .forEach { (old, want) -> assertEquals("$old sp", want, WhaleTokens.Type.snap(old), 0f) }
         WhaleTokens.Type.SCALE.forEach { assertEquals(it, WhaleTokens.Type.snap(it), 0f) }
     }
@@ -75,7 +75,7 @@ class WhaleDesignTokensTest {
         assertTrue(bus.contains("fontSize = WhaleType."))
         assertFalse(bus.contains("RoundedCornerShape(6.dp)"))
         val ear = bus.substringAfter("// ---- 「听」：耳返监听开关").substringBefore("// ---- 横向音色速切条")
-        assertTrue("耳返统一用 GlassSwitch", ear.contains("GlassSwitch(on = earbackEnabled, onChange = { toggleEarback() })"))
+        assertTrue("耳返统一用 GlassSwitch：这里只画样子，点的是整行", ear.contains("GlassSwitch(on = earbackEnabled, press = press, onChange = null)"))
         assertTrue("开关对读屏隐藏，整行是唯一开关", ear.contains("Box(Modifier.clearAndSetSemantics { }) {"))
         assertFalse("不再用文字「开 / 关」胶囊", ear.contains("GlassPalette.busToggleStateInk("))
         assertTrue(source("GlassPageHeader.kt").contains("trailingGlyph = com.rvc.app.ui.design.WhaleGlyph.FORWARD,"))

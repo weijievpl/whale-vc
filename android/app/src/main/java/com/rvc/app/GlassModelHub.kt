@@ -12,7 +12,7 @@ internal fun ModelActionPill(
     accent: Boolean = false,
     onClick: () -> Unit,
 ) {
-    // 【第四波 7a】可见 36dp 紧凑胶囊，触控热区补足到 48dp（旧版只有约 28dp）。
+    // 【第四波 7a】可见 32dp 紧凑胶囊，触控热区补足到 48dp（旧版只有约 28dp）。
     val shape = if (GlassPalette.skin == "eng") WhaleRadius.Small else GlassPalette.PillShape
     WhaleButton(
         text,

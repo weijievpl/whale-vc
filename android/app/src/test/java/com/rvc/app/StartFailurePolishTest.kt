@@ -46,7 +46,7 @@ class StartFailurePolishTest {
         assertFalse("不再用会被长文本挤成 0 宽的 Spacer(weight) 当分隔", afterOutput.contains("Spacer(Modifier.weight(1f))"))
         val label = afterOutput.substringAfter("text = modeLabel ?:").substringBefore("overflow = TextOverflow.Ellipsis")
         assertTrue("标签自己占满剩余宽度", label.contains(".weight(1f)"))
-        assertTrue("与「输出」之间固定留白", label.contains(".padding(start = 12.dp)"))
+        assertTrue("与「输出」之间固定留白", label.contains(".padding(start = 10.dp)"))
         assertTrue("右对齐", label.contains("TextAlign.End"))
         assertTrue("单行省略", label.contains("maxLines = 1"))
         assertTrue("错误态可换语义色", label.contains("color = modeLabelColor ?:"))

@@ -129,7 +129,7 @@ internal fun WhaleNoticeCapsule(
             }
             .clickable(role = Role.Button, onClickLabel = "关闭提示") { currentOnDismiss() }
             .semantics { liveRegion = LiveRegionMode.Polite }
-            .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         NoticeToneGlyph(tone)

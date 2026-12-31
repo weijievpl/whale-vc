@@ -52,7 +52,7 @@ class SettingsRegroupTest {
         val floating = group("悬浮与快捷")
         assertTrue("灵动岛与音量键收进同一组底面", floating.contains(".whaleGroupSurface()"))
         assertTrue(floating.contains("title = \"灵动岛\","))
-        assertTrue(floating.contains("SettingsSection(\"打开方式\")") && floating.contains("title = \"音量键接管\""))
+        assertTrue(floating.contains("ChoiceLine(\"打开方式\", SettingChoices.ISLAND_TRIGGER,") && floating.contains("title = \"音量键接管\""))
         assertTrue("诊断组只留运行数据，量延迟的工具在开发者选项里", group("诊断").let { it.contains("vm::setTelemetryEnabled") && !it.contains("LatencyTimeline(") })
         assertTrue(group("开发者选项").contains("LatencyTimeline("))
         assertTrue("开发者选项沉到最后", group("开发者选项").contains("PREF_GITHUB_CATALOG"))

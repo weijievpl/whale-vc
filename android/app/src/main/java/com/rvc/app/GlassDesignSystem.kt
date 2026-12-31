@@ -110,7 +110,7 @@ fun GlassStatusRow(
     }
     Column(modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 16.dp),
+            Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(8.dp).height(8.dp).clip(CircleShape).background(tone))
@@ -119,7 +119,7 @@ fun GlassStatusRow(
             Spacer(Modifier.weight(1f))
             Text(value, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = tone)
         }
-        if (!last) Box(Modifier.fillMaxWidth().height(1.dp).padding(start = 16.dp, end = 16.dp).background(GlassPalette.Line))
+        if (!last) Box(Modifier.fillMaxWidth().height(1.dp).padding(start = 14.dp, end = 14.dp).background(GlassPalette.Line))
     }
 }
 
@@ -138,8 +138,8 @@ fun GlassUiGallery(onClose: () -> Unit, onSelectTheme: (skin: String, mode: Stri
         Modifier
             .background(GlassPalette.Bg)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 14.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("UI Gallery · Debug", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = GlassPalette.Ink)
         Text("切换六种材质/主题组合，检查公共组件的几何、对比度与触控状态。", fontSize = 12.sp, color = GlassPalette.Ink2)
@@ -162,11 +162,11 @@ fun GlassUiGallery(onClose: () -> Unit, onSelectTheme: (skin: String, mode: Stri
         }
         GlassCard {
             Text("控件", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = GlassPalette.Ink)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             GlassPrimaryButton("启动变声", statusDescription = "启动变声示例", onClick = { /* Gallery 仅展示样式 */ })
             Spacer(Modifier.height(8.dp))
             GlassPrimaryButton("不可用示例", enabled = false, statusDescription = "不可用示例", onClick = { /* disabled */ })
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("开关", color = GlassPalette.Ink, fontSize = 14.sp)
                 Spacer(Modifier.weight(1f))

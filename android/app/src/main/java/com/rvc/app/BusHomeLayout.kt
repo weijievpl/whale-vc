@@ -18,8 +18,8 @@ object BusHomeGeometry {
     const val HERO_INNER_SPACING_DP = WhaleTokens.Spacing.md
 
     /** 当前音色的声纹记号放在主卡右侧：圆角与音色库一致；窄屏收一档避免挤压名字。 */
-    const val HERO_COVER_DP = 96f
-    const val HERO_COVER_COMPACT_DP = 76f
+    const val HERO_COVER_DP = 80f
+    const val HERO_COVER_COMPACT_DP = 68f
     const val COMPACT_WIDTH_DP = 360
     const val HERO_COVER_CORNER_DP = ModelLibraryGeometry.COVER_CORNER_DP
     const val HERO_COVER_HALO_DP = 1.5f
@@ -29,17 +29,17 @@ object BusHomeGeometry {
     const val HERO_CHEVRON_GAP_DP = WhaleTokens.Spacing.xs
 
     /** 一键变声主按钮。 */
-    const val CTA_HEIGHT_DP = 56f
-    const val CTA_GLYPH_WELL_DP = 30f
+    const val CTA_HEIGHT_DP = 50f
+    const val CTA_GLYPH_WELL_DP = 26f
 
     /**
      * 全站卡片内边距的唯一来源（机架 / 设置 / 音频面板都从这里派生）。
-     * 【T-111】14 → 16：与主驾驶舱、分组行（[WhaleGroupPolicy.ROW_PADDING_H_DP]）同一条左边线，
-     * 同一页上下几张卡片的文字不再错开 2dp。
+     * 【T-111】与主驾驶舱、分组行（[WhaleGroupPolicy.ROW_PADDING_H_DP]）同一条左边线，
+     * 同一页上下几张卡片的文字不错开；【T-225】三处一起从 16 收到 14。
      */
     const val CARD_PADDING_DP = WhaleTokens.Spacing.lg
 
-    /** 可点行 / 速切胶囊的最小高度 = 模型库触控目标（≥ 48dp）。 */
+    /** 单独一颗图标按钮的热区 = 模型库触控目标（≥ 48dp）。 */
     const val TOUCH_TARGET_DP = ModelLibraryGeometry.TOUCH_TARGET_DP
     const val ROLE_CHIP_COVER_DP = 24f
     const val ROLE_CHIP_SPACING_DP = 8f
@@ -47,7 +47,7 @@ object BusHomeGeometry {
     const val ROLE_CHIP_NAME_MAX_DP = 136f
 
     /** 【T-119】「声音调节」：一支滑杆的高度（整块可拖可点）与轨道高度；系统字号超过这个倍数就改成一支一行。 */
-    const val DIAL_HEIGHT_DP = 56f
+    const val DIAL_HEIGHT_DP = 48f
     const val DIAL_TRACK_DP = 16f
     const val DECK_STACK_FONT_SCALE = 1.18f
 

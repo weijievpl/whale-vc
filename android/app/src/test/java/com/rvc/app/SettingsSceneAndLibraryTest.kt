@@ -40,7 +40,7 @@ class SettingsSceneAndLibraryTest {
         val cards = src("ThemeSceneCards.kt")
         assertTrue(cards.contains(".selectableGroup()") && cards.contains(".selectable(selected = selected, interactionSource = interaction, indication = LocalIndication.current, role = Role.RadioButton) {\n                haptics.picked(already = selected)\n                onClick()\n            }"))
         assertTrue("选中时打勾，不只靠颜色", cards.contains("WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.OnPrimary"))
-        assertTrue("热区不小于 48dp", cards.contains("heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)"))
+        assertTrue("整张卡都能点，图加名字远高于 48dp", SettingsGeometry.SCENE_HEIGHT_DP + WhaleDialogPolicy.SLOT_DP >= 48f && cards.contains("heightIn(min = WhaleDialogPolicy.SLOT_DP.dp)"))
         val scene = cards.substringAfter("private fun Modifier.seascape(day: Boolean): Modifier = ").substringBefore("\n}\n")
         assertTrue("路径与画笔只建一次", scene.startsWith("drawWithCache {"))
         assertFalse("绘制阶段不再新建路径或画笔", scene.substringAfter("onDrawBehind {").let { it.contains("Path()") || it.contains("Brush.") })

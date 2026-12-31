@@ -52,27 +52,27 @@ class MaterialConsistencyGuardTest {
             assertEquals(slot * cell + inset, WhaleSegmentPolicy.thumbLeft(index.toFloat(), width, count, inset, rtl), .01f)
             assertEquals("左右留边相同", cell - 2 * inset, WhaleSegmentPolicy.thumbWidth(width, count, inset), .01f)
         }
-        assertEquals("动画走到一半，滑块正好跨在两格之间", 84f, WhaleSegmentPolicy.thumbLeft(.5f, width, 2, inset, rtl = false), .01f)
+        assertEquals("动画走到一半，滑块正好跨在两格之间", 83f, WhaleSegmentPolicy.thumbLeft(.5f, width, 2, inset, rtl = false), .01f)
     }
 
     @Test fun segmentThumbNeverLeavesTheTrack() {
         val inset = WhaleSegmentPolicy.INSET_DP
         assertEquals(WhaleSegmentPolicy.thumbLeft(2f, 300f, 3, inset, rtl = false), WhaleSegmentPolicy.thumbLeft(2.4f, 300f, 3, inset, rtl = false), 0f)
         assertEquals(inset, WhaleSegmentPolicy.thumbLeft(-.4f, 300f, 3, inset, rtl = false), 0f)
-        assertEquals("没有任何一格也不会除以零", 292f, WhaleSegmentPolicy.thumbWidth(300f, 0, inset), 0f)
+        assertEquals("没有任何一格也不会除以零", 294f, WhaleSegmentPolicy.thumbWidth(300f, 0, inset), 0f)
         assertEquals("窄到放不下就不画，不出现负宽度", 0f, WhaleSegmentPolicy.thumbWidth(12f, 3, inset), 0f)
-        assertTrue(WhaleSegmentPolicy.CELL_HEIGHT_DP >= WhaleDialogPolicy.MIN_TOUCH_DP)
-        assertEquals("滑块可见高度 40dp", 40f, WhaleSegmentPolicy.CELL_HEIGHT_DP - 2 * inset, 0f)
+        assertTrue("槽高 40dp，上下隔 8dp 时热区补满 48dp", WhaleDialogPolicy.hotHeightDp(WhaleSegmentPolicy.CELL_HEIGHT_DP, WhaleDialogPolicy.STACK_GAP_DP) >= WhaleDialogPolicy.MIN_TOUCH_DP)
+        assertEquals("滑块可见高度 34dp", 34f, WhaleSegmentPolicy.CELL_HEIGHT_DP - 2 * inset, 0f)
     }
 
-    /** 机架分段 / 音色来源 / 录音方式 / 降噪档位直接用整套控件；注入方式与目标音高（一格两行字）共用同一条槽与滑块。 */
+    /** 机架分段 / 音色来源 / 录音方式 / 降噪档位 / 设置里挑一样的那几行直接用整套控件；注入方式与目标音高（一格两行字）共用同一条槽与滑块。 */
     @Test fun oneSegmentedControlForTheWholeApp() {
         val control = "ui/design/WhaleSegmentedControl.kt"
         for (token in listOf("segmentTrackBg()", "segmentSelectedBg()", "segmentSelectedRim()", "segmentSelectedShadow()")) {
             assertEquals("$token 只由分段控件使用", setOf("GlassPalette.kt", control), usersOf(token))
         }
         assertEquals(setOf("AudioExperiencePanel.kt", "GlassVmicScreen.kt", control), usersOf(".whaleSegmentTrack("))
-        assertEquals(setOf("AudioExperiencePanel.kt", "CalibrationRecorderSheet.kt", "GlassRackScreen.kt", "GlassRealModelScreen.kt", control), usersOf("WhaleSegmentedControl("))
+        assertEquals(setOf("AudioExperiencePanel.kt", "CalibrationRecorderSheet.kt", "GlassRackScreen.kt", "GlassRealModelScreen.kt", "GlassSettingsScreen.kt", control), usersOf("WhaleSegmentedControl("))
     }
 
     /** 120Hz：滑块位置只在绘制阶段读，切换时不逐帧重组；选中的索引无效时不假装选中了某一格。 */

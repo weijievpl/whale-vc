@@ -121,7 +121,7 @@ internal fun MicCheckCard(vm: RvcViewModel, onlyBroken: Boolean = false, onFix: 
             .clip(shape)
             .background(GlassPalette.Surface)
             .background(GlassPalette.toneSoft(verdict.reach.tone))
-            .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
+            .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(
@@ -191,7 +191,7 @@ internal fun RealtimeFitCard(vm: RvcViewModel) {
             .clip(shape)
             .background(GlassPalette.Surface)
             .background(GlassPalette.toneSoft(WhaleTone.WARN))
-            .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
+            .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(
@@ -231,7 +231,7 @@ internal fun BusFailureCard(
             .clip(shape)
             .background(GlassPalette.failureSurface())
             .border(1.dp, GlassPalette.dangerRim(), shape)
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
+            .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Column(
@@ -278,7 +278,7 @@ internal fun BusVoiceDeck(vm: RvcViewModel, voice: RoleInfo?, onOpenAll: () -> U
     Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
         Row(
             Modifier.fillMaxWidth()
-                .heightIn(min = BusHomeGeometry.TOUCH_TARGET_DP.dp)
+                .heightIn(min = WhaleDialogPolicy.SLOT_DP.dp)
                 .clickable(role = Role.Button, onClickLabel = openLabel, onClick = open)
                 .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -304,7 +304,7 @@ internal fun BusVoiceDeck(vm: RvcViewModel, voice: RoleInfo?, onOpenAll: () -> U
                 }
             }
         } else {
-            Row(inset, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(inset, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 values.forEach { (dial, value) ->
                     VoiceDialControl(dial, value, hasVoice, dial.idleReason(voice), openLabel, open, { commit(dial, it) }, Modifier.weight(1f))
                 }
@@ -316,7 +316,7 @@ internal fun BusVoiceDeck(vm: RvcViewModel, voice: RoleInfo?, onOpenAll: () -> U
         if (voice?.indexed == true) {
             Text(
                 "音色度低一点更自然，高一点更像这个音色",
-                Modifier.padding(start = BusHomeGeometry.CARD_PADDING_DP.dp, end = BusHomeGeometry.CARD_PADDING_DP.dp, bottom = 12.dp),
+                Modifier.padding(start = BusHomeGeometry.CARD_PADDING_DP.dp, end = BusHomeGeometry.CARD_PADDING_DP.dp, bottom = 10.dp),
                 fontSize = WhaleType.Caption,
                 color = GlassPalette.Ink2,
             )
@@ -327,7 +327,7 @@ internal fun BusVoiceDeck(vm: RvcViewModel, voice: RoleInfo?, onOpenAll: () -> U
                 WhaleHairline()
                 Row(
                     Modifier.fillMaxWidth()
-                        .heightIn(min = BusHomeGeometry.TOUCH_TARGET_DP.dp)
+                        .heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
                         .clickable(role = Role.Button, onClickLabel = "打开机架", onClick = onMorePolish),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -475,8 +475,9 @@ private fun VoiceDialControl(
             },
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(dial.label, Modifier.clearAndSetSemantics { }, fontSize = WhaleType.Caption, color = GlassPalette.Ink2, maxLines = 1)
-        Row(Modifier.clearAndSetSemantics { }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        // 【T-225】名字和数值写在同一行，一支滑杆少占一行高。
+        Row(Modifier.fillMaxWidth().clearAndSetSemantics { }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(dial.label, Modifier.weight(1f), fontSize = WhaleType.Caption, color = GlassPalette.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 shown,
                 fontSize = WhaleType.Headline,

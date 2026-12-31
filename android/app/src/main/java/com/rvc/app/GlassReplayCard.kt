@@ -116,7 +116,7 @@ internal fun BusReplayRow(vm: RvcViewModel, running: Boolean) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             WhaleGlyphIcon(
                 if (playing) WhaleGlyph.STOP else WhaleGlyph.PLAY,
                 tint = if (enabled) GlassPalette.PrimaryInk else GlassPalette.Ink3,

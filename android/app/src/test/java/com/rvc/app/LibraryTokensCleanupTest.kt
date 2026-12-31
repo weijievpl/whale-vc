@@ -51,8 +51,8 @@ class LibraryTokensCleanupTest {
             assertFalse("$file 圆角只走 4 级令牌", Regex("RoundedCornerShape\\(\\d").containsMatchIn(src))
             if (file != "GlassRealModelScreen.kt") assertTrue(src.contains("WhaleGlyphIcon("))
         }
-        assertEquals(24f, ModelLibraryGeometry.CARD_CORNER_DP, 0f)
-        assertEquals(16f, ModelLibraryGeometry.COVER_CORNER_DP, 0f)
+        assertEquals(20f, ModelLibraryGeometry.CARD_CORNER_DP, 0f)
+        assertEquals(12f, ModelLibraryGeometry.COVER_CORNER_DP, 0f)
         val row = source("RepoSheet.kt").substringAfter("private fun VoiceRow(").substringBefore("\n}\n")
         assertTrue("仓库里的音色按复选框朗读并报告选中态", row.contains("role = Role.Checkbox") && row.contains("stateDescription = if (picked) \"已选\" else \"未选\""))
     }

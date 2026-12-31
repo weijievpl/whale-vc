@@ -77,7 +77,7 @@ internal fun StarterSheet(
     }
 
     WhaleSheet(title = StarterVoices.TITLE, subtitle = "先挑一个把变声试通，合规开源", onDismiss = onDismiss, grouped = true) {
-        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(rows, key = { it.key }, contentType = { (it as? StarterRow.Fixed) ?: StarterRow.Voice::class }) { row ->
                 when (row) {
                     is StarterRow.Voice -> {

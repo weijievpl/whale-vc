@@ -57,7 +57,7 @@ internal fun UpdateRow(vm: RvcViewModel) {
             Modifier
                 .fillMaxWidth()
                 // 先可点、后留白：整行都能点，不再只有文字那一条能点中。
-                .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+                .heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
                 .clip(WhaleRadius.Small)
                 .clickable(enabled = !busy, role = Role.Button, onClickLabel = "检查更新") {
                     busy = true
@@ -77,7 +77,7 @@ internal fun UpdateRow(vm: RvcViewModel) {
                         busy = false
                     }
                 }
-                .padding(vertical = 16.dp),
+                .padding(vertical = WhaleGroupPolicy.ROW_PADDING_V_DP.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("检查更新", fontSize = WhaleType.Body, color = GlassPalette.Ink, maxLines = 1)
@@ -87,7 +87,7 @@ internal fun UpdateRow(vm: RvcViewModel) {
                 color = if (failed) GlassPalette.DangerInk else GlassPalette.Ink2,
                 textAlign = TextAlign.End,
                 style = WhaleType.Tabular,
-                modifier = Modifier.weight(1f).padding(start = 12.dp),
+                modifier = Modifier.weight(1f).padding(start = 10.dp),
             )
         }
         WhaleHairline()
@@ -103,7 +103,7 @@ internal fun UpdateRow(vm: RvcViewModel) {
             onDispose { vm.updates.watch(SETTINGS, null) }
         }
         Column(
-            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            Modifier.fillMaxWidth().padding(vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(

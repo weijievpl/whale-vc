@@ -9,6 +9,7 @@ import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Modifier
 import com.rvc.app.GlassMotion
+import com.rvc.app.SwitchGeometry
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -45,18 +46,20 @@ class PressReboundTest {
         assertNotEquals(Modifier.pressRebound(source, PressRebound.CARD), Modifier.pressRebound(MutableInteractionSource(), PressRebound.CARD))
     }
 
-    /** 开关滑块：两头真的会多冲一点再弹回来，又不会冲出 48dp 的轨道（滑块 22dp，停在 3dp 与 23dp）。 */
+    /** 开关滑块：两头真的会多冲一点再弹回来，又不会冲出轨道（44dp 宽，圆钮 20dp，停在 3dp 与 21dp）。 */
     @Test fun theSwitchThumbReboundsInsideItsTrack() {
-        val on = spring(3f, 23f)
+        val rest = SwitchGeometry.restDp(on = false)
+        val there = SwitchGeometry.restDp(on = true)
+        val on = spring(rest, there)
         val far = (0L..800L).maxOf { on(it) }
-        assertTrue("看得见的回弹：$far", far > 23.5f && far < 48f - 22f)
-        val off = spring(23f, 3f)
+        assertTrue("看得见的回弹：$far", far > there + .5f && far < SwitchGeometry.TRACK_WIDTH_DP - SwitchGeometry.THUMB_DP)
+        val off = spring(there, rest)
         val near = (0L..800L).minOf { off(it) }
-        assertTrue("$near", near < 2.5f && near > 0f)
-        assertEquals("最后停准", 23f, on(800L), .05f)
+        assertTrue("$near", near < rest - .5f && near > 0f)
+        assertEquals("最后停准", there, on(800L), .05f)
         val switch = src("GlassRackScreen.kt").substringAfter("fun GlassSwitch(").substringBefore("\n}\n")
-        assertTrue(switch.contains("targetValue = if (on) 23.dp else 3.dp,") && switch.substringAfter("val thumbX = ").substringBefore("label =").contains("GlassMotion.press(reduceMotion)"))
-        assertTrue(switch.contains(".width(48.dp)") && switch.contains(".size(22.dp)"))
+        assertTrue(switch.contains("targetValue = SwitchGeometry.restDp(on).dp,") && switch.substringAfter("val thumbX = ").substringBefore("label =").contains("GlassMotion.press(reduceMotion)"))
+        assertTrue(switch.contains(".size(SwitchGeometry.TRACK_WIDTH_DP.dp, SwitchGeometry.TRACK_HEIGHT_DP.dp)") && switch.contains(".size(SwitchGeometry.THUMB_DP.dp)"))
     }
 
     /** 按下多少次都不重组：全站只有这一个按压缩放，数值只在图层里读；减弱动效时不动。 */

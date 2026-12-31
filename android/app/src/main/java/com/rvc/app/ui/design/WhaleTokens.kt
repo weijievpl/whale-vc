@@ -8,30 +8,35 @@ package com.rvc.app.ui.design
  * Existing screens do not consume these tokens in this foundation branch.
  */
 object WhaleTokens {
+    /**
+     * 留白 5 档（dp）。【T-225】大的三档各收一级（12 / 16 / 24 → 10 / 14 / 20），小的两档不动：
+     * 行内上下 [md]，卡片内边距与页边 [lg]，卡片之间 [md]。
+     */
     object Spacing {
         const val xs: Float = 4f
         const val sm: Float = 8f
-        const val md: Float = 12f
-        const val lg: Float = 16f
-        const val xl: Float = 24f
+        const val md: Float = 10f
+        const val lg: Float = 14f
+        const val xl: Float = 20f
     }
 
     object CornerRadius {
         const val xs: Float = 8f
         const val sm: Float = 12f
         const val md: Float = 16f
-        const val lg: Float = 24f
+        const val lg: Float = 20f
         const val pill: Float = 999f
     }
 
     /**
-     * 【第四波 8a】字号 7 级（sp）：大数字 40 / 页标题 28 / 卡片与弹窗标题 17 / 正文 14 /
+     * 【第四波 8a】字号 7 级（sp）：大数字 36 / 页标题 24 / 卡片与弹窗标题 16 / 正文 14 /
      * 次正文 13 / 说明 12 / 角标 11。新代码只用这 7 级，不再写 .5sp 半档。
+     * 【T-225】只收标题那三级；正文和小字已经是看得清的下限，不再往下压。
      */
     object Type {
-        const val display: Float = 40f
-        const val title: Float = 28f
-        const val headline: Float = 17f
+        const val display: Float = 36f
+        const val title: Float = 24f
+        const val headline: Float = 16f
         const val body: Float = 14f
         const val callout: Float = 13f
         const val caption: Float = 12f
@@ -48,11 +53,11 @@ object WhaleTokens {
         fun snap(sp: Float): Float = SCALE.minWith(compareBy<Float> { kotlin.math.abs(it - sp) }.thenByDescending { it })
     }
 
-    /** 【第四波 8a】圆角 4 级（dp）：小件 10 / 卡片内件 16 / 卡片 24 / 胶囊。 */
+    /** 【第四波 8a】圆角 4 级（dp）：小件 8 / 卡片内件 12 / 卡片 20 / 胶囊。卡片与内件差 8dp，配 8dp 内边距正好同心。 */
     object Radius {
-        const val small: Float = 10f
-        const val medium: Float = 16f
-        const val large: Float = 24f
+        const val small: Float = 8f
+        const val medium: Float = 12f
+        const val large: Float = 20f
         const val pill: Float = 999f
         val SCALE: List<Float> = listOf(small, medium, large, pill)
     }

@@ -27,7 +27,7 @@ class UiTokenAndPresetTest {
     @Test fun subcardTypographyAndSpacingMatchTaskbook() {
         assertEquals(13.5f, AudioPanelTokens.GroupTitleSp, 0f)
         assertEquals(11f, AudioPanelTokens.GroupHintSp, 0f)
-        // 阶段 2-3：子卡间距与机架 / 模型库卡片间距统一（12dp）。
+        // 阶段 2-3：子卡间距与机架 / 模型库卡片间距统一（10dp）。
         assertEquals(RackGeometry.SECTION_SPACING_DP.toInt(), AudioPanelTokens.GroupGapDp)
         assertEquals(8, AudioPanelTokens.InnerGapDp)
     }
@@ -60,8 +60,8 @@ class UiTokenAndPresetTest {
     }
 
     @Test fun capsuleTouchTargetClearsAccessibilityFloor() {
-        assertTrue(GlassCapsulePolicy.TouchTargetDp >= 48f)
-        assertTrue(GlassCapsulePolicy.VisualHeightDp < GlassCapsulePolicy.TouchTargetDp)
+        assertTrue(WhaleDialogPolicy.hotHeightDp(GlassCapsulePolicy.SlotHeightDp, AudioPanelTokens.InnerGapDp.toFloat()) >= 48f)
+        assertTrue(GlassCapsulePolicy.VisualHeightDp < GlassCapsulePolicy.SlotHeightDp)
         assertEquals("已选中", GlassCapsulePolicy.stateDescription(true))
         assertEquals("未选中", GlassCapsulePolicy.stateDescription(false))
     }

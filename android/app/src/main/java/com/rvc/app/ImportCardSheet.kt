@@ -101,8 +101,8 @@ private fun ImportCardSheet(vm: RvcViewModel, card: ImportCard, onTry: (String) 
 @Composable
 private fun VoiceHead(vm: RvcViewModel, voice: ImportCard.Voice) {
     val revision by vm.avatarRevision.collectAsStateWithLifecycle()
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        RoleAvatarView(voice.role.name, voice.role.dir, size = 56.dp, revision = revision)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        RoleAvatarView(voice.role.name, voice.role.dir, size = 48.dp, revision = revision)
         Column(Modifier.weight(1f)) {
             Text(voiceDisplayName(voice.role.name), color = GlassPalette.Ink, fontSize = WhaleType.Headline, fontWeight = FontWeight(700), maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text("已加入我的音色", color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
@@ -151,7 +151,7 @@ private fun Hints(vm: RvcViewModel, card: ImportCard, voice: ImportCard.Voice, o
     val words = remember(voice, tags, card.done.about) { ImportHints.words(voiceDisplayName(voice.role.name), tags.toList(), card.done.about) }
     if (words.isEmpty()) return
     Text("试试这些搜索词", color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(WhaleDialogPolicy.TIGHT_GAP_DP.dp)) {
         for (word in words) ModelActionPill(word) { onTry(word) }
     }
 }

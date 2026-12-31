@@ -324,7 +324,7 @@ private fun RecordPane(state: FittingState, invite: String, denied: Boolean, str
     val idle = state.step == FittingStep.EMPTY
     val recording = state.step == FittingStep.RECORDING
     val trouble = state.message ?: if (denied) FittingCopy.DENIED else null
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         PaneTitle(if (idle) "说几句话，听听变声后的自己" else if (recording) "随便说点什么" else "录好了")
         Text(
             when {
@@ -552,7 +552,7 @@ private fun FineTuning(state: FittingState, look: Look, worn: RoleInfo, change: 
 private fun VoiceHanger(role: RoleInfo, revision: Long, on: Boolean, onPick: () -> Unit) {
     val haptics = rememberWhaleHaptics()
     Column(
-        Modifier.width(72.dp)
+        Modifier.width(64.dp)
             .clip(WhaleRadius.Medium)
             .selectable(selected = on, role = Role.RadioButton) {
                 haptics.picked(already = on)
@@ -567,7 +567,7 @@ private fun VoiceHanger(role: RoleInfo, revision: Long, on: Boolean, onPick: () 
             Modifier.clearAndSetSemantics { }
                 .then(if (on) Modifier.border(2.dp, GlassPalette.Primary, WhaleRadius.Medium) else Modifier)
                 .padding(4.dp),
-        ) { RoleAvatarView(role.name, role.dir, size = 52.dp, corner = 12.dp, revision = revision) }
+        ) { RoleAvatarView(role.name, role.dir, size = 44.dp, corner = 12.dp, revision = revision) }
         Text(
             voiceDisplayName(role.name),
             color = if (on) GlassPalette.PrimaryInk else GlassPalette.Ink2,
@@ -642,5 +642,5 @@ private val TakeStripDraw: CacheDrawScope.(TakeStrip) -> DrawResult = { strip ->
 /** 声音带：录音时一根根长出来，铺满就是录到头了；录完定住，放到哪儿亮到哪儿。柱高都是真实响度。 */
 @Composable
 private fun TakeStripView(strip: TakeStrip) {
-    Spacer(Modifier.fillMaxWidth().height(56.dp).clearAndSetSemantics { }.isolateRedraw().drawCached(strip, TakeStripDraw))
+    Spacer(Modifier.fillMaxWidth().height(48.dp).clearAndSetSemantics { }.isolateRedraw().drawCached(strip, TakeStripDraw))
 }

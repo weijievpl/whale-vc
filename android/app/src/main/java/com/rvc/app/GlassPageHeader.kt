@@ -33,7 +33,7 @@ import top.yukonga.miuix.kmp.basic.Text
 private const val BRAND_NAME = "鲸变"
 
 /**
- * 四页共用页头（第一波 2）：28sp 标题（读屏标题语义）+ 可选副标题 + 右侧状态胶囊。
+ * 四页共用页头（第一波 2）：24sp 标题（读屏标题语义）+ 可选副标题 + 右侧状态胶囊。
  * 每一页的页头都是同一个组件，不再各写一套字号与间距。没有底栏席位的页面给 [onBack]，标题前多一颗返回。
  */
 @Composable

@@ -7,7 +7,7 @@ import org.junit.Test
 class WhaleTokensTest {
     @Test fun spacingAndCornersUseStableScale() {
         assertEquals(4f, WhaleTokens.Spacing.xs, 0f)
-        assertEquals(24f, WhaleTokens.Spacing.xl, 0f)
+        assertEquals(20f, WhaleTokens.Spacing.xl, 0f)
         assertEquals(8f, WhaleTokens.CornerRadius.xs, 0f)
         assertTrue(WhaleTokens.CornerRadius.pill > WhaleTokens.CornerRadius.lg)
     }

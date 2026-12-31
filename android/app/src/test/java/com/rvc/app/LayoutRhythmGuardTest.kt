@@ -102,7 +102,7 @@ class LayoutRhythmGuardTest {
 
     // ---------- 间距与留白 ----------
 
-    /** 留白只取 0 / 2 / 4 / 8 / 12 / 16 / 24 dp。存量例外逐文件登记，只允许下调，新文件一律为 0。 */
+    /** 留白只取 0 / 2 / 4 / 8 / 10 / 14 / 20 dp（T-225 把后三档各收一级）。存量例外逐文件登记，只允许下调，新文件一律为 0。 */
     @Test fun offScaleSpacingOnlyShrinks() {
         val scale = setOf(0f, 2f) + listOf(
             WhaleTokens.Spacing.xs, WhaleTokens.Spacing.sm, WhaleTokens.Spacing.md, WhaleTokens.Spacing.lg, WhaleTokens.Spacing.xl,
@@ -110,7 +110,6 @@ class LayoutRhythmGuardTest {
         val baseline = mapOf(
             "CalibrationRecorderSheet.kt" to 1, // 与左侧按钮等宽的占位，用来把录音键居中
             "GlassAppShell.kt" to 1, // 状态栏下 6dp，另有守卫锁定
-            "GlassDesignSystem.kt" to 1,
             "RvcComposeActivity.kt" to 1,
             "ui/design/WhaleGlassCard.kt" to 1,
         )
@@ -197,7 +196,7 @@ class LayoutRhythmGuardTest {
         assertTrue("名字让出位置，状态字永远完整", hero.contains("Modifier.weight(1f, fill = false)") && hero.contains("TextOverflow.Ellipsis"))
         val chip = callAround(bus, "text = voiceDisplayName(role.name)")
         assertTrue("一颗长名字的胶囊不独占整条速切栏", chip.contains("widthIn(max = BusHomeGeometry.ROLE_CHIP_NAME_MAX_DP.dp)") && chip.contains("TextOverflow.Ellipsis"))
-        val chipWidth = WhaleTokens.Spacing.md + BusHomeGeometry.ROLE_CHIP_COVER_DP + WhaleTokens.Spacing.sm +
+        val chipWidth = WhaleTokens.Spacing.sm + BusHomeGeometry.ROLE_CHIP_COVER_DP + WhaleTokens.Spacing.sm +
             BusHomeGeometry.ROLE_CHIP_NAME_MAX_DP + WhaleTokens.Spacing.lg
         assertTrue("360dp 宽时至少露出下一颗胶囊的记号",
             BusHomeGeometry.PAGE_SIDE_PADDING_DP + chipWidth + BusHomeGeometry.ROLE_CHIP_SPACING_DP + BusHomeGeometry.ROLE_CHIP_COVER_DP * 2 <= 360f)
@@ -216,7 +215,7 @@ class LayoutRhythmGuardTest {
         assertTrue(2 * GlassCapsulePolicy.LabelSp + 2 * GlassCapsulePolicy.HorizontalPaddingDp <= cell)
         assertTrue(2 * WhaleButtonTier.SMALL.fontSp + 2 * WhaleButtonTier.SMALL.horizontalPaddingDp <= cell)
         val base = src("GlassMicroCapsule.kt").substringAfter("private fun GlassCapsuleBase(")
-        assertTrue("底色铺满自己的格子、可见高度到 36dp",
+        assertTrue("底色铺满自己的格子、可见高度到 32dp",
             base.contains("propagateMinConstraints = true,") && base.contains(".requiredHeightIn(min = GlassCapsulePolicy.VisualHeightDp.dp)"))
     }
 
@@ -252,14 +251,14 @@ class LayoutRhythmGuardTest {
         val small = src("GlassActionButton.kt")
         assertEquals("两种旧按钮都只是 WhaleButton 的档位", 2, small.occurrences("    WhaleButton("))
         assertFalse(small.contains(".clickable(") || small.contains(".background("))
-        assertTrue(ModelLibraryGeometry.FILTER_BUTTON_HEIGHT_DP >= ModelLibraryGeometry.TOUCH_TARGET_DP)
+        assertTrue("筛选胶囊 44dp，隔 8dp 时热区补满 48dp", WhaleDialogPolicy.hotHeightDp(ModelLibraryGeometry.FILTER_BUTTON_HEIGHT_DP, WhaleDialogPolicy.STACK_GAP_DP) >= ModelLibraryGeometry.TOUCH_TARGET_DP)
         val pill = src("ui/design/WhaleStatusPill.kt")
-        assertTrue("右上角通道胶囊可见 36dp、可点 48dp",
+        assertTrue("右上角通道胶囊可见 32dp、可点 48dp",
             pill.contains(".heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)") && pill.contains(".heightIn(min = WhaleButtonTier.SMALL.visualDp.dp)"))
         val update = src("UpdateRow.kt")
-        val height = update.indexOf(".heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)")
+        val height = update.indexOf(".heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)")
         val click = update.indexOf(".clickable(", height)
-        assertTrue("检查更新整行可点：先可点、后留白", height >= 0 && click > height && update.indexOf(".padding(vertical = 16.dp)", click) > click)
+        assertTrue("检查更新整行可点：先可点、后留白", height >= 0 && click > height && update.indexOf(".padding(vertical = WhaleGroupPolicy.ROW_PADDING_V_DP.dp)", click) > click)
     }
 
 }
