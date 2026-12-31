@@ -15,25 +15,21 @@ internal class VerdictBoard {
     /** 压到哪里为止；[OPEN] = 不压。 */
     private val until = AtomicLongArray(SLOTS)
     @Volatile private var head = 0
-    private var last = HeardAt.NONE
 
-    /** 从 [from] 起不压。 */
+    /** 从 [from] 起不压。可以往回说：刚确认开口时，要放开的是开口前的那一刻，哪怕中间刚说过要压。 */
     fun open(from: Long) = put(from, OPEN)
 
     /** 从 [from] 起压着，过了 [expires] 还没有新的判断就作废。 */
     fun hold(from: Long, expires: Long) = put(from, expires)
 
     private fun put(from: Long, expires: Long) {
-        // 位置只往前走，找的时候才能从新到旧、碰到第一条就停。
-        val start = maxOf(from, last)
-        last = start
         val slot = head % SLOTS
-        at.set(slot, start)
+        at.set(slot, from)
         until.set(slot, expires)
         head++
     }
 
-    /** 播放线程：正在播的是 [heard] 那一刻录到的话，该怎么办。只看已经公布、同一段录音、不晚于它的最近一条。 */
+    /** 播放线程：正在播的是 [heard] 那一刻录到的话，该怎么办。只看已经公布、同一段录音、不晚于它的，后说的算数。 */
     fun look(heard: Long): Int {
         val newest = head
         var n = newest - 1

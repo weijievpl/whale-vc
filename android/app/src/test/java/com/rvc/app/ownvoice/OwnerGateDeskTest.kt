@@ -134,7 +134,22 @@ class OwnerGateDeskTest {
     /** 正在算的时候点了删除：算完的那份不许再存进来。 */
     @Test fun deletingWhileRecordingWins() {
         val desk = ready()
-        assertSame(OwnerGateDesk.Cancelled, desk.enroll(Mic(during = { desk.forget() })) { false })
+        lateinit var mic: Mic
+        var clean = false
+        var empty = false
+        var deleting: Thread? = null
+        mic = Mic(during = {
+            deleting = thread {
+                clean = desk.forget()
+                empty = mic.room.all { it == 0f } && mic.talk.all { it == 0f }
+            }
+            until("开始删") { !desk.view.value.agreed }
+            assertTrue("同一时间只录一份", desk.also { it.agree() }.enroll(Mic()) { false } is OwnerGateDesk.Again)
+        })
+        assertSame(OwnerGateDesk.Cancelled, desk.enroll(mic) { false })
+        deleting!!.join(10_000)
+        assertTrue(clean)
+        assertTrue("说删完的时候，录音已经擦掉了", empty)
         assertFalse(vault.exists())
         assertNull(seal.key)
     }

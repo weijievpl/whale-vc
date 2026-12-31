@@ -132,6 +132,6 @@ class RealtimeThreadIsolationSourceGuardTest {
         assertEquals("没有第四处调用", 3, Regex("captureRawResidual\\(").findAll(capture).count())
         val latency = body(src("AudioMixBus.kt"), "fun aiDenoiserLatency()", "fun flushDpdf(")
         assertTrue(latency.contains("if (dpdfActive)") && latency.contains("DpdfDenoiser.LATENCY_SAMPLES") && latency.contains("GtcrnDenoiser.LATENCY_SAMPLES"))
-        assertTrue("换回轻度降噪前先清掉停在里面的旧声音", capture.contains("if (rnnStale) { rnn.reset(); rnnStale = false }"))
+        assertTrue("换回轻度降噪前先清掉停在里面的旧声音", capture.contains("if (rnnStale) { rnn.reset(); rnnHeld.reset(); rnnStale = false }"))
     }
 }

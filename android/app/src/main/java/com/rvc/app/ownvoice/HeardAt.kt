@@ -4,6 +4,8 @@
  */
 package com.rvc.app.ownvoice
 
+import java.util.concurrent.atomic.AtomicLongArray
+
 /**
  * T-220：一个「录音位置」：高位是第几段连续录音，低 40 位是这次变声录到的第几个样本（48 kHz）。
  * 样本号从头到尾只增不减，换了麦克风、录音断过就换一段：两段之间的话接不到一起，旧段的判断也管不到新段。
@@ -43,21 +45,36 @@ internal class CaptureClock {
     }
 }
 
+/** 降噪攒着还没吐出来的样本：录音偶尔读得短，它凑不满一帧就先留着，出来的声音要再往前算这么多。只由采集线程用。 */
+internal class HeldBack {
+    private var held = 0
+
+    /** 送进去 [taken] 个、出来 [gave] 个以后，里面还攒着多少。 */
+    fun after(taken: Int, gave: Int): Int {
+        held = (held + taken - gave).coerceAtLeast(0)
+        return held
+    }
+
+    fun reset() {
+        held = 0
+    }
+}
+
 /**
  * T-220：播放环里的第几个样本，是哪一刻录到的话变来的。合成线程每写一段记一笔，播放线程照着查。
  * 固定大小、不取锁：先写好一格再加 [head]；读的一边落后太多就从还在的那一格接着看。
  */
 internal class HeardSpans {
-    private val from = LongArray(SPANS)
-    private val at = LongArray(SPANS)
+    private val from = AtomicLongArray(SPANS)
+    private val at = AtomicLongArray(SPANS)
     @Volatile private var head = 0
     private var tail = 0
 
     /** 从环里第 [position] 个样本起，是从录音位置 [heard] 开始的那一段。只由写环的一边调，要在写进环之前。 */
     fun put(position: Long, heard: Long) {
         val slot = head % SPANS
-        from[slot] = position
-        at[slot] = heard
+        from.set(slot, position)
+        at.set(slot, heard)
         head++
     }
 
@@ -66,10 +83,12 @@ internal class HeardSpans {
         val until = head
         // 最老的那一格随时可能被改写，留一格余地。
         if (until - tail >= SPANS) tail = until - SPANS + 1
-        while (tail + 1 < until && from[(tail + 1) % SPANS] <= position) tail++
+        while (tail + 1 < until && from.get((tail + 1) % SPANS) <= position) tail++
         if (tail >= until) return HeardAt.NONE
-        val start = from[tail % SPANS]
-        val heard = at[tail % SPANS]
+        val start = from.get(tail % SPANS)
+        val heard = at.get(tail % SPANS)
+        // 读的这会儿写的一边转了一整圈：两个数可能不是同一段的，当作不知道。
+        if (head - tail >= SPANS) return HeardAt.NONE
         if (heard == HeardAt.NONE || start > position) return HeardAt.NONE
         return heard + (position - start)
     }
