@@ -1143,6 +1143,8 @@ class NativeRvcEngine(
     private var hubert: OrtSession? = null
     /** 正在用的音高模型连同它的前端、解码、门槛。启动时和特征线程上换，别处只读。 */
     @Volatile private var pitchCore: PitchCore? = null
+    /** 停机时记下的频谱是谁算的：报告多半在停下以后才导出，那时音高模型已经关了。 */
+    @Volatile private var spectrumNote: String? = null
     /** 冷启动刚建好、还没交给 [activeGenerator] 的基础图；启动半途失败由 [closeSessions] 关。 */
     private var startingBase: OwnedGenerator<OrtSession>? = null
     /** 冷启动冻结的角色声音快照，随初始生成器会话生效。 */
@@ -2180,7 +2182,8 @@ class NativeRvcEngine(
     /** 诊断报告用：点名要的是哪个、真正在用哪个、算一窗多久。 */
     private fun pitchNote(): String = buildString {
         append(config.f0Plan?.requested?.label ?: "自动").append(" → ").append(f0BackendName())
-        pitchCore?.spectrum()?.let { append("，频谱 ").append(it) }
+        val spectrum = pitchCore?.spectrum() ?: spectrumNote
+        if (spectrum != null) append("，频谱 ").append(spectrum)
         if (f0CostUs > 0f) append("，一窗约 ").append((f0CostUs / 1_000f).toInt()).append(" ms")
         if (pitches.broken.isNotEmpty()) append("，用不了：").append(pitches.broken.joinToString("、") { it.label })
     }
@@ -3271,6 +3274,7 @@ class NativeRvcEngine(
             }
         }
         runCatching { hubert?.closeOwned() }
+        pitchCore?.let { spectrumNote = it.spectrum() }
         pitchCore?.close()
         activeGenerator?.closeWhenIdle()
         // 冷启动半途失败：基础图还没移交，由这里关（只关一次，额度随之归还）。
