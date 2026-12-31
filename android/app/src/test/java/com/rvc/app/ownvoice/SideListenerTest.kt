@@ -70,6 +70,19 @@ class SideListenerTest {
         assertEquals(Speaker.OWNER, listener.speaker)
     }
 
+    /** 停多久都一样：下一句的第一拍永远是开着的。例行的那次判断正好落在开口的那一拍上时，也不许盖过去。 */
+    @Test fun theFirstFrameOfASentenceIsOpenWhateverThePause() {
+        for (quiet in SpeechMeter.PAUSE_FRAMES..60) {
+            val tap = InputSpscRing(slotCount = SideListener.TAP_SLOTS)
+            val board = VerdictBoard()
+            val mic = GateKit.Mic(tap)
+            val listener = SideListener(tap, board, VoicePrint { _, e -> GateKit.like(0.05f, e) }, GateKit.owner(), 0.32f) { 0L }
+            mic.say(GateKit.talk(200) + GateKit.room(quiet) + GateKit.talk(10, seed = 5L)) { listener.turn(50, 0) }
+            assertEquals("停了 $quiet 拍", VerdictBoard.PASS, board.look(HeardAt.shift(mic.end, -10 * FRAME)))
+            assertEquals("停之前那句还是压着的", VerdictBoard.PRESS, board.look(HeardAt.shift(mic.end, -(10 + quiet + 5) * FRAME)))
+        }
+    }
+
     /** 没人再说话：没有新证据，1.2 秒后就算作废，不会一直压着。 */
     @Test fun silenceLetsTheVerdictRunOut() {
         likeness = 0.05f

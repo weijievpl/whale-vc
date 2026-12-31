@@ -1489,6 +1489,7 @@ object AppAudioPreview {
             val freeze = FreezeWatch()
             // T-220：录到的每个样本都有号，变声出来的每一段才查得到是哪一刻说的。
             val captured = com.rvc.app.ownvoice.CaptureClock()
+            val rnnHeld = com.rvc.app.ownvoice.HeldBack()
             var echoScore = 0
             var echoWarned = false
             var rackBad = 0
@@ -1848,14 +1849,14 @@ object AppAudioPreview {
                     AudioMixBus.frontDenoiser = front
                     if (front == FrontDenoiser.RNNOISE && rnn != null) {
                         if (!aiDenoise) System.arraycopy(captureBuf, 0, rawCopy, 0, n)
-                        if (rnnStale) { rnn.reset(); rnnStale = false }
+                        if (rnnStale) { rnn.reset(); rnnHeld.reset(); rnnStale = false }
                         // PR-D3D：只送本次实际读到的 n 个样本；量程换算只在 C 层做一次，captureBuf 不被改写。
                         val m = rnn.process(captureBuf, n, rnnOut)
                         // 审查 B03：m == 0 表示还在攒帧，本次不投递；不能把这段原声先送出去。
                         if (CaptureDenoiseDelivery.useDenoised(m)) {
                             AudioMixBus.captureRawResidual(rawCopy, n, rnnOut, m, RNNoiseDenoiser.LATENCY_SAMPLES)
                             block = rnnOut; nproc = m
-                            late = RNNoiseDenoiser.LATENCY_SAMPLES
+                            late = RNNoiseDenoiser.LATENCY_SAMPLES + rnnHeld.after(n, m)
                         }
                     } else if (front == FrontDenoiser.OFF) {
                         // 没有降噪就没有「被去掉的声音」：环境音照样往前走，只是全静音，不会把关掉前的那一小段来回重放。

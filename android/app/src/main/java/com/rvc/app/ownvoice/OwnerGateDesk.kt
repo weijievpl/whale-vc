@@ -87,6 +87,8 @@ internal class OwnerGateDesk(
     @Volatile private var seat: GateSeat? = null
     private var current: GateLine? = null
     private var lastDone: CountDownLatch? = null
+    /** 正在录的那一次，录音和中间结果都擦完了才放行。 */
+    private var enrolling: CountDownLatch? = null
     /** 每存一份、每删一次加一：删之前开始的录制，不许在删之后存进来。 */
     private var changes = 0
 
@@ -178,7 +180,22 @@ internal class OwnerGateDesk(
      */
     fun enroll(recorder: Recorder, cancelled: () -> Boolean): Enrolment {
         if (!_view.value.agreed) return Again("先看过说明、点了同意，才能录")
-        val ticket = synchronized(lock) { if (seat == null) changes else null } ?: return Again("正在变声，停下来再录")
+        val wiped = CountDownLatch(1)
+        val ticket = synchronized(lock) {
+            if (seat != null) return Again("正在变声，停下来再录")
+            if (enrolling != null) return Again("上一次还没收拾完，稍等一下再录")
+            enrolling = wiped
+            changes
+        }
+        try {
+            return record(recorder, ticket, cancelled)
+        } finally {
+            synchronized(lock) { enrolling = null }
+            wiped.countDown()
+        }
+    }
+
+    private fun record(recorder: Recorder, ticket: Int, cancelled: () -> Boolean): Enrolment {
         val file = model() ?: return Again("先下载声音比对要用的文件")
         var room: FloatArray? = null
         var talk: FloatArray? = null
@@ -213,7 +230,8 @@ internal class OwnerGateDesk(
     }
 
     /**
-     * 删掉声纹：先让正在用的那份立刻失效，等旁路把内存擦干净，再删文件和钥匙。返回删干净没有。在后台线程上叫。
+     * 删掉声纹：先让正在用的那份立刻失效，等旁路和正在录的那一次都把内存擦干净，再删文件和钥匙。
+     * 返回删干净没有，等不到就说没有。在后台线程上叫。
      * 同意也一起收回，下次打开重新问。
      */
     fun forget(): Boolean {
@@ -222,9 +240,9 @@ internal class OwnerGateDesk(
             prefs.edit().putBoolean(KEY_AGREED, false).apply()
             _view.value = _view.value.copy(agreed = false)
             switch(false)
-            lastDone
+            listOfNotNull(lastDone, enrolling)
         }
-        val wiped = leaving?.await(WIPE_WAIT_MS, TimeUnit.MILLISECONDS) ?: true
+        val wiped = leaving.map { it.await(WIPE_WAIT_MS, TimeUnit.MILLISECONDS) }.all { it }
         return synchronized(lock) {
             val clean = vault.delete() && wiped
             _view.value = _view.value.copy(enrolled = if (vault.exists()) Enrolled.BROKEN else Enrolled.NONE)

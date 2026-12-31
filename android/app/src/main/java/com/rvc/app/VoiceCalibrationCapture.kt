@@ -57,13 +57,15 @@ object VoiceCalibrationCapture {
             recorder.startRecording();var offset=0;var reads=0
             while(offset<shorts.size&&!done()){
                 if(isCancelled()) throw java.util.concurrent.CancellationException("校准录音已停止")
-                if(mic!=null&&reads++%MIC_CHECK_READS==0&&!mic.still(runCatching{recorder.routedDevice?.id}.getOrNull())) error("录音中途换了麦克风，请重新录一次")
+                if(reads++%MIC_CHECK_READS==0) mic?.check(recorder)
                 val want=minOf(com.rvc.app.audio.VoiceCalibrationLevel.CHUNK_SAMPLES,shorts.size-offset)
                 val n=recorder.read(shorts,offset,want,AudioRecord.READ_BLOCKING);if(n<0)error("校准录音读取失败: $n");if(n==0)continue
                 var sum=0.0;for(i in offset until offset+n){val v=shorts[i]/32768.0;sum+=v*v}
                 onLevel(kotlin.math.sqrt(sum/n).toFloat())
                 offset+=n
             }
+            // 最后那几下之后再看一眼，不然收尾时换的就漏过去了。
+            mic?.check(recorder)
             return FloatArray(offset){shorts[it]/32768f}
         } finally {
             runCatching{recorder.stop()};recorder.release()
@@ -71,6 +73,10 @@ object VoiceCalibrationCapture {
             shorts.fill(0)
         }
     }
+}
+
+private fun SameMic.check(recorder:AudioRecord) {
+    if(!still(runCatching{recorder.routedDevice?.id}.getOrNull())) error("录音中途换了麦克风，请重新录一次")
 }
 
 /** 一连几段录音是不是一直用着同一个麦克风（纯 JVM）。系统说不出是哪个时不算换过。 */

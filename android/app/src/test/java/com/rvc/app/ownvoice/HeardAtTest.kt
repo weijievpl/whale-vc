@@ -83,6 +83,42 @@ class HeardAtTest {
         assertEquals(500_000L + 95_500L, spans.find(95_500L))
     }
 
+    /** 降噪攒着半帧时，出来的那一段要再往前算半帧；重置以后从头算。 */
+    @Test fun aShortReadLeftInsideTheDenoiserIsCounted() {
+        val held = HeldBack()
+        assertEquals(0, held.after(960, 960))
+        assertEquals("读到 720，只出来 480", 240, held.after(720, 480))
+        assertEquals("读到 100，一个都没出来", 340, held.after(100, 0))
+        assertEquals(340, held.after(960, 960))
+        assertEquals("凑满了一起出来", 0, held.after(140, 480))
+        held.after(200, 0)
+        held.reset()
+        assertEquals(0, held.after(960, 960))
+    }
+
+    /** 写的一边不等人、一圈圈往前跑：查到的要么整条都对，要么「不知道」，两段的数从不拼在一起。 */
+    @Test fun beingLappedNeverMixesTwoSpans() {
+        val spans = HeardSpans()
+        val written = java.util.concurrent.atomic.AtomicInteger()
+        val total = 400_000
+        val writer = thread { for (i in 0 until total) { spans.put(i * 480L, 1_000_000L + i * 1_440L); written.set(i + 1) } }
+        var wrong: String? = null
+        var known = 0
+        var span = 0
+        var n = 0
+        while (span < total - 1) {
+            // 挑一段已经写过的，离最新的 0 到 39 段：有的还在，有的刚被盖掉。
+            span = maxOf(span, written.get() - 1 - n++ % 40)
+            val got = spans.find(span * 480L + 5)
+            if (got == HeardAt.NONE) continue
+            known++
+            if (got != 1_000_000L + span * 1_440L + 5) wrong = "$span → $got"
+        }
+        writer.join(10_000)
+        assertNull(wrong)
+        assertTrue("真的查到过：$known", known > 0)
+    }
+
     /** 一条线程边写边让另一条查：查到的要么对，要么「不知道」，从来不会错。 */
     @Test fun writingAndLookingAtTheSameTimeNeverGivesAWrongAnswer() {
         val spans = HeardSpans()
