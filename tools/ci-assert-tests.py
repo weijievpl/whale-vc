@@ -293,7 +293,8 @@ import xml.etree.ElementTree as ET
 # T-220：防串麦——频谱对 numpy 独立算的数、每块声音对回录音时刻（真线程并发不出错）、判断的双阈值和到期、旁路堆满 / 断序 / 变慢 / 过热 / 模型坏、音量不咔哒且伴奏逐样本不变、录声纹混人和太吵、真 AES-GCM 改一个字节就打不开、删除和连点二十次不留东西
 # T-224 之一：机架「我的声音」——缺参考音高时才把「测一下」摆出来、按钮为什么灰、选回来的文件不写错音色、三段名字在两倍字号下不截字：3952
 # T-224 之二：人声检测和环境音重启后还在（存坏的数、模型只装一次、开始变声时正好在拨开关）、场景按真会动什么分段且名字不撞、降噪「更多」收着时那一行、开发者选项四组各开各的：3963
-DEFAULT_MIN_TESTS = 3963
+# T-225：全站尺寸收一档——开关两端留白相等、上下叠着的控件互不抢热区、行高平时紧凑大字号跟着长、三套皮肤圆角同心：3967
+DEFAULT_MIN_TESTS = 3967
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

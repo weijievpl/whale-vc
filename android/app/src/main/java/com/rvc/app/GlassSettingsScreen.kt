@@ -867,7 +867,7 @@ fun GlassSettingsScreen(
                                 WhaleHairline()
                                 Row(
                                     Modifier.fillMaxWidth()
-                                        .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+                                        .heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
                                         .clip(WhaleRadius.Small)
                                         .semantics { stateDescription = SettingsGeometry.expandState(developerSourceOpen) }
                                         .clickable(onClickLabel = SettingsGeometry.expandAction(developerSourceOpen, "内置音色源"), role = Role.Button) { developerSourceOpen = !developerSourceOpen },
@@ -959,7 +959,7 @@ private fun DeveloperFold(
 
 /** 一组里自己不带左右留白的控件，统一在这里留。 */
 @Composable
-private fun DeveloperFoldBody(spacing: Int = 16, content: @Composable ColumnScope.() -> Unit) {
+private fun DeveloperFoldBody(spacing: Int = 10, content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(SettingsGeometry.CARD_PADDING_DP.dp),
         verticalArrangement = Arrangement.spacedBy(spacing.dp),
@@ -990,7 +990,7 @@ private fun NativeBaseModelRow(
 ) {
     Row(
         // 组内只有一层底面：资源行直接铺在分组卡上，不再给每行套一个灰框。
-        modifier = Modifier.fillMaxWidth().heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -1027,13 +1027,13 @@ private fun M3EngineChoice(
             // 【去 AI 味 G2】选中 = 中性实底 + 正文黑加粗；未选 = 发丝描边。不再用主色粉底与细红描边。
             .background(if (active) GlassPalette.neutralFill() else androidx.compose.ui.graphics.Color.Transparent)
             .border(if (active) 0.dp else 0.8.dp, if (active) androidx.compose.ui.graphics.Color.Transparent else GlassPalette.rowDivider(), shape)
-            // 阶段 2-3：单选组语义（读屏报告「已选中」），最小 48dp 触控高度。
-            .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+            // 阶段 2-3：单选组语义（读屏报告「已选中」）。两行字也只占 40dp，热区由 Compose 补到 48dp。
+            .heightIn(min = WhaleDialogPolicy.SLOT_DP.dp)
             .selectable(selected = active, role = Role.RadioButton) {
                 haptics.picked(already = active)
                 onSelect(value)
             }
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
     ) {
@@ -1110,7 +1110,7 @@ private fun DeviceSpecRow(
 ) {
     Column(Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp).padding(vertical = WhaleGroupPolicy.ROW_PADDING_V_DP.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -1120,7 +1120,7 @@ private fun DeviceSpecRow(
                 fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_REGULAR),
                 maxLines = 1,
             )
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             // 状态点紧跟在值左侧；值太长时在自己的格子里省略，不把标签挤换行。
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 if (statusOk != null) {
@@ -1160,13 +1160,15 @@ private fun SettingsSwitchRow(
     last: Boolean = false,
 ) {
     val haptics = rememberWhaleHaptics()
+    val press = remember { MutableInteractionSource() }
     Column(Modifier.fillMaxWidth()) {
         Row(
-            // 与分组列表的开关行（WhaleSwitchRow）同一套：整行可点、整行是读屏唯一的开关，上下各 8dp + 48dp 开关。
+            // 与分组列表的开关行（WhaleSwitchRow）同一套：整行可点、整行是读屏唯一的开关，行高由文字决定。
             modifier = Modifier.fillMaxWidth()
+                .heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
                 .toggleable(
                     value = checked,
-                    interactionSource = remember { MutableInteractionSource() },
+                    interactionSource = press,
                     indication = null,
                     role = Role.Switch,
                     onValueChange = { on ->
@@ -1174,7 +1176,7 @@ private fun SettingsSwitchRow(
                         onCheckedChange(on)
                     },
                 )
-                .padding(vertical = 8.dp),
+                .padding(vertical = WhaleGroupPolicy.ROW_PADDING_V_DP.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1182,9 +1184,9 @@ private fun SettingsSwitchRow(
                 // 【去 AI 味 G2】副标题只写会变化的状态或后果；没有就不渲染。
                 subtitle?.let { Text(it, fontSize = WhaleType.Caption, color = GlassPalette.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             Box(Modifier.clearAndSetSemantics { }) {
-                GlassSwitch(on = checked, onChange = onCheckedChange)
+                GlassSwitch(on = checked, press = press, onChange = null)
             }
         }
         if (!last) WhaleHairline()
@@ -1641,8 +1643,8 @@ private fun SectionLabel2(label: String) {
         fontSize = WhaleType.Callout,
         color = GlassPalette.pageInk2(),
         fontWeight = androidx.compose.ui.text.font.FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
-        // 组与组之间 24dp（页面间距 12 + 这里 12），组内卡片之间 12dp：一眼分得出谁跟谁一组。
-        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp).semantics { heading() },
+        // 组与组之间 18dp（页面间距 10 + 这里 8），组内卡片之间 10dp：一眼分得出谁跟谁一组。
+        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp).semantics { heading() },
     )
 }
 
@@ -1657,7 +1659,7 @@ private fun SettingsSubLabel(label: String) {
     )
 }
 
-/** 卡片里的一小节：标题与自己的内容隔 8dp，节与节由外层拉到 12dp 以上。 */
+/** 卡片里的一小节：标题与自己的内容隔 8dp，节与节由外层拉到 10dp 以上。 */
 @Composable
 private fun SettingsSection(label: String, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1673,7 +1675,7 @@ private fun DeveloperSourceInput(value: String, onValue: (String) -> Unit) {
         onValueChange = onValue,
         modifier = Modifier.fillMaxWidth().holdsSwipe().clip(WhaleRadius.Small)
             .background(GlassPalette.SurfaceAlt).border(1.dp, GlassPalette.LineStrong, WhaleRadius.Small)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         singleLine = true,
         textStyle = androidx.compose.ui.text.TextStyle(color = GlassPalette.Ink, fontSize = WhaleType.Caption),
     )
@@ -1688,7 +1690,7 @@ private fun RowScope.SkinCard(
     onPick: (String) -> Unit,
 ) {
     val on = id == selected
-    // 外框与全站卡片同一圆角；预览块用槽位圆角，配 8dp 内边距正好同心（24 − 8 = 16）。
+    // 外框与全站卡片同一圆角；预览块用槽位圆角，配 8dp 内边距正好同心（20 − 8 = 12）。
     val cardRadDp = GlassPalette.cardRadius().dp
     val cardShape = RoundedCornerShape(cardRadDp)
     val interaction = remember(id) { MutableInteractionSource() }
@@ -1725,27 +1727,27 @@ private fun RowScope.SkinCard(
             .padding(8.dp),
     ) {
         val swatchCorner = GlassPalette.wellRadius().dp
-        Box(modifier = Modifier.fillMaxWidth().height(42.dp)) {
+        Box(modifier = Modifier.fillMaxWidth().height(36.dp)) {
             Spacer(Modifier.fillMaxSize().clip(RoundedCornerShape(swatchCorner)).drawCached(SkinSwatch(id, swatchCorner), SkinSwatchDraw))
             if (on) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(4.dp)
-                        .width(16.dp)
-                        .height(16.dp)
+                        .width(14.dp)
+                        .height(14.dp)
                         .clip(androidx.compose.foundation.shape.CircleShape)
                         .background(GlassPalette.Primary),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Spacer(Modifier.size(9.dp).drawCached(GlassPalette.skinCardCheckInk(), SkinCheckDraw))
+                    Spacer(Modifier.size(8.dp).drawCached(GlassPalette.skinCardCheckInk(), SkinCheckDraw))
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
             text = title,
-            fontSize = WhaleType.Body,
+            fontSize = WhaleType.Callout,
             color = GlassPalette.Ink,
             fontWeight = androidx.compose.ui.text.font.FontWeight(700),
             maxLines = 1,
@@ -1864,7 +1866,7 @@ private fun LatencyTimeline(blockMs: Int, lastBlockMs: () -> Long) {
         modifier = Modifier
             .fillMaxWidth()
             .background(GlassPalette.neutralFill(), wellShape)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TimelineTrackRow(
@@ -1938,9 +1940,9 @@ private fun GlassInfoRow(
         Row(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+                .heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
                 .let { if (onClick != null) it.clip(WhaleRadius.Small).clickable(role = Role.Button) { onClick() } else it }
-                .padding(vertical = 16.dp),
+                .padding(vertical = WhaleGroupPolicy.ROW_PADDING_V_DP.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -1950,7 +1952,7 @@ private fun GlassInfoRow(
                 fontWeight = androidx.compose.ui.text.font.FontWeight(WhaleGroupPolicy.WEIGHT_REGULAR),
                 maxLines = 1,
             )
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             // 【去 AI 味 G2】值用正文黑、普通字体（不再等宽灰字）。
             Text(
                 text = value,

@@ -51,8 +51,8 @@ import top.yukonga.miuix.kmp.basic.Text
  * 令牌来源（任务书 PR #77 §交付1.1）：
  *   · 未选态：GlassPalette.wellBackground() 底色 + 0.8dp GlassPalette.wellBorder() 描边
  *   · 选中态：GlassPalette.Primary.copy(alpha = 0.16f) 底色 + 1dp 柔和主色描边 + PrimaryInk 字色（与分类筛选胶囊同一套）
- *   · 组标题 13.5sp Bold / 副说明 11sp（上屏时并入 7 级字阶，标题实际 14sp）；组距 12dp / 组内距 8dp / 卡片内边距 16dp
- *   · 胶囊可视高度 36dp、触控热区 48dp；等分一行时底色铺满自己的格子，不再只画文字那么宽
+ *   · 组标题 13.5sp Bold / 副说明 11sp（上屏时并入 7 级字阶，标题实际 14sp）；组距 10dp / 组内距 8dp / 卡片内边距 14dp（T-225 收过一档）
+ *   · 胶囊可视高度 32dp、排版占 40dp、触控热区 48dp；等分一行时底色铺满自己的格子，不再只画文字那么宽
  */
 
 /** 音频面板的功能块（T-224：原来那张声纹标定拆成四张）。枚举而不是散落字符串：漏一个/重名一个，单测立刻红。 */
@@ -64,12 +64,12 @@ internal object AudioPanelTokens {
     const val GroupTitleSp = 13.5f
     /** 组副说明字号：角标档 11sp。 */
     const val GroupHintSp = WhaleTokens.Type.micro
-    /** 组与组之间（子卡之间）的呼吸感间距：阶段 2-3 起与机架 / 模型库卡片间距一致（12dp）。 */
-    const val GroupGapDp = 12
+    /** 组与组之间（子卡之间）的呼吸感间距：阶段 2-3 起与机架 / 模型库卡片间距一致（10dp）。 */
+    const val GroupGapDp = 10
     /** 组内控件之间的间距。 */
     const val InnerGapDp = 8
-    /** 子卡内边距：与总线 / 机架 / 设置的卡片同一条左边线（16dp）。 */
-    const val CardPaddingDp = 16
+    /** 子卡内边距：与总线 / 机架 / 设置的卡片同一条左边线（14dp）。 */
+    const val CardPaddingDp = 14
 
     /** 一张子卡的纯数据描述（标题 + 一句人话副说明）。 */
     data class Card(val key: AudioCardKey, val title: String, val hint: String)
@@ -103,12 +103,12 @@ internal object GlassCapsulePolicy {
     /** 禁用态底色相对未选态的 alpha 倍率（未选态底色本身自带 alpha，故用倍率而非绝对值）。 */
     const val DisabledFillScale = 0.55f
     /** 胶囊可视高度（"微"胶囊，保持紧凑）。 */
-    const val VisualHeightDp = 36f
-    /** 无障碍最小可点区域：可视高度只有 36dp，触摸区必须撑到 48dp。 */
-    const val TouchTargetDp = 48f
-    /** 左右内边距与弹窗里的 36dp 小按钮一致（[WhaleButtonTier.SMALL]），360dp 宽时三个一行放得下。 */
+    const val VisualHeightDp = 32f
+    /** 排版里占的高度；热区由 Compose 补到 48dp，见 [WhaleDialogPolicy.SLOT_DP]。 */
+    const val SlotHeightDp = WhaleDialogPolicy.SLOT_DP
+    /** 左右内边距与弹窗里的 32dp 小按钮一致（[WhaleButtonTier.SMALL]），360dp 宽时三个一行放得下。 */
     const val HorizontalPaddingDp = 12f
-    /** 胶囊文字字号：说明档 12sp，与 36dp 小按钮一致（原 12.5sp 半档并入字阶）。 */
+    /** 胶囊文字字号：说明档 12sp，与 32dp 小按钮一致（原 12.5sp 半档并入字阶）。 */
     const val LabelSp = WhaleTokens.Type.caption
 
     /**
@@ -208,7 +208,7 @@ private fun GlassCapsuleBase(
     val press = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
-            .heightIn(min = GlassCapsulePolicy.TouchTargetDp.dp)
+            .heightIn(min = GlassCapsulePolicy.SlotHeightDp.dp)
             .clickable(
                 interactionSource = press,
                 indication = null,

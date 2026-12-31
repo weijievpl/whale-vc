@@ -111,7 +111,7 @@ internal fun CatalogSourcesDialog(
                     onValueChange = { input = it; error = null },
                     modifier = Modifier.weight(1f).heightIn(min = WhaleButtonTier.MEDIUM.visualDp.dp).clip(fieldShape)
                         .background(GlassPalette.SurfaceAlt)
-                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                        .padding(horizontal = 10.dp, vertical = 10.dp)
                         .semantics { contentDescription = "自定义源地址（https://…/catalog.json）" },
                     singleLine = true,
                     textStyle = TextStyle(color = GlassPalette.Ink, fontSize = WhaleType.Caption),
@@ -137,7 +137,7 @@ internal fun CatalogSourcesDialog(
 @Composable
 private fun SourceRow(title: String, detail: String, actions: @Composable () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp),
+        Modifier.fillMaxWidth().heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

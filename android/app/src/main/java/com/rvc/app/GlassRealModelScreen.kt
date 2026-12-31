@@ -893,7 +893,7 @@ private fun FirstVoiceCard(onStarters: () -> Unit, onCommunity: () -> Unit) {
             "先装一个试机音色把变声试通，或者去社区广场挑喜欢的。",
             Modifier.padding(top = 4.dp), color = GlassPalette.Ink2, fontSize = WhaleType.Callout,
         )
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WhaleButton("试机音色", onClick = onStarters, modifier = Modifier.weight(1f), style = WhaleButtonStyle.PRIMARY)
             WhaleButton("社区广场", onClick = onCommunity, modifier = Modifier.weight(1f))
         }

@@ -47,7 +47,7 @@ private fun sampleOf(card: ModelScopeCatalog.ModelCard): State<SampleAudition.Vi
 internal fun SampleBar(card: ModelScopeCatalog.ModelCard, onListen: () -> Unit, modifier: Modifier = Modifier) {
     if (remember(card) { VoiceSamples.idOf(card) } == null) return
     val mine by sampleOf(card)
-    Column(modifier.fillMaxWidth()) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(WhaleDialogPolicy.TIGHT_GAP_DP.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ModelActionPill(if (mine?.busy == true) "停止" else "试听样音", onClick = onListen)
             Spacer(Modifier.width(8.dp))
@@ -78,7 +78,7 @@ internal fun SampleKey(card: ModelScopeCatalog.ModelCard, title: String, onListe
 internal fun SampleMore(card: ModelScopeCatalog.ModelCard, modifier: Modifier = Modifier) {
     val mine by sampleOf(card)
     val now = mine ?: return
-    Column(modifier.fillMaxWidth()) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(WhaleDialogPolicy.TIGHT_GAP_DP.dp)) {
         SampleSaid(now)
         SampleChoices(now)
     }

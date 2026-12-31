@@ -102,7 +102,7 @@ internal fun VoiceCard(
                 else if (progress != null) stateDescription = "下载中 $progress%"
                 else if (installed) stateDescription = "已安装"
             }
-            .padding(start = if (key != null) 8.dp else 16.dp, end = if (onMenu != null) 4.dp else 12.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = if (key != null) 8.dp else 14.dp, end = if (onMenu != null) 4.dp else 10.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -128,11 +128,11 @@ internal fun VoiceCard(
             )
             VoiceLine(
                 title, key?.motion ?: VoiceMotion.Rest,
-                Modifier.padding(top = 8.dp).fillMaxWidth().height(G.VOICE_LINE_HEIGHT_DP.dp).clearAndSetSemantics { },
+                Modifier.padding(top = 4.dp).fillMaxWidth().height(G.VOICE_LINE_HEIGHT_DP.dp).clearAndSetSemantics { },
             )
             if (note != null) Text(
                 note,
-                Modifier.padding(top = 8.dp),
+                Modifier.padding(top = 4.dp),
                 color = GlassPalette.Ink2,
                 fontSize = WhaleType.Micro,
                 maxLines = 2,
@@ -154,7 +154,7 @@ internal fun VoiceCard(
     }
 }
 
-/** 播放键：视觉圆 40dp，触控区 48dp。垫着用户自己的图片时压暗一层，图标在白底图片上也看得清。 */
+/** 播放键：视觉圆 36dp，触控区 48dp。垫着用户自己的图片时压暗一层，图标在白底图片上也看得清。 */
 @Composable
 private fun PlayKey(key: VoiceKey, photo: VoicePhoto?) {
     Box(
@@ -180,7 +180,7 @@ private fun PlayKey(key: VoiceKey, photo: VoicePhoto?) {
             WhaleGlyphIcon(
                 if (key.on) WhaleGlyph.STOP else WhaleGlyph.PLAY,
                 tint = if (key.on) GlassPalette.libraryPlayingButtonInk() else if (image != null) GlassPalette.libraryCoverButtonInk() else GlassPalette.Primary,
-                size = 18.dp,
+                size = 16.dp,
             )
         }
     }

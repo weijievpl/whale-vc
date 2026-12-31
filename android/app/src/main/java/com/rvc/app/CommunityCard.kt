@@ -80,12 +80,12 @@ internal fun CommunityCard(
             .border(1.dp, GlassPalette.libraryCardRimBrush(), shape)
             .materialPress(shape, interaction, 1.dp)
             .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClickLabel = openLabel(card), onClick = { onOpen(card) })
-            .padding(start = 16.dp, top = 8.dp, bottom = 12.dp),
+            .padding(start = 14.dp, top = 8.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             AuthorFace(card)
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 val title = remember(card) { VoiceTitles(card).ofRepo().text }
                 Text(
@@ -103,12 +103,12 @@ internal fun CommunityCard(
             StarKey(starred, card.displayName ?: card.name, onStar)
         }
         val intro = remember(card) { CommunityCardText.intro(card) }
-        if (intro != null) Text(intro, Modifier.padding(end = 16.dp), color = GlassPalette.Ink2, fontSize = WhaleType.Callout, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (intro != null) Text(intro, Modifier.padding(end = 14.dp), color = GlassPalette.Ink2, fontSize = WhaleType.Callout, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val tags = remember(card, dated) { CommunityCardText.tags(card, dated) }
-        FlowRow(Modifier.padding(end = 16.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(Modifier.padding(end = 14.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             tags.forEach { HueTag(it.text, it.hue) }
         }
-        SampleBar(card, { onListen(card) }, Modifier.padding(end = 16.dp))
+        SampleBar(card, { onListen(card) }, Modifier.padding(end = 14.dp))
         if (fold != null) FoldedVoices(fold, dated, onFold, onOpen, onListen)
     }
 }
@@ -128,19 +128,19 @@ private fun FoldedVoices(fold: CommunityRanking.Fold, dated: Boolean, onFold: ()
         ) {
             var room by rememberSaveable(fold.author) { mutableIntStateOf(CommunityRanking.BOX) }
             Column(
-                Modifier.padding(top = 8.dp, end = 16.dp).fillMaxWidth().clip(WhaleRadius.Medium).background(GlassPalette.neutralFill())
+                Modifier.padding(top = 8.dp, end = 14.dp).fillMaxWidth().clip(WhaleRadius.Medium).background(GlassPalette.neutralFill())
                     // 点在行与行的缝里不算点了外面那张卡。
                     .pointerInput(Unit) { detectTapGestures { } },
             ) {
                 fold.rest.take(room).forEachIndexed { index, card ->
                     key(card.key) {
-                        if (index > 0) WhaleHairline(Modifier.padding(horizontal = 12.dp))
+                        if (index > 0) WhaleHairline(Modifier.padding(horizontal = 10.dp))
                         FoldedVoice(card, dated, { onListen(card) }) { onOpen(card) }
-                        SampleMore(card, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp))
+                        SampleMore(card, Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp))
                     }
                 }
                 val left = fold.count - room
-                if (left > 0) Row(Modifier.padding(horizontal = 12.dp)) { ModelActionPill(CommunityCardText.foldMore(left), onClick = { room += CommunityRanking.BOX }) }
+                if (left > 0) Row(Modifier.padding(horizontal = 10.dp)) { ModelActionPill(CommunityCardText.foldMore(left), onClick = { room += CommunityRanking.BOX }) }
             }
         }
     }
@@ -150,13 +150,13 @@ private fun FoldedVoices(fold: CommunityRanking.Fold, dated: Boolean, onFold: ()
 @Composable
 private fun FoldedVoice(card: ModelScopeCatalog.ModelCard, dated: Boolean, onListen: () -> Unit, onOpen: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+        Modifier.fillMaxWidth().heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
             .clickable(role = Role.Button, onClickLabel = openLabel(card), onClick = onOpen)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RepoBadge(card, 28.dp)
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         val title = remember(card) { VoiceTitles(card).ofRepo().text }
         Column(Modifier.weight(1f)) {
             Text(title, color = GlassPalette.Ink, fontSize = WhaleType.Callout, fontWeight = FontWeight(600), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -171,7 +171,7 @@ private fun FoldedVoice(card: ModelScopeCatalog.ModelCard, dated: Boolean, onLis
 @Composable
 private fun AuthorFace(card: ModelScopeCatalog.ModelCard) {
     val faces = AuthorFaces.of(LocalContext.current)
-    val side = 40.dp
+    val side = 36.dp
     // 按 48dp 解码，原图再大也只占这么点内存。
     val targetPx = with(LocalDensity.current) { 48.dp.roundToPx() }
     val url = card.avatarUrl

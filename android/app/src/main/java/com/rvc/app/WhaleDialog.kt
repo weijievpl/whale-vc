@@ -81,7 +81,7 @@ class WhaleDialogAction(
 )
 
 /**
- * 【第四波 7a】统一按钮：可见高度按 [WhaleButtonTier] 分 48 / 44 / 36 三档，触控热区恒 ≥48dp。
+ * 【第四波 7a】统一按钮：可见高度按 [WhaleButtonTier] 分 44 / 40 / 32 三档，排版最少占 40dp，触控热区恒 ≥48dp。
  * 按压涟漪只画在可见胶囊内；颜色全部来自 GlassPalette。
  */
 @Composable
@@ -123,7 +123,7 @@ internal fun WhaleButton(
     val haptics = rememberWhaleHaptics()
     Box(
         modifier
-            .heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+            .heightIn(min = WhaleDialogPolicy.SLOT_DP.dp)
             .widthIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
             .clickable(
                 interactionSource = interaction,
@@ -185,7 +185,7 @@ internal fun WhaleDialog(
                 .border(1.dp, GlassPalette.LineStrong, shape)
                 .semantics { paneTitle = title }
                 .padding(BusHomeGeometry.CARD_PADDING_DP.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
                 title,
@@ -281,7 +281,7 @@ internal fun WhaleSheet(
                     .border(1.dp, GlassPalette.sheetRim(), shape)
                     .semantics { paneTitle = title }
                     .navigationBarsPadding()
-                    .padding(start = frame.padding, end = frame.padding, bottom = maxOf(16.dp, frame.padding)),
+                    .padding(start = frame.padding, end = frame.padding, bottom = maxOf(14.dp, frame.padding)),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Column(
@@ -324,7 +324,7 @@ internal fun WhaleSheet(
                 if (scrollable) {
                     Column(
                         Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(if (grouped) 12.dp else 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (grouped) 10.dp else 8.dp),
                     ) { content() }
                 } else {
                     content()

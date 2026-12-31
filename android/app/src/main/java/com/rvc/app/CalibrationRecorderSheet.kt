@@ -378,7 +378,7 @@ internal fun CalibrationRecorderSheet(
             )
             // 大号等宽计时：在绘制阶段读帧时钟，跳字不重组。
             Spacer(
-                Modifier.fillMaxWidth().height(56.dp)
+                Modifier.fillMaxWidth().height(48.dp)
                     .semantics { contentDescription = "录音计时" }
                     .isolateRedraw()
                     .drawCached(ClockFace(measurer, timerStyle, elapsedNow), ClockFaceDraw),
@@ -414,7 +414,7 @@ internal fun CalibrationRecorderSheet(
             RecorderWaveform(ring, elapsedNow)
             Row(
                 Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 GlassMicroCapsule(
@@ -470,7 +470,7 @@ private fun BreathingPrompt(text: String, breathing: Boolean) {
     } else Modifier
     Text(
         text,
-        modifier.fillMaxWidth().heightIn(min = 76.dp).padding(horizontal = 4.dp),
+        modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp),
         color = GlassPalette.Ink,
         fontSize = WhaleType.Headline,
         fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
@@ -581,13 +581,13 @@ private fun RecorderWaveform(ring: WaveformRing, elapsedMs: () -> Long) {
         head = GlassPalette.waveformPlayhead(),
     )
     Spacer(
-        Modifier.fillMaxWidth().height(132.dp).clearAndSetSemantics { contentDescription = "实时声音波形" }
+        Modifier.fillMaxWidth().height(108.dp).clearAndSetSemantics { contentDescription = "实时声音波形" }
             .isolateRedraw()
             .drawCached(wave, RecorderWaveDraw),
     )
 }
 
-/** 居中大号红底圆角胶囊：录制 / 停止（≥56dp，按下缩一点再弹回），「听自己的变声」也用它。不带触感：手机一震，刚开录的那一下就被录进去了。 */
+/** 居中大号红底圆角胶囊：录制 / 停止（52dp，按下缩一点再弹回），「听自己的变声」也用它。不带触感：手机一震，刚开录的那一下就被录进去了。 */
 @Composable
 internal fun RecordButton(
     recording: Boolean,
@@ -599,7 +599,7 @@ internal fun RecordButton(
     onClick: () -> Unit = {},
 ) {
     Box(
-        Modifier.heightIn(min = 60.dp).widthIn(min = 160.dp)
+        Modifier.heightIn(min = 52.dp).widthIn(min = 148.dp)
             .pressRebound(interaction, PressRebound.BUTTON)
             .clip(GlassPalette.PillShape)
             // 不可用时只淡底色，字不跟着变淡；也不必为整颗按钮开离屏缓冲。
@@ -614,13 +614,13 @@ internal fun RecordButton(
                     onClick = onClick,
                 ),
             )
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // 录制：实心圆点；录音中：方块（停止）。
             Box(
-                Modifier.size(if (recording) 14.dp else 16.dp)
+                Modifier.size(if (recording) 12.dp else 14.dp)
                     .clip(if (recording) WhaleRadius.Small else GlassPalette.PillShape)
                     .background(GlassPalette.recordButtonInk()),
             )
@@ -686,9 +686,9 @@ private fun FlavorRow(flavor: TuningAdvisor.Flavor, tuning: Tuning, selected: Bo
                 haptics.picked(already = selected)
                 onPick()
             }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // 名字、标记和说明一口气读完：「活人感，通用推荐，……」。
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { }, verticalArrangement = Arrangement.spacedBy(2.dp)) {

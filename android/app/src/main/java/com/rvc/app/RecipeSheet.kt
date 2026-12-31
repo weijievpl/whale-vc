@@ -83,7 +83,7 @@ private fun SharePage(look: RecipeLook) {
     var copied by remember(code) { mutableStateOf<Boolean?>(null) }
     Text(
         code,
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(GlassPalette.wellRadius().dp)).background(GlassPalette.SurfaceAlt).padding(12.dp)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(GlassPalette.wellRadius().dp)).background(GlassPalette.SurfaceAlt).padding(10.dp)
             .semantics { contentDescription = "配方，点下面的复制" },
         fontSize = WhaleType.Body, color = GlassPalette.Ink,
     )
@@ -122,7 +122,7 @@ private fun PastePage(onCheck: (String) -> Unit) {
             onValueChange = { text = it.take(TYPED_MOST) },
             modifier = Modifier.weight(1f).heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp).clip(RoundedCornerShape(GlassPalette.wellRadius().dp))
                 .background(GlassPalette.SurfaceAlt)
-                .padding(12.dp)
+                .padding(10.dp)
                 .semantics { contentDescription = "配方" },
             textStyle = TextStyle(color = GlassPalette.Ink, fontSize = WhaleType.Body),
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
@@ -137,7 +137,7 @@ private const val TYPED_MOST = 200
 
 @Composable
 private fun CheckPage(look: RecipeLook, onApply: () -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         CheckLine("", "现在", "配方", "换上以后", head = true)
         for (row in look.rows) {
             Column(Modifier.clearAndSetSemantics { contentDescription = spoken(row) }, verticalArrangement = Arrangement.spacedBy(2.dp)) {

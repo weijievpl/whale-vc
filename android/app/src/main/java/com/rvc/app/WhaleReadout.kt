@@ -56,7 +56,7 @@ internal fun WhaleParamLine(label: String, value: String, modifier: Modifier = M
     Row(
         modifier.fillMaxWidth().semantics(mergeDescendants = true) { },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(label, fontSize = WhaleType.Body, color = GlassPalette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)

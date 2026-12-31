@@ -41,7 +41,8 @@ class BusHomeHybridTest {
         assertTrue(BusHomeGeometry.heroNameUsesTitle("小鲸", width, 1f))
         assertTrue(BusHomeGeometry.heroNameUsesTitle("温柔御姐", width, 1f))
         assertFalse("长名字退到卡片标题字号", BusHomeGeometry.heroNameUsesTitle("yinlai female bright v2 final", width, 1f))
-        assertFalse("系统字号调大后同一个名字也会退一档", BusHomeGeometry.heroNameUsesTitle("温柔御姐电台女声", width, 1.6f))
+        assertTrue("标题收到 24sp 后，八个字在 1.6 倍字号下两行也放得下", BusHomeGeometry.heroNameUsesTitle("温柔御姐电台女声", width, 1.6f))
+        assertFalse("系统字号调到两倍，同一个名字会退一档", BusHomeGeometry.heroNameUsesTitle("温柔御姐电台女声", width, 2f))
         assertTrue("没有名字时不出错", BusHomeGeometry.heroNameUsesTitle("", width, 1f))
     }
 

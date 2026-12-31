@@ -116,11 +116,11 @@ class WorkshopAndScenesTest {
         for (body in listOf(row, card)) {
             assertTrue("读屏知道选没选中，换到另一款才震", Regex("\\.selectable\\(selected = selected, [^\\n]*role = Role\\.RadioButton\\) \\{\\n\\s+haptics\\.picked\\(already = selected\\)\\n\\s+onClick\\(\\)\\n").containsMatchIn(body))
             assertTrue("选中时打勾，不只靠颜色", body.contains("WhaleGlyphIcon(WhaleGlyph.CHECK,"))
-            val height = Regex("heightIn\\(min = RackGeometry\\.(\\w+)\\.dp\\)").find(body)!!.groupValues[1]
-            assertTrue("热区不小于 48dp", mapOf("TOUCH_TARGET_DP" to RackGeometry.TOUCH_TARGET_DP, "PRESET_TILE_HEIGHT_DP" to RackGeometry.PRESET_TILE_HEIGHT_DP).getValue(height) >= 48f)
+            val height = Regex("heightIn\\(min = \\w+\\.(\\w+)\\.dp\\)").find(body)!!.groupValues[1]
+            assertTrue("场景整行 46dp，预设块 56dp", mapOf("ROW_MIN_HEIGHT_DP" to WhaleGroupPolicy.ROW_MIN_HEIGHT_DP, "PRESET_TILE_HEIGHT_DP" to RackGeometry.PRESET_TILE_HEIGHT_DP).getValue(height) >= 44f)
         }
         val header = src("WhaleGroup.kt").substringAfter("internal fun WhaleActionHeader(").substringBefore("\n}\n")
-        assertTrue(header.contains("heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)") && header.contains("role = Role.Button, onClickLabel = \"打开\$title\""))
+        assertTrue(header.contains("heightIn(min = WhaleDialogPolicy.SLOT_DP.dp)") && header.contains("role = Role.Button, onClickLabel = \"打开\$title\""))
         assertTrue("效果链念一句谁在工作", rack.contains("\"效果链：没有模块在工作\""))
     }
 }

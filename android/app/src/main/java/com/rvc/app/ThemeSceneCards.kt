@@ -73,7 +73,7 @@ private fun ThemeSceneCard(day: Boolean, selected: Boolean, onClick: () -> Unit,
     ) {
         Spacer(Modifier.fillMaxWidth().height(SettingsGeometry.SCENE_HEIGHT_DP.dp).seascape(day))
         Row(
-            Modifier.fillMaxWidth().heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp).padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.SLOT_DP.dp).padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -84,8 +84,8 @@ private fun ThemeSceneCard(day: Boolean, selected: Boolean, onClick: () -> Unit,
                 fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
             )
             if (selected) {
-                Box(Modifier.size(24.dp).clip(CircleShape).background(GlassPalette.Primary), contentAlignment = Alignment.Center) {
-                    WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.OnPrimary, size = 14.dp)
+                Box(Modifier.size(20.dp).clip(CircleShape).background(GlassPalette.Primary), contentAlignment = Alignment.Center) {
+                    WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.OnPrimary, size = 12.dp)
                 }
             }
         }

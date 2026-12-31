@@ -150,7 +150,7 @@ private fun SiftLines(lit: RepoSift.Pick, lines: List<RepoSift.Line>, blank: Boo
         return
     }
     var allWorks by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(WhaleDialogPolicy.TIGHT_GAP_DP.dp)) {
         for (line in lines) {
             val on = lit.lit[line.row]
             val folded = line.row == RepoSift.Row.WORK && !allWorks && line.chips.size > RepoSift.FEW_WORKS
@@ -196,13 +196,13 @@ private fun VoiceRow(voice: RepoVoice, picked: Boolean, index: ModelHubNetwork.M
             .border(1.dp, GlassPalette.libraryCardRimBrush(picked), shape),
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+            Modifier.fillMaxWidth().heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
                 .clickable(role = Role.Checkbox, onClickLabel = if (picked) "取消选择" else "选择", onClick = onPick)
                 .semantics { stateDescription = if (picked) "已选" else "未选" }
-                .padding(12.dp),
+                .padding(10.dp),
         ) {
-            VoiceSeal(voice.title.text, remember(voice) { VoiceBadgePolicy.workOf(voice.title) }, side = 36.dp)
-            Spacer(Modifier.width(12.dp))
+            VoiceSeal(voice.title.text, remember(voice) { VoiceBadgePolicy.workOf(voice.title) }, side = 32.dp)
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(voice.title.text, color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (voice.title.tags.isNotEmpty()) {
@@ -221,7 +221,7 @@ private fun VoiceRow(voice: RepoVoice, picked: Boolean, index: ModelHubNetwork.M
                 }
                 voice.warning(picked)?.let { AlertLine(it.note, if (it.blocks) "不能下载" else "留意") }
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             PickMark(picked, Modifier.padding(top = 2.dp))
         }
         if (picked) more()
@@ -254,7 +254,7 @@ private fun PickedVoice(voice: RepoVoice, voices: RepoVoices, view: RepoView, on
     val index = view.index
     var choosing by remember { mutableStateOf(false) }
     if (voice.main.metadata.kind != ModelScopeCatalog.FileKind.PTH || (voices.indexes.isEmpty() && !view.indexGone)) return
-    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 8.dp)) {
         Text(
             index?.let { "索引 ${it.metadata.path}" } ?: if (view.indexGone) RepoBrowser.INDEX_GONE else "没配索引，不影响使用。",
             color = if (view.indexGone) GlassPalette.WarnInk else GlassPalette.Ink2, fontSize = WhaleType.Micro, maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -279,13 +279,13 @@ private fun IndexChoices(voice: RepoVoice, voices: RepoVoices, index: ModelHubNe
 @Composable
 private fun IndexChoice(text: String, on: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp).clip(WhaleRadius.Small)
+        Modifier.fillMaxWidth().heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp).clip(WhaleRadius.Small)
             .clickable(role = Role.RadioButton, onClickLabel = "用这个", onClick = onClick)
             .semantics { stateDescription = if (on) "已选" else "未选" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PickMark(on)
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         Text(text, Modifier.weight(1f), color = GlassPalette.Ink2, fontSize = WhaleType.Micro, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -302,7 +302,7 @@ private fun ImportBar(view: RepoView, onImport: (ImportOrder) -> Unit, modifier:
             .background(GlassPalette.miniBarBg())
             .materialEdge(shape, rim = 1.dp)
             .border(1.dp, GlassPalette.miniBarRim(), shape)
-            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(2.dp)) {

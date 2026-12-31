@@ -1,5 +1,6 @@
 package com.rvc.app
 
+import com.rvc.app.ui.design.WhaleTokens
 import kotlin.math.roundToInt
 
 /**
@@ -12,19 +13,33 @@ object RackGeometry {
     const val PAGE_SIDE_PADDING_DP = ModelLibraryGeometry.PAGE_SIDE_PADDING_DP
     const val SECTION_SPACING_DP = ModelLibraryGeometry.GRID_SPACING_DP
     const val CARD_PADDING_DP = BusHomeGeometry.CARD_PADDING_DP
-    /** 模块标题行的纵向内边距（行高仍 ≥ 触控目标，由开关的 48dp 撑起）。 */
-    const val MODULE_HEADER_V_PADDING_DP = 12f
-    const val MODULE_ICON_GAP_DP = 12f
+    /** 模块标题行的纵向内边距：右边那颗开关单独可点，自己占 48dp，上下只再垫 4dp。 */
+    const val MODULE_HEADER_V_PADDING_DP = WhaleTokens.Spacing.xs
+    const val MODULE_ICON_GAP_DP = WhaleTokens.Spacing.md
     const val TOUCH_TARGET_DP = ModelLibraryGeometry.TOUCH_TARGET_DP
     /** 人声预设一格的最小高度：名字加一句给谁用。 */
-    const val PRESET_TILE_HEIGHT_DP = 72f
-    /** 滑杆可触控高度：画布本身就是 48dp 触控区（原 32dp 低于最小触控目标）。 */
-    const val SLIDER_HEIGHT_DP = TOUCH_TARGET_DP
+    const val PRESET_TILE_HEIGHT_DP = 56f
+    /** 滑杆在排版里占的高度；热区照样补到 48dp，见 [WhaleDialogPolicy.SLOT_DP]。 */
+    const val SLIDER_HEIGHT_DP = WhaleDialogPolicy.SLOT_DP
     /** 滑杆两端留给圆钮的内边距，也就是圆钮半径：滑到头时圆钮边缘正好与卡片文字对齐。 */
     const val SLIDER_THUMB_PAD_DP = 8f
     /** 音效板一格的最小高度：两行字加一枚图标，2×2 四格一次全看得见。 */
-    const val SOUND_PAD_HEIGHT_DP = 76f
+    const val SOUND_PAD_HEIGHT_DP = 64f
     const val SOUND_PAD_COLUMNS = 2
+}
+
+/** 【T-225】开关的几何（纯 JVM，可单测）：44×26 的轨道、20dp 的圆钮，四周各留 3dp。全 App 只有这一种开关。 */
+object SwitchGeometry {
+    const val TRACK_WIDTH_DP = 44f
+    const val TRACK_HEIGHT_DP = 26f
+    const val THUMB_DP = 20f
+    const val INSET_DP = (TRACK_HEIGHT_DP - THUMB_DP) / 2f
+
+    /** 圆钮左缘停在哪。 */
+    fun restDp(on: Boolean): Float = if (on) TRACK_WIDTH_DP - THUMB_DP - INSET_DP else INSET_DP
+
+    /** 轨道上那枚「开 / 关」记号离边多远：正好在圆钮让出来的那一段中间。 */
+    const val MARK_INSET_DP = (TRACK_WIDTH_DP - THUMB_DP - INSET_DP) / 2f
 }
 
 /** 机架滑杆的纯数学（触摸位置 ↔ 数值 ↔ 步进），供 Canvas 绘制、手势与读屏 setProgress 共用。 */

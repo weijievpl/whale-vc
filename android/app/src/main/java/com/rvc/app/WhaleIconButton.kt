@@ -29,7 +29,7 @@ import com.rvc.app.ui.design.pressRebound
 import com.rvc.app.ui.design.rememberWhaleHaptics
 
 /**
- * T-120：圆形图标按钮。主要动作是主色实底、可见 48dp；次要动作是中性底、可见 40dp；热区一律 48dp。
+ * T-120：圆形图标按钮。主要动作是主色实底、可见 44dp；次要动作是中性底、可见 36dp；热区一律 48dp。
  * [label] 写动作本身（「暂停伴奏」），读屏直接念它。
  */
 @Composable
@@ -59,13 +59,13 @@ internal fun WhaleIconButton(
         Box(
             Modifier
                 .pressRebound(interaction, PressRebound.SMALL)
-                .size(if (primary) 48.dp else 40.dp)
+                .size(if (primary) 44.dp else 36.dp)
                 .clip(CircleShape)
                 .background(fill.copy(alpha = fill.alpha * fade))
                 .indication(interaction, LocalIndication.current),
             contentAlignment = Alignment.Center,
         ) {
-            WhaleGlyphIcon(glyph, tint = ink.copy(alpha = ink.alpha * fade), size = if (primary) 22.dp else 18.dp)
+            WhaleGlyphIcon(glyph, tint = ink.copy(alpha = ink.alpha * fade), size = if (primary) 20.dp else 16.dp)
         }
     }
 }

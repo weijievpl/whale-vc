@@ -16,6 +16,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -282,7 +283,7 @@ private fun SoundPad(
                 stateDescription = if (playing) "播放中" else if (loaded) "已装好" else "空"
             }
             .clickable(enabled = !importing, role = Role.Button, onClickLabel = if (loaded) "播放" else "导入音效", onClick = onTap)
-            .padding(12.dp),
+            .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -345,9 +346,9 @@ private fun DenoiseCard(control: DenoiseControl, more: MutableState<Boolean>, on
     var moreOpen by more
     AudioGlassCard(AudioCardKey.DENOISE) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp),
+            Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.SLOT_DP.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             PanelLabel("降噪档位", state.note(gaveUp), Modifier.weight(1f))
             if (state.offersDownload) {
@@ -731,7 +732,7 @@ private fun TargetPitchRow(selectedHz: Int?, onPick: (Int) -> Unit) {
             val active = index == selectedIndex
             Column(
                 Modifier.weight(1f)
-                    .heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)
+                    .heightIn(min = WhaleDialogPolicy.SLOT_DP.dp)
                     // 滑块移过来就是按下的反馈，不再叠一层方形涟漪（与分段控件一致）。
                     .selectable(
                         selected = active,
@@ -743,8 +744,9 @@ private fun TargetPitchRow(selectedHz: Int?, onPick: (Int) -> Unit) {
                             onPick(hz)
                         },
                     )
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
                 Text(label, fontSize = WhaleType.Callout, color = GlassPalette.segmentInk(active), fontWeight = FontWeight(if (active) 700 else 500), maxLines = 1)
                 Text("$hz Hz", fontSize = WhaleType.Micro, color = GlassPalette.segmentInk(active), style = WhaleType.Tabular, maxLines = 1)
@@ -790,7 +792,7 @@ private fun BackingTrackCard(live: Boolean, scope: CoroutineScope) {
         }
     }
     AudioGlassCard(AudioCardKey.VINYL) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             VinylDisc(vinyl, live)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title ?: "还没选伴奏", fontSize = WhaleType.Body, color = GlassPalette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -852,7 +854,7 @@ private fun VinylDisc(vinyl: LocalTrackStreamer, live: Boolean) {
         }
     }
     val face = VinylFace(GlassPalette.VinylDiscBase, GlassPalette.vinylGroove(), GlassPalette.Primary, GlassPalette.vinylSpindle())
-    Spacer(Modifier.size(56.dp).graphicsLayer { rotationZ = angle.floatValue }.drawCached(face, VinylFaceDraw))
+    Spacer(Modifier.size(48.dp).graphicsLayer { rotationZ = angle.floatValue }.drawCached(face, VinylFaceDraw))
 }
 
 private data class VinylFace(val base: Color, val groove: Color, val label: Color, val spindle: Color)
@@ -906,13 +908,13 @@ private fun SystemPlayerCard() {
     }
     AudioGlassCard(AudioCardKey.SYSTEM_PLAYER) {
         val track = now
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             cover?.let {
                 Image(
                     bitmap = it,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(44.dp).clip(WhaleRadius.Small),
+                    modifier = Modifier.size(40.dp).clip(WhaleRadius.Small),
                 )
             }
             PanelLabel(
@@ -921,7 +923,7 @@ private fun SystemPlayerCard() {
                 Modifier.weight(1f),
             )
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally)) {
             WhaleIconButton(WhaleGlyph.PREVIOUS, label = "上一曲", onClick = bridge::previous, enabled = track != null)
             WhaleIconButton(
                 if (track?.playing == true) WhaleGlyph.PAUSE else WhaleGlyph.PLAY,
@@ -949,19 +951,20 @@ private fun decodeCover(bytes: ByteArray): ImageBitmap? = BitmapFactory.decodeBy
 @Composable
 private fun PanelSwitchRow(title: String, note: String?, on: Boolean, onChange: (Boolean) -> Unit) {
     val haptics = rememberWhaleHaptics()
+    val press = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth()
-            .heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)
+            .heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
             .clip(WhaleRadius.Small)
-            .toggleable(value = on, role = Role.Switch) { next ->
+            .toggleable(value = on, interactionSource = press, indication = LocalIndication.current, role = Role.Switch) { next ->
                 haptics.toggled(next)
                 onChange(next)
             },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         PanelLabel(title, note, Modifier.weight(1f))
-        Box(Modifier.clearAndSetSemantics { }) { GlassSwitch(on = on, onChange = onChange) }
+        Box(Modifier.clearAndSetSemantics { }) { GlassSwitch(on = on, press = press, onChange = null) }
     }
 }
 
@@ -970,12 +973,12 @@ private fun PanelSwitchRow(title: String, note: String?, on: Boolean, onChange: 
 private fun PanelFoldRow(title: String, note: String, open: Boolean, onToggle: () -> Unit) {
     Row(
         Modifier.fillMaxWidth()
-            .heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)
+            .heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
             .clip(WhaleRadius.Small)
             .semantics { stateDescription = if (open) "已展开" else "已收起" }
             .clickable(onClickLabel = if (open) "收起" else "展开", role = Role.Button, onClick = onToggle),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         PanelLabel(title, note, Modifier.weight(1f))
         WhaleGlyphIcon(if (open) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)

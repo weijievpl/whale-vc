@@ -174,14 +174,14 @@ private fun RackExpertCard(view: State<RackView>, settled: State<EchidnaRack.Par
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)
+                .heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
                 .semantics { stateDescription = if (expertExpanded) "已展开" else "已收起" }
                 .clickable(
                     onClickLabel = if (expertExpanded) "收起专业参数" else "展开专业参数",
                     role = Role.Button,
                     onClick = onToggle,
                 )
-                .padding(RackGeometry.CARD_PADDING_DP.dp),
+                .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp, vertical = WhaleGroupPolicy.ROW_PADDING_V_DP.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -211,7 +211,7 @@ private fun RackExpertModules(view: State<RackView>, settled: State<EchidnaRack.
     val live: () -> EchidnaRack.Params = remember(view) { { view.value.rack } }
     var band by remember { mutableIntStateOf(1) }
     RackChain(RackWords.chain(p))
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(10.dp))
     RackDivider()
     StageNote("收麦时，所有音色共用")
     GlassModuleSection(
@@ -322,7 +322,7 @@ private fun RackExpertModules(view: State<RackView>, settled: State<EchidnaRack.
 private fun StageNote(text: String) {
     Text(
         text,
-        Modifier.padding(start = RackGeometry.CARD_PADDING_DP.dp, end = RackGeometry.CARD_PADDING_DP.dp, top = 12.dp).semantics { heading() },
+        Modifier.padding(start = RackGeometry.CARD_PADDING_DP.dp, end = RackGeometry.CARD_PADDING_DP.dp, top = 10.dp).semantics { heading() },
         fontSize = WhaleType.Caption,
         color = GlassPalette.Ink2,
         fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
@@ -357,7 +357,7 @@ private val SwitchTrackDraw: CacheDrawScope.(SwitchTrack) -> DrawResult = { trac
     val resting = Brush.verticalGradient(listOf(track.resting.first, track.resting.second))
     val working = Brush.verticalGradient(listOf(track.working.first, track.working.second))
     val ring = Stroke(1.3.dp.toPx())
-    val inset = 11.dp.toPx()
+    val inset = SwitchGeometry.MARK_INSET_DP.dp.toPx()
     onDrawBehind {
         val lit = track.lit.value
         if (lit < 1f) drawRect(resting, alpha = track.strength)
@@ -371,14 +371,19 @@ private val SwitchTrackDraw: CacheDrawScope.(SwitchTrack) -> DrawResult = { trac
     }
 }
 
-/** 精致内凹触感开关（全 App 共用：机架 / 声卡 / 设置 / Gallery） */
+/**
+ * 精致内凹触感开关（全 App 共用：机架 / 声卡 / 设置 / Gallery），尺寸见 [SwitchGeometry]。
+ * 整行都能点的行传 [onChange] = null：这里只画样子，不单独可点，也就不占 48dp 的热区，行高由文字决定；
+ * 按下去的回弹跟着那一行的 [press]。
+ */
 @Composable
 fun GlassSwitch(
     on: Boolean,
     enabled: Boolean = true,
-    onChange: (Boolean) -> Unit,
+    press: MutableInteractionSource? = null,
+    onChange: ((Boolean) -> Unit)?,
 ) {
-    val interaction = remember { MutableInteractionSource() }
+    val interaction = press ?: remember { MutableInteractionSource() }
     val haptics = rememberWhaleHaptics()
     val reduceMotion = LocalGlassReduceMotion.current
     val clay = GlassPalette.skin == "clay"
@@ -390,17 +395,13 @@ fun GlassSwitch(
         label = "switch-track",
     )
     val thumbX = animateDpAsState(
-        targetValue = if (on) 23.dp else 3.dp,
+        targetValue = SwitchGeometry.restDp(on).dp,
         // 滑到头会多冲约 1dp 再弹回来，两头各有 3dp 的余地，不会冲出轨道。
         animationSpec = GlassMotion.press(reduceMotion),
         label = "switch-thumb-x",
     )
 
-    Box(
-        modifier = Modifier
-            .width(50.dp)
-            .height(48.dp)
-            .pressRebound(interaction, PressRebound.SMALL)
+    val tap = if (onChange == null) Modifier else Modifier
             .semantics {
                 role = Role.Switch
                 stateDescription = if (on) "已开启" else "已关闭"
@@ -409,14 +410,19 @@ fun GlassSwitch(
                 haptics.toggled(!on)
                 onChange(!on)
             }
+    Box(
+        modifier = Modifier
+            .then(if (onChange == null) Modifier else Modifier.size(WhaleDialogPolicy.MIN_TOUCH_DP.dp))
+            .pressRebound(interaction, PressRebound.SMALL)
+            .then(tap)
             .debugBounds("switch", BuildConfig.DEBUG),
-        contentAlignment = Alignment.Center,
+        // 轨道靠右：开关总在一行的最右边，这样和卡片的右边线对齐。
+        contentAlignment = Alignment.CenterEnd,
     ) {
         val pill = WhaleRadius.Pill
         Box(
             modifier = Modifier
-                .width(48.dp)
-                .height(28.dp)
+                .size(SwitchGeometry.TRACK_WIDTH_DP.dp, SwitchGeometry.TRACK_HEIGHT_DP.dp)
                 .clip(pill)
                 .drawCached(
                     SwitchTrack(
@@ -438,8 +444,8 @@ fun GlassSwitch(
         ) {
             Box(
                 modifier = Modifier
-                    .offset { IntOffset(thumbX.value.roundToPx(), 3.dp.roundToPx()) }
-                    .size(22.dp)
+                    .offset { IntOffset(thumbX.value.roundToPx(), SwitchGeometry.INSET_DP.dp.roundToPx()) }
+                    .size(SwitchGeometry.THUMB_DP.dp)
                     .materialShadow(
                         elevation = if (clay) 4.dp else 2.5.dp,
                         shape = CircleShape,
@@ -453,7 +459,7 @@ fun GlassSwitch(
                         if (on && enabled) {
                             drawCircle(
                                 color = GlassPalette.Primary.copy(alpha = .75f),
-                                radius = 2.6.dp.toPx(),
+                                radius = 2.4.dp.toPx(),
                                 center = center,
                             )
                         }
@@ -562,14 +568,14 @@ private fun SceneRow(preset: EchidnaRackPresets.Preset, selected: Boolean, onCli
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)
+            .heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
             .selectable(selected = selected, role = Role.RadioButton) {
                 haptics.picked(already = selected)
                 onClick()
             }
-            .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
+            .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
@@ -589,11 +595,11 @@ private fun SceneRow(preset: EchidnaRackPresets.Preset, selected: Boolean, onCli
 internal fun RackModuleIcon(kind: String, active: Boolean) {
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(30.dp)
             .then(if (active) Modifier.background(GlassPalette.neutralFill(), WhaleRadius.Small) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        Spacer(Modifier.size(18.dp).moduleMark(kind, if (active) GlassPalette.Primary else GlassPalette.Ink3))
+        Spacer(Modifier.size(16.dp).moduleMark(kind, if (active) GlassPalette.Primary else GlassPalette.Ink3))
     }
 }
 
@@ -612,13 +618,13 @@ private fun CurveWell(height: Dp, content: @Composable BoxScope.() -> Unit) {
 /** 高通滤波响应曲线（真实跟随切频 20..300Hz，没有空闲动画） */
 @Composable
 private fun HpfCurvePreview(cutoffHz: () -> Float) {
-    CurveWell(80.dp) {
-        Spacer(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp).hpfCurve(cutoffHz))
+    CurveWell(72.dp) {
+        Spacer(Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 20.dp).hpfCurve(cutoffHz))
         androidx.compose.foundation.layout.BoxWithConstraints(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
+                .padding(start = 10.dp, end = 10.dp, bottom = 4.dp),
         ) {
             val w = maxWidth
             Text("20Hz", fontSize = WhaleType.Micro, color = GlassPalette.Ink2, modifier = Modifier.align(Alignment.CenterStart))
@@ -640,14 +646,14 @@ private fun HpfCurvePreview(cutoffHz: () -> Float) {
 /** 噪声门传输曲线（真实跟随门限 -60..0 dB） */
 @Composable
 private fun GateCurvePreview(thresholdDb: () -> Float) {
-    CurveWell(64.dp) {
-        Spacer(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp).gateCurve(thresholdDb))
+    CurveWell(56.dp) {
+        Spacer(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp).gateCurve(thresholdDb))
         Text(
             text = "门限 ${thresholdDb().toInt()} dB",
             fontSize = WhaleType.Micro,
             color = GlassPalette.Ink2,
             style = WhaleType.Tabular,
-            modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 10.dp, vertical = 8.dp),
         )
     }
 }
@@ -655,14 +661,14 @@ private fun GateCurvePreview(thresholdDb: () -> Float) {
 /** 压缩器传输曲线（真实跟随门限 / 压缩比 / 补偿） */
 @Composable
 private fun CompCurvePreview(thresholdDb: () -> Float, ratio: () -> Float, makeupDb: () -> Float) {
-    CurveWell(64.dp) {
-        Spacer(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp).compCurve(thresholdDb, ratio, makeupDb))
+    CurveWell(56.dp) {
+        Spacer(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp).compCurve(thresholdDb, ratio, makeupDb))
         Text(
             text = "${thresholdDb().toInt()}dB · ${"%.1f".format(ratio())}:1 · +${"%.1f".format(makeupDb())}dB",
             fontSize = WhaleType.Micro,
             color = GlassPalette.Ink2,
             style = WhaleType.Tabular,
-            modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 10.dp, vertical = 8.dp),
         )
     }
 }
@@ -732,7 +738,7 @@ private fun GlassModuleSection(
             Column(
                 modifier = Modifier
                     .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp)
-                    .padding(bottom = 12.dp),
+                    .padding(bottom = 10.dp),
                 content = content,
             )
         }
@@ -781,7 +787,7 @@ private fun KnobRow(knob: RackKnob, view: State<RackView>, hand: RackHand, nudge
             slider(Modifier)
         }
     } else {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.padding(vertical = (WhaleDialogPolicy.TIGHT_GAP_DP / 2f).dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             KnobName(knob.label, Modifier.width(KNOB_NAME_DP.dp))
             slider(Modifier.weight(1f))
             number()
@@ -800,7 +806,7 @@ private fun KnobName(text: String, modifier: Modifier) {
 private fun KnobNumber(valueText: String, lit: Boolean, label: String, onClick: () -> Unit) {
     Box(
         Modifier
-            .heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)
+            .heightIn(min = RackGeometry.SLIDER_HEIGHT_DP.dp)
             .widthIn(min = KNOB_NUMBER_DP.dp)
             .clickable(onClickLabel = "手动输入$label", role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,

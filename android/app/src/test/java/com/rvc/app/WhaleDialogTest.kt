@@ -17,7 +17,7 @@ class WhaleDialogTest {
 
     @Test
     fun buttonTiersAreThreeVisualHeightsWithA48dpTouchFloor() {
-        assertEquals(listOf(48f, 44f, 36f), WhaleButtonTier.values().map { it.visualDp })
+        assertEquals(listOf(44f, 40f, 32f), WhaleButtonTier.values().map { it.visualDp })
         WhaleButtonTier.values().forEach { assertTrue("${it.name} 热区 ≥48dp", WhaleDialogPolicy.touchHeightDp(it) >= 48f) }
         assertEquals(WhaleButtonStyle.DANGER, WhaleDialogPolicy.confirmStyle(danger = true))
         assertEquals(WhaleButtonStyle.PRIMARY, WhaleDialogPolicy.confirmStyle(danger = false))
@@ -42,7 +42,7 @@ class WhaleDialogTest {
             assertFalse("弹窗骨架禁止 $banned", src.contains(banned))
         }
         val button = src.substringAfter("internal fun WhaleButton(").substringBefore("internal fun WhaleDialog(")
-        assertTrue("热区 ≥48dp", button.contains(".heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)"))
+        assertTrue("排版占 40dp，热区由 Compose 补到 48dp", button.contains(".heightIn(min = WhaleDialogPolicy.SLOT_DP.dp)"))
         assertTrue("可见高度按档位", button.contains(".requiredHeightIn(min = tier.visualDp.dp)"))
         assertTrue(button.contains("role = Role.Button"))
         val dialog = src.substringAfter("internal fun WhaleDialog(").substringBefore("internal fun WhaleSheet(")
@@ -75,7 +75,7 @@ class WhaleDialogTest {
         val menu = library.substringAfter("internal fun RoleCardMenuDialog(")
         assertTrue(menu.contains("WhaleDialog("))
         assertTrue("删除为红色危险按钮", menu.contains("style = WhaleButtonStyle.DANGER"))
-        assertTrue("标签热区 ≥48dp", menu.contains("Modifier.heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)"))
+        assertTrue("标签排版占 40dp，热区由 Compose 补到 48dp", menu.contains("Modifier.heightIn(min = WhaleDialogPolicy.SLOT_DP.dp)"))
         val screen = source("GlassRealModelScreen.kt")
         val pth = screen.substringAfter("pthUri?.let { source ->").substringBefore("confirming?.let { order ->")
         assertTrue(pth.contains("secondary = WhaleDialogAction(\"跳过\")") && pth.contains("primary = WhaleDialogAction(\"选择 .index\")"))

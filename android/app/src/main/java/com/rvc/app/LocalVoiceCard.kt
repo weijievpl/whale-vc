@@ -57,11 +57,11 @@ internal fun LocalVoiceCard(
             .border(1.dp, GlassPalette.libraryCardRimBrush(), shape)
             .materialPress(shape, interaction, 1.dp)
             .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClickLabel = "查看来源", onClick = onOpen)
-            .padding(start = 16.dp, top = 8.dp, bottom = 12.dp),
+            .padding(start = 14.dp, top = 8.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         // 有没有星都留一样高，补上的时候下面的不跳。
-        Row(Modifier.heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp).padding(end = if (own == null) 16.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp).padding(end = if (own == null) 14.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(card.character, color = GlassPalette.Ink, fontSize = WhaleType.Headline, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(remember(card) { LocalText.from(card) }, color = GlassPalette.Ink2, fontSize = WhaleType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -72,13 +72,13 @@ internal fun LocalVoiceCard(
         }
         val tags = remember(card) { LocalText.tags(card) }
         if (tags.isNotEmpty()) {
-            FlowRow(Modifier.padding(end = 16.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FlowRow(Modifier.padding(end = 14.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 tags.forEach { HueTag(it.text, it.hue) }
             }
         }
         val status = remember(shown, visiting) { LocalText.status(shown, visiting) }
-        Text(status, Modifier.padding(end = 16.dp), color = GlassPalette.Ink3, fontSize = WhaleType.Micro, style = WhaleType.Tabular, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (own != null) SampleBar(own, { onListen(own) }, Modifier.padding(end = 16.dp))
+        Text(status, Modifier.padding(end = 14.dp), color = GlassPalette.Ink3, fontSize = WhaleType.Micro, style = WhaleType.Tabular, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (own != null) SampleBar(own, { onListen(own) }, Modifier.padding(end = 14.dp))
     }
 }
 
@@ -89,7 +89,7 @@ internal fun LocalOverview(hits: LocalHits, resting: Boolean, onWork: (String) -
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (hits.works.isNotEmpty()) {
             SideNote(LocalText.overview(hits))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(WhaleDialogPolicy.TIGHT_GAP_DP.dp)) {
                 for ((work, count) in hits.works.take(LocalText.WORKS)) WishPill("$work $count", active = false, action = "搜索$work") { onWork(work) }
             }
             SideNote(LocalText.ABOUT)

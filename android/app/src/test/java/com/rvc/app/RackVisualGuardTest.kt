@@ -19,7 +19,7 @@ class RackVisualGuardTest {
         assertEquals(ModelLibraryGeometry.GRID_SPACING_DP, RackGeometry.SECTION_SPACING_DP, 0f)
         assertEquals(BusHomeGeometry.CARD_PADDING_DP, RackGeometry.CARD_PADDING_DP, 0f)
         assertEquals(ModelLibraryGeometry.TOUCH_TARGET_DP, RackGeometry.TOUCH_TARGET_DP, 0f)
-        assertTrue("滑杆画布本身就是 ≥48dp 触控区", RackGeometry.SLIDER_HEIGHT_DP >= 48f)
+        assertTrue("滑杆占 40dp；上下挨着时每根仍有 44dp 能按住", WhaleDialogPolicy.hotHeightDp(RackGeometry.SLIDER_HEIGHT_DP, WhaleDialogPolicy.TIGHT_GAP_DP) >= 44f)
         assertEquals("音频子卡间距与机架卡片间距一致", RackGeometry.SECTION_SPACING_DP.toInt(), AudioPanelTokens.GroupGapDp)
         assertEquals(RackGeometry.CARD_PADDING_DP.toInt(), AudioPanelTokens.CardPaddingDp)
     }
@@ -63,7 +63,7 @@ class RackVisualGuardTest {
         assertTrue(rack.contains("stateDescription = if (expertExpanded) \"已展开\" else \"已收起\""))
         assertTrue(rack.contains("onClickLabel = if (expertExpanded) \"收起专业参数\" else \"展开专业参数\""))
         val switch = rack.substringAfter("fun GlassSwitch(").substringBefore("private fun RackChain(")
-        assertTrue(switch.contains("role = Role.Switch") && switch.contains(".height(48.dp)"))
+        assertTrue(switch.contains("role = Role.Switch") && switch.contains("Modifier.size(WhaleDialogPolicy.MIN_TOUCH_DP.dp)"))
     }
 
     /** 按着圆点、按着「对比」的时候，左右挪都归它们：声明写在手势外面，翻页那一层才先看得到。 */

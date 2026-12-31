@@ -160,7 +160,7 @@ internal fun RackHeadCard(vm: RvcViewModel, name: String?, settled: State<Echidn
     }
     Column(
         Modifier.fillMaxWidth().whaleGroupSurface().padding(RackGeometry.CARD_PADDING_DP.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             RackModuleIcon("master", active = p.masterEnabled)
@@ -218,7 +218,7 @@ private fun HoldCapsule(text: String, lit: Boolean, enabled: Boolean, desk: Comp
     val haptics = rememberWhaleHaptics()
     Box(
         modifier
-            .heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)
+            .heightIn(min = WhaleDialogPolicy.SLOT_DP.dp)
             .holdsSwipe()
             .semantics(mergeDescendants = true) {
                 role = Role.Button
@@ -262,7 +262,7 @@ private fun HoldCapsule(text: String, lit: Boolean, enabled: Boolean, desk: Comp
                 .clip(GlassPalette.PillShape)
                 .background(if (lit) GlassPalette.filterChipSelectedBg() else GlassPalette.wellBackground())
                 .border(1.dp, if (lit) GlassPalette.filterChipSelectedRim() else GlassPalette.wellBorder(), GlassPalette.PillShape)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -302,7 +302,7 @@ internal fun PolishHeading(part: PolishPart) {
 /** 上栏里的预设和空气感，左右与抬头对齐。 */
 @Composable
 internal fun PolishTools(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(RackGeometry.CARD_PADDING_DP.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    Column(Modifier.fillMaxWidth().padding(RackGeometry.CARD_PADDING_DP.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
 }
 
 /** 六套人声预设，两列三行；字号调大后改成一列。 */
@@ -336,7 +336,7 @@ private fun PresetTile(preset: RackPreset, selected: Boolean, modifier: Modifier
                 onClick()
             }
             .heightIn(min = RackGeometry.PRESET_TILE_HEIGHT_DP.dp)
-            .padding(12.dp),
+            .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
@@ -441,7 +441,7 @@ internal fun RackNumberDialog(title: String, knob: RackKnob, now: Float, onDismi
                 onValueChange = { text = it.take(9) },
                 modifier = Modifier.weight(1f).heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp).clip(RoundedCornerShape(GlassPalette.wellRadius().dp))
                     .background(GlassPalette.SurfaceAlt)
-                    .padding(12.dp)
+                    .padding(10.dp)
                     .semantics { contentDescription = title },
                 singleLine = true,
                 textStyle = TextStyle(color = GlassPalette.Ink, fontSize = WhaleType.Body, textAlign = TextAlign.Center),

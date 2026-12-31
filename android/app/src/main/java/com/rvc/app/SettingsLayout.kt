@@ -17,11 +17,11 @@ object SettingsGeometry {
     const val CARD_PADDING_DP = BusHomeGeometry.CARD_PADDING_DP
     const val TOUCH_TARGET_DP = ModelLibraryGeometry.TOUCH_TARGET_DP
     /** 日夜海景卡里风景的高度。 */
-    const val SCENE_HEIGHT_DP = 96f
-    /** 强调色渐变条：28dp 高的长椭圆色带，34dp 的圆钮骑在上面，整条 56dp 都能拖。圆钮滑到头时边缘正好与卡片文字对齐。 */
-    const val ACCENT_BAR_HEIGHT_DP = 56f
-    const val ACCENT_BAND_DP = 28f
-    const val ACCENT_KNOB_DP = 34f
+    const val SCENE_HEIGHT_DP = 76f
+    /** 强调色渐变条：22dp 高的长椭圆色带，28dp 的圆钮骑在上面，整条 48dp 都能拖。圆钮滑到头时边缘正好与卡片文字对齐。 */
+    const val ACCENT_BAR_HEIGHT_DP = 48f
+    const val ACCENT_BAND_DP = 22f
+    const val ACCENT_KNOB_DP = 28f
     /** 延迟示意图：左侧名称列（放得下四个字）/ 右侧数值列的宽度，两条轨道靠它们对齐。 */
     const val TIMELINE_LABEL_WIDTH_DP = 56f
     const val TIMELINE_VALUE_WIDTH_DP = 52f

@@ -103,14 +103,14 @@ fun DebugScreen(
             item(key = "onepass-desc") {
                 Card(
                     modifier = Modifier
-                        .padding(horizontal = 12.dp)
+                        .padding(horizontal = 10.dp)
                         .padding(bottom = 8.dp),
                 ) {
                     Text(
                         text = "跑完 7 步（共享件→离线 60 块→设备→引擎→音频路径→" +
                             "诊断→环境），打完 zip 后自动拉起分享。\n" +
                             "不需要说话、不需要前台、不需要注入。约 30~120 s。",
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(14.dp),
                         fontSize = 12.sp,
                     )
                 }
@@ -122,7 +122,7 @@ fun DebugScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                 ) {
                     Text(
                         text = "注入底噪（实验：防目标 App 判静音，-60 dBFS 粉噪）",
@@ -140,7 +140,7 @@ fun DebugScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                 ) {
                     Text(
                         text = "Oboe 低延迟输出（实验；下一次试听生效；AEC 不可用或异常时回退）",
@@ -164,7 +164,7 @@ fun DebugScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                     ) {
                         Text(
                             text = "Oboe 先试独占声卡（延迟更低；系统不给或中途收走时自动改回共享；下一次试听生效）",
@@ -185,7 +185,7 @@ fun DebugScreen(
             }
 
             item(key = "dpdf-experiment") {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
                     Text("DPDFNet 48 kHz（实验；模型不随 APK 分发）", fontSize = 12.sp)
                     Text(dpdfStatus, fontSize = 12.sp)
                     TextButton(
@@ -217,12 +217,12 @@ fun DebugScreen(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
+                            .padding(horizontal = 10.dp)
                             .padding(bottom = 8.dp),
                     ) {
                         Text(
                             text = st,
-                            modifier = Modifier.padding(16.dp),
+                            modifier = Modifier.padding(14.dp),
                             fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                             fontSize = 11.sp,
                         )
@@ -238,7 +238,7 @@ fun DebugScreen(
                 item(key = "benchmark-desc") {
                     Card(
                         modifier = Modifier
-                            .padding(horizontal = 12.dp)
+                            .padding(horizontal = 10.dp)
                             .padding(bottom = 8.dp),
                     ) {
                         Text(
@@ -246,7 +246,7 @@ fun DebugScreen(
                                 "单段 / 三段 / 116 段真实基准依赖的旧 Python 运行器已在 M3 退役，入口已移除；" +
                                 "目前只保留最小生命周期验证，原生基准迁移后再恢复。\n" +
                                 "结果写入 App 私有目录和 /sdcard/RVC_UI_Audit/public_benchmark_v1/baseline_run/inapp_debug/。",
-                            modifier = Modifier.padding(16.dp),
+                            modifier = Modifier.padding(14.dp),
                             fontSize = 12.sp,
                         )
                     }
@@ -266,12 +266,12 @@ fun DebugScreen(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
+                            .padding(horizontal = 10.dp)
                             .padding(bottom = 8.dp),
                     ) {
                         Text(
                             text = st,
-                            modifier = Modifier.padding(16.dp),
+                            modifier = Modifier.padding(14.dp),
                             fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                             fontSize = 10.sp,
                         )
@@ -287,7 +287,7 @@ fun DebugScreen(
             item(key = "fmtprobe-desc") {
                 Card(
                     modifier = Modifier
-                        .padding(horizontal = 12.dp)
+                        .padding(horizontal = 10.dp)
                         .padding(bottom = 8.dp),
                 ) {
                     Text(
@@ -295,7 +295,7 @@ fun DebugScreen(
                             "3 个 source × 2 种编码（PCM16 / FLOAT）× 3 s。\n" +
                             "目的：验证「响亮噪声」是来自 AudioSource 还是 ENCODING_PCM_FLOAT。\n" +
                             "结果：/sdcard/RVC_UI_Audit/audio_format_probe.txt",
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(14.dp),
                         fontSize = 12.sp,
                     )
                 }
@@ -313,12 +313,12 @@ fun DebugScreen(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
+                            .padding(horizontal = 10.dp)
                             .padding(bottom = 8.dp),
                     ) {
                         Text(
                             text = st,
-                            modifier = Modifier.padding(16.dp),
+                            modifier = Modifier.padding(14.dp),
                             fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                             fontSize = 10.sp,
                         )
@@ -335,7 +335,7 @@ fun DebugScreen(
             item(key = "srcprobe-desc") {
                 Card(
                     modifier = Modifier
-                        .padding(horizontal = 12.dp)
+                        .padding(horizontal = 10.dp)
                         .padding(bottom = 8.dp),
                 ) {
                     Text(
@@ -343,7 +343,7 @@ fun DebugScreen(
                             "6 个 AudioSource 各录 3 s，当场算平坦度/峰度/基音/静音率，" +
                             "判定哪个源能拿到你的真实人声。\n" +
                             "结果：/sdcard/RVC_UI_Audit/audio_source_probe.txt（也会进一键自检的 zip）",
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(14.dp),
                         fontSize = 12.sp,
                     )
                 }
@@ -361,12 +361,12 @@ fun DebugScreen(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
+                            .padding(horizontal = 10.dp)
                             .padding(bottom = 8.dp),
                     ) {
                         Text(
                             text = st,
-                            modifier = Modifier.padding(16.dp),
+                            modifier = Modifier.padding(14.dp),
                             fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                             fontSize = 10.sp,
                         )
@@ -378,12 +378,12 @@ fun DebugScreen(
             item(key = "param-hint") {
                 Card(
                     modifier = Modifier
-                        .padding(horizontal = 12.dp)
+                        .padding(horizontal = 10.dp)
                         .padding(bottom = 8.dp),
                 ) {
                     Text(
                         text = "参数在首页「变声」调整(测试动作读取当前参数)",
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(14.dp),
                     )
                 }
             }
@@ -411,7 +411,7 @@ fun DebugScreen(
             item(key = "retired-debug-note") {
                 Text(
                     text = "旧 Python 调试项（离线跑块、逐阶段取证、拆分测速、全链路、真实基准等）已随 M3 退役，入口已移除。",
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
                     fontSize = 12.sp,
                 )
             }
@@ -424,12 +424,12 @@ fun DebugScreen(
                 val ctxStatus by vm.htpStatus.collectAsStateWithLifecycle()
                 Card(
                     modifier = Modifier
-                        .padding(horizontal = 12.dp)
+                        .padding(horizontal = 10.dp)
                         .padding(bottom = 8.dp),
                 ) {
                     Text(
                         text = ctxStatus,
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(14.dp),
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                         fontSize = 11.sp,
                     )
@@ -458,12 +458,12 @@ fun DebugScreen(
                 val ap by vm.audioPath.collectAsStateWithLifecycle()
                 Card(
                     modifier = Modifier
-                        .padding(horizontal = 12.dp)
+                        .padding(horizontal = 10.dp)
                         .padding(bottom = 8.dp),
                 ) {
                     Text(
                         text = ap,
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(14.dp),
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                         fontSize = 11.sp,
                     )
@@ -486,13 +486,13 @@ fun DebugScreen(
             item(key = "latency") {
                 Card(
                     modifier = Modifier
-                        .padding(horizontal = 12.dp)
+                        .padding(horizontal = 10.dp)
                         .padding(bottom = 8.dp),
                 ) {
                     Text(
                         text = latencyMs?.let { "实测延迟: $it ms(块时长预算 370ms,实时需 ≤370)" }
                             ?: "实测延迟: 未测(点「测延迟」)",
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(14.dp),
                     )
                 }
             }
@@ -509,7 +509,7 @@ fun DebugScreen(
                 val line = logLines[logLines.size - 1 - i]
                 Text(
                     text = line,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
                 )
             }
         }

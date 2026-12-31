@@ -129,7 +129,7 @@ fun GlassCard(
     Column(
         modifier = modifier
             .glassMaterialCard(frostAlpha = alpha)
-            .padding(16.dp),
+            .padding(14.dp),
         content = content,
     )
 }
@@ -192,8 +192,8 @@ fun WaveCanvas(
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
-                // 上边让出图例一行，波形再大也不压字；中线落在 52dp，待命胶囊按同一条线居中。
-                .padding(top = 24.dp, bottom = 8.dp)
+                // 上边让出图例一行，波形再大也不压字；上下差 10dp，待命胶囊也往下让 10dp，两条中线才重合。
+                .padding(top = 20.dp, bottom = 10.dp)
                 // T-121：自成一层。原来每 50ms 采样一次，整张主卡的字、记号与光晕都要跟着重录一遍。
                 .isolateRedraw()
                 .drawWithCache {
@@ -260,7 +260,7 @@ fun WaveCanvas(
             Box(Modifier.width(10.dp).height(2.dp).clip(CircleShape).background(inCol))
             Spacer(Modifier.width(4.dp))
             Text("输入", fontSize = WhaleType.Micro, color = GlassPalette.Ink2, fontWeight = FontWeight(500))
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             Box(Modifier.width(10.dp).height(2.5.dp).clip(CircleShape).background(accent))
             Spacer(Modifier.width(4.dp))
             Text("输出", fontSize = WhaleType.Micro, color = GlassPalette.Ink2, fontWeight = FontWeight(500))
@@ -270,7 +270,7 @@ fun WaveCanvas(
                 text = modeLabel ?: "",
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 12.dp),
+                    .padding(start = 10.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 fontSize = WhaleType.Micro,
                 color = modeLabelColor ?: if (running) GlassPalette.PrimaryInk else GlassPalette.Ink2,
@@ -288,11 +288,11 @@ fun WaveCanvas(
             Row(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .padding(top = 16.dp)
+                    .padding(top = 10.dp)
                     .clip(pillShape)
                     .background(GlassPalette.pillFloatingSurface())
                     .border(.8.dp, GlassPalette.wellBorder(), pillShape)
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -394,7 +394,7 @@ fun LevelBar(history: LiveLevelHistory, drawTick: IntState, accent: Boolean, seg
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(10.dp)
+            .height(8.dp)
             .clip(WhaleRadius.Pill)
             .background(grooveBg)
             .padding(horizontal = 2.dp, vertical = 2.dp),
@@ -464,7 +464,7 @@ fun StatusTile(label: String, value: String, on: Boolean, warn: Boolean = false)
         modifier = Modifier
             .fillMaxWidth()
             .then(if (wash == null) Modifier else Modifier.drawCached(wash, TileWashDraw))
-            .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
+            .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 10.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -643,7 +643,7 @@ fun FlowNode(
 
     Column(
         modifier = Modifier
-            .width(58.dp)
+            .width(54.dp)
             .semantics { stateDescription = spoken }
             .pressRebound(interaction, PressRebound.SMALL)
             .then(
@@ -652,11 +652,11 @@ fun FlowNode(
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(modifier = Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.size(FLOW_NODE_DP.dp), contentAlignment = Alignment.Center) {
             val bevel = if (clay && state == FlowNodeState.Idle) GlassPalette.clayBevelTop() to GlassPalette.flowNodeIdleBorder() else null
             Box(
                 modifier = Modifier
-                    .size(52.dp)
+                    .size(FLOW_NODE_DP.dp)
                     .materialShadow(
                         elevation = if (clay && state != FlowNodeState.Bypass) 4.dp else 0.dp,
                         shape = CircleShape,
@@ -679,17 +679,17 @@ fun FlowNode(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .offset(x = 2.dp, y = (-2).dp)
-                        .size(17.dp)
+                        .size(15.dp)
                         .clip(CircleShape)
                         .background(badgeBg)
                         .border(1.5.dp, badgeInk, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Spacer(Modifier.size(9.dp).drawCached(FlowBadge(state == FlowNodeState.Fault, badgeInk), FlowBadgeDraw))
+                    Spacer(Modifier.size(8.dp).drawCached(FlowBadge(state == FlowNodeState.Fault, badgeInk), FlowBadgeDraw))
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
             text = label,
             fontSize = WhaleType.Callout,
@@ -763,7 +763,7 @@ private val FlowMarkDraw: CacheDrawScope.(FlowMark) -> DrawResult = { mark ->
 /** 线性音频向量图标：使用 dp 转换线宽，确保在 320-600dpi 真机上饱满清晰；每枚图标是一条建好就不变的路径。 */
 @Composable
 private fun FlowGlyph(kind: String, color: State<Color>) {
-    Spacer(Modifier.size(22.dp).drawCached(FlowMark(kind, color), FlowMarkDraw))
+    Spacer(Modifier.size(20.dp).drawCached(FlowMark(kind, color), FlowMarkDraw))
 }
 
 private val FlowArrowDraw: CacheDrawScope.(State<Color>) -> DrawResult = { ink ->
@@ -782,7 +782,10 @@ private val FlowArrowDraw: CacheDrawScope.(State<Color>) -> DrawResult = { ink -
     onDrawBehind { drawPath(arrow, ink.value, style = line) }
 }
 
-/** 方向性信号链路箭头连接线：严格对齐 52dp 圆心，左右对称留白 + 清晰右向箭头，0 持续动画开销。 */
+/** 链路节点那个圆的直径；连接线也按它定高，才对得齐圆心。 */
+private const val FLOW_NODE_DP = 44
+
+/** 方向性信号链路箭头连接线：严格对齐节点圆心，左右对称留白 + 清晰右向箭头，0 持续动画开销。 */
 @Composable
 fun FlowConnector(
     active: Boolean,
@@ -800,5 +803,5 @@ fun FlowConnector(
         animationSpec = if (reduceMotion) snap() else tween(260),
         label = "flow-line-color-$delayMillis",
     )
-    Spacer(modifier.height(52.dp).isolateRedraw().drawCached(lineColor, FlowArrowDraw))
+    Spacer(modifier.height(FLOW_NODE_DP.dp).isolateRedraw().drawCached(lineColor, FlowArrowDraw))
 }

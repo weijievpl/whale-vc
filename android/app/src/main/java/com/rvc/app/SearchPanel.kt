@@ -84,7 +84,7 @@ private fun WishRow(view: SearchView, desk: SearchDesk, sent: Boolean) {
 
 @Composable
 private fun WishPanel(view: SearchView, desk: SearchDesk) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(WhaleDialogPolicy.TIGHT_GAP_DP.dp)) {
         SearchText.because(view.intent)?.let { SideNote(it) }
         for ((field, values) in SearchText.ROWS) key(field) {
             val on = view.intent.wanted(field)
@@ -130,9 +130,9 @@ private fun Suggestions(rows: List<Suggestion>, desk: SearchDesk) {
         for (row in rows) key(row.key) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Row(
-                    Modifier.weight(1f).heightIn(min = ModelLibraryGeometry.TOUCH_TARGET_DP.dp).clip(WhaleRadius.Small)
+                    Modifier.weight(1f).heightIn(min = ModelLibraryGeometry.FILTER_BUTTON_HEIGHT_DP.dp).clip(WhaleRadius.Small)
                         .clickable(role = Role.Button, onClickLabel = "搜索${row.title}") { desk.choose(row) },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     WhaleGlyphIcon(glyphOf(row.kind), tint = GlassPalette.Ink3, size = 16.dp)
                     BasicText(
@@ -166,9 +166,9 @@ private fun Past(past: SearchHistory.Kept, desk: SearchDesk) {
         for (entry in past.entries) key(entry.words) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Row(
-                    Modifier.weight(1f).heightIn(min = ModelLibraryGeometry.TOUCH_TARGET_DP.dp).clip(WhaleRadius.Small)
+                    Modifier.weight(1f).heightIn(min = ModelLibraryGeometry.FILTER_BUTTON_HEIGHT_DP.dp).clip(WhaleRadius.Small)
                         .clickable(role = Role.Button, onClickLabel = "搜索${entry.words}") { desk.choose(Suggestion(Suggestion.Kind.HISTORY, entry.words, entry.words)) },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     WhaleGlyphIcon(WhaleGlyph.CLOCK, tint = GlassPalette.Ink3, size = 16.dp)
                     Text(entry.words, color = GlassPalette.Ink, fontSize = WhaleType.Callout, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -192,25 +192,25 @@ internal fun SideNote(text: String, warn: Boolean = false) {
     Text(text, color = if (warn) GlassPalette.onPage(GlassPalette.WarnInk) else GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro)
 }
 
-/** 只有一个图标的小按钮，热区 48dp。 */
+/** 只有一个图标的小按钮：和搜索框一样高，热区由 Compose 补到 48dp。 */
 @Composable
 internal fun IconKey(glyph: WhaleGlyph, says: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(ModelLibraryGeometry.TOUCH_TARGET_DP.dp).clip(WhaleRadius.Small).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = says },
+        Modifier.size(ModelLibraryGeometry.TOUCH_TARGET_DP.dp, ModelLibraryGeometry.FILTER_BUTTON_HEIGHT_DP.dp).clip(WhaleRadius.Small).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = says },
         contentAlignment = Alignment.Center,
     ) {
         WhaleGlyphIcon(glyph, tint = GlassPalette.Ink3, size = 16.dp)
     }
 }
 
-/** 一颗胶囊：看得见的约 32dp，热区补足到 48dp，和 [ChoiceChips] 里的同一个样子。[action] 是读屏念的「点一下会怎样」。 */
+/** 一颗胶囊：看得见的约 32dp，排版占 40dp，热区补足到 48dp，和 [ChoiceChips] 里的同一个样子。[action] 是读屏念的「点一下会怎样」。 */
 @Composable
 internal fun WishPill(label: String, active: Boolean, glyph: WhaleGlyph? = null, action: String? = null, onClick: () -> Unit) {
     val press = remember { MutableInteractionSource() }
     val shape = GlassPalette.PillShape
     val ink = if (active) GlassPalette.filterChipSelectedInk() else GlassPalette.Ink2
     Box(
-        Modifier.heightIn(min = ModelLibraryGeometry.TOUCH_TARGET_DP.dp)
+        Modifier.heightIn(min = WhaleDialogPolicy.SLOT_DP.dp)
             .clickable(interactionSource = press, indication = null, role = Role.Button, onClickLabel = action, onClick = onClick)
             .semantics { selected = active },
         contentAlignment = Alignment.Center,
@@ -219,7 +219,7 @@ internal fun WishPill(label: String, active: Boolean, glyph: WhaleGlyph? = null,
             Modifier.pressMark(press, shape)
                 .background(if (active) GlassPalette.filterChipSelectedBg() else GlassPalette.filterChipBg())
                 .border(1.dp, if (active) GlassPalette.filterChipSelectedRim() else GlassPalette.filterChipRim(), shape)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(label, color = ink, fontSize = WhaleType.Caption, fontWeight = FontWeight(if (active) 700 else 500), maxLines = 1)

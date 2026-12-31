@@ -69,7 +69,7 @@ fun WhaleStatusPill(
     val textColor = if (health == WhaleStatusPillPolicy.Health.Idle) GlassPalette.pageInk2() else GlassPalette.Ink
 
     val interaction = remember { MutableInteractionSource() }
-    // T-111：可见胶囊 36dp，可点时外层补足 48dp 触控热区；涟漪只画在可见胶囊内。
+    // T-111：可见胶囊 32dp，可点时外层补足 48dp 触控热区；涟漪只画在可见胶囊内。
     Box(
         modifier = modifier.then(
             if (onClick != null) {

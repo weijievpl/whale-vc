@@ -332,7 +332,7 @@ private fun EqPoint(band: Int, settled: State<EchidnaRack.Params>, hand: RackHan
 
 private fun RackHand.resetBand(band: Int) = editUndoable(RackSpot.TONE, "第 ${band + 1} 段已复位") { EqLimits.reset(it, band) }
 
-private const val CANVAS_HEIGHT_DP = 200
+private const val CANVAS_HEIGHT_DP = 176
 
 /** 命中直径 48 dp。 */
 private const val REACH_DP = 24

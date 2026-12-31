@@ -469,7 +469,7 @@ private fun WorkshopReel(state: RvcViewModel.OfflineConvertUiState, progress: ()
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 WhaleStatusTag(tag.first, tag.second)
@@ -523,7 +523,7 @@ private fun WorkshopNote(text: String, tone: WhaleTone) {
             .background(GlassPalette.Surface)
             .background(GlassPalette.toneSoft(tone))
             .semantics { liveRegion = LiveRegionMode.Polite }
-            .padding(12.dp),
+            .padding(10.dp),
         fontSize = WhaleType.Callout,
         color = GlassPalette.toneInk(tone),
     )
@@ -540,13 +540,13 @@ private fun WorkshopVoiceRow(vm: RvcViewModel, role: RoleInfo?, avatarRevision: 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+            .heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = "选择音色", onClick = onClick) else Modifier)
             .padding(horizontal = WhaleGroupPolicy.ROW_PADDING_H_DP.dp, vertical = WhaleGroupPolicy.ROW_PADDING_V_DP.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        RoleAvatarView(role?.name.orEmpty(), role?.dir, size = 48.dp, revision = avatarRevision)
+        RoleAvatarView(role?.name.orEmpty(), role?.dir, size = 40.dp, revision = avatarRevision)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = role?.name?.let(::voiceDisplayName) ?: "还没有选择音色",
@@ -596,9 +596,9 @@ private fun OfflineActionPill(
         modifier = modifier
             .clip(GlassPalette.PillShape)
             .background(if (active) GlassPalette.Primary else GlassPalette.neutralFill())
-            .heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+            .heightIn(min = WhaleDialogPolicy.SLOT_DP.dp)
             .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {

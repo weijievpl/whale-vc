@@ -38,15 +38,15 @@ object GlassPalette {
     val PillShape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(percent = 50)
 
     object Compact {
-        const val PageHorizontal = 16
-        const val CardPadding = 16
+        const val PageHorizontal = 14
+        const val CardPadding = 14
         const val SectionGap = 10
-        const val CardRadius = 16
-        const val ButtonRadius = 12
-        const val ControlRadius = 10
-        const val PageTitle = 28
-        const val PrimaryButtonHeight = 48
-        const val SecondaryButtonHeight = 44
+        const val CardRadius = 12
+        const val ButtonRadius = 10
+        const val ControlRadius = 8
+        const val PageTitle = 24
+        const val PrimaryButtonHeight = 44
+        const val SecondaryButtonHeight = 40
     }
 
     // ============ 原型 dark 主题 tokens（data-theme=dark） ============
@@ -310,13 +310,13 @@ object GlassPalette {
     // ============ 圆角体系（原型 border-radius 实测值） ============
     // 普通 `.pn` 是 20px；只有模型轮播 `.mc` 是 26px。旧版把所有卡片
     // 设为 26dp，造成用户反馈的整体过大。
-    const val RSm = 10
+    const val RSm = 8
     /** All interactive controls share a full capsule silhouette. */
     const val RIc = 50
     const val RBtn = 50
     /** Hero / cover cards remain large rounded rectangles, never capsules. */
-    const val RHero = 30
-    const val RBig = 24
+    const val RHero = 24
+    const val RBig = 20
 
     // ============ 动画曲线（原型 cubic-bezier 提取） ============
     // spring 弹性（按钮按压 .3,1.5,.5,1 族）—— Compose 用 tween 近似 + scale
@@ -524,10 +524,10 @@ object GlassPalette {
     fun heroStopRim(): Color = if (themeMode == "light") Color(0x2EFFFFFF) else Primary.copy(alpha = .58f)
 
     /** 三材质独立圆角语言：工程采用精密仪器收紧圆角，磨砂与哑光保留柔和圆润 */
-    fun heroRadius(): Int = if (skin == "eng") 18 else RHero
-    fun cardRadius(): Int = if (skin == "eng") 14 else RBig
-    fun wellRadius(): Int = if (skin == "eng") 10 else 16
-    /** 音色卡与图片的圆角：默认取模型库几何（24 / 16），工程皮肤两者一起收紧。 */
+    fun heroRadius(): Int = if (skin == "eng") 16 else RHero
+    fun cardRadius(): Int = if (skin == "eng") 12 else RBig
+    fun wellRadius(): Int = if (skin == "eng") 8 else 12
+    /** 音色卡与图片的圆角：默认取模型库几何（20 / 12），工程皮肤两者一起收紧。 */
     fun coverCardRadius(): Float = minOf(ModelLibraryGeometry.CARD_CORNER_DP, cardRadius().toFloat())
     fun coverRadius(): Float = if (skin == "eng") 8f else ModelLibraryGeometry.COVER_CORNER_DP
 

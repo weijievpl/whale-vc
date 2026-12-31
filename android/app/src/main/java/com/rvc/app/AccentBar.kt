@@ -58,11 +58,11 @@ internal fun AccentBar(chosen: Int?, photo: Int?, skin: String, onPreview: (Int)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val knob = GlassPalette.sliderThumb()
     val shade = GlassPalette.rackSliderThumbShadow()
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp),
+            Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.SLOT_DP.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Column(Modifier.weight(1f).semantics(mergeDescendants = true) { }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("强调色", fontSize = WhaleType.Body, color = GlassPalette.Ink, maxLines = 1)

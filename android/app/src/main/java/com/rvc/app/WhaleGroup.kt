@@ -4,9 +4,11 @@
  */
 package com.rvc.app
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,7 +46,7 @@ import top.yukonga.miuix.kmp.basic.Text
  * 【T-121】旗舰档再加一圈内缘高光；每一段都按值相等，卡片重组时这层底不会跟着重画。
  */
 internal fun Modifier.whaleGroupSurface(): Modifier {
-    // 【T-111】圆角跟随皮肤（液态玻璃 / 哑光 24、工程 14），与总线卡片、弹窗同一个来源。
+    // 【T-111】圆角跟随皮肤（液态玻璃 / 哑光 20、工程 12），与总线卡片、弹窗同一个来源。
     val shape = RoundedCornerShape(GlassPalette.cardRadius().dp)
     if (GlassPalette.layeredGlass()) return frostPane(shape)
     val rim = GlassPalette.groupRim()
@@ -83,7 +86,7 @@ internal fun WhaleGroup(
 
 /**
  * 【T-120】直接写在页面上的小节标题，右侧一个「去看全部」的动作：标题与 [WhaleGroup] 的组标题同一套，
- * 动作整块 ≥48dp、带矢量箭头；全部内容在抽屉里打开，不在页面原地撑开一长墙。
+ * 动作占 40dp、热区由 Compose 补到 48dp，带矢量箭头；全部内容在抽屉里打开，不在页面原地撑开一长墙。
  */
 @Composable
 internal fun WhaleActionHeader(title: String, action: String, onAction: () -> Unit, modifier: Modifier = Modifier) {
@@ -96,7 +99,7 @@ internal fun WhaleActionHeader(title: String, action: String, onAction: () -> Un
             fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
         )
         Row(
-            Modifier.heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp).clip(WhaleRadius.Medium)
+            Modifier.heightIn(min = WhaleDialogPolicy.SLOT_DP.dp).clip(WhaleRadius.Medium)
                 .clickable(role = Role.Button, onClickLabel = "打开$title", onClick = onAction)
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -153,7 +156,7 @@ internal fun WhaleRow(
                 note?.let { Text(it, fontSize = WhaleType.Caption, color = GlassPalette.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
             value?.let {
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
                 Text(
                     it,
                     fontSize = WhaleType.Body,
@@ -188,15 +191,16 @@ internal fun WhaleSwitchRow(
     last: Boolean = false,
 ) {
     val haptics = rememberWhaleHaptics()
+    val press = remember { MutableInteractionSource() }
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth()
                 .heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
-                .toggleable(value = checked, enabled = enabled, role = Role.Switch) { on ->
+                .toggleable(value = checked, interactionSource = press, indication = LocalIndication.current, enabled = enabled, role = Role.Switch) { on ->
                     haptics.toggled(on)
                     onCheckedChange(on)
                 }
-                .padding(horizontal = WhaleGroupPolicy.ROW_PADDING_H_DP.dp, vertical = 8.dp),
+                .padding(horizontal = WhaleGroupPolicy.ROW_PADDING_H_DP.dp, vertical = WhaleGroupPolicy.ROW_PADDING_V_DP.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -208,9 +212,9 @@ internal fun WhaleSwitchRow(
                 )
                 note?.let { Text(it, fontSize = WhaleType.Caption, color = GlassPalette.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             Box(Modifier.clearAndSetSemantics { }) {
-                GlassSwitch(on = checked, enabled = enabled, onChange = onCheckedChange)
+                GlassSwitch(on = checked, enabled = enabled, press = press, onChange = null)
             }
         }
         if (!last) WhaleRowDivider()
@@ -227,7 +231,7 @@ internal fun WhaleGroupBlock(
     Column(modifier.fillMaxWidth()) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = WhaleGroupPolicy.ROW_PADDING_H_DP.dp, vertical = WhaleGroupPolicy.ROW_PADDING_V_DP.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             content = content,
         )
         if (!last) WhaleRowDivider()

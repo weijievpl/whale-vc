@@ -4,6 +4,8 @@
  */
 package com.rvc.app
 
+import com.rvc.app.ui.design.WhaleTokens
+
 /**
  * iOS 风格分组列表的尺寸与层级规则（纯 JVM，可单测；去 AI 味 G1）。
  *
@@ -13,9 +15,10 @@ package com.rvc.app
  * - 说明文字只放在组底 footer，行内副标题只写会变化的状态或后果。
  */
 object WhaleGroupPolicy {
-    const val ROW_MIN_HEIGHT_DP = 52f
-    const val ROW_PADDING_H_DP = 16f
-    const val ROW_PADDING_V_DP = 12f
+    /** 一行最矮多高：单行字 46dp，带一行说明约 55dp。整行都能点，横向是满的，不会点不准。 */
+    const val ROW_MIN_HEIGHT_DP = 46f
+    const val ROW_PADDING_H_DP = WhaleTokens.Spacing.lg
+    const val ROW_PADDING_V_DP = WhaleTokens.Spacing.md
     /** 发丝线左缩进与行内边距对齐。 */
     const val DIVIDER_INSET_DP = ROW_PADDING_H_DP
     const val DIVIDER_THICKNESS_DP = 0.6f
