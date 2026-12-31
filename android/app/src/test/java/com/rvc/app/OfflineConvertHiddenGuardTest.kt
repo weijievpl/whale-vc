@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 零假功能：「更多工具」里的入口与工坊页始终受 [OfflineConvertFeature.ENTRY_VISIBLE] 开关控制。
+ * 零假功能：「设置 → 常用」里的入口与工坊页始终受 [OfflineConvertFeature.ENTRY_VISIBLE] 开关控制。
  * v0.9.6 PR 2 起转换器是真实的原生实现、入口开放；若转换器再次退化为抛错桩，开关必须关闭。
  */
 class OfflineConvertHiddenGuardTest {

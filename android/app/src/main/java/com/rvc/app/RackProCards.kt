@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -284,13 +285,32 @@ private suspend fun AwaitPointerEventScope.keepUntilUp(id: PointerId): PointerIn
     }
 }
 
+/** 「快速润色」里每一栏的抬头：叫什么、管到哪里。读屏一次念完。 */
+@Composable
+internal fun PolishHeading(part: PolishPart) {
+    Column(
+        Modifier.fillMaxWidth()
+            .padding(start = RackGeometry.CARD_PADDING_DP.dp, end = RackGeometry.CARD_PADDING_DP.dp, top = RackGeometry.CARD_PADDING_DP.dp)
+            .semantics(mergeDescendants = true) { heading() },
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(part.title, fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG))
+        Text(part.reach, fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+    }
+}
+
+/** 上栏里的预设和空气感，左右与抬头对齐。 */
+@Composable
+internal fun PolishTools(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(RackGeometry.CARD_PADDING_DP.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+}
+
 /** 六套人声预设，两列三行；字号调大后改成一列。 */
 @Composable
 internal fun RackPresetCards(settled: State<EchidnaRack.Params>, hand: RackHand) {
     val now by remember(settled) { derivedStateOf { settled.value.takeIf { it.masterEnabled }?.let(RackPreset::matching) } }
     val columns = if (LocalDensity.current.fontScale > BusHomeGeometry.DECK_STACK_FONT_SCALE) 1 else 2
     Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PageHeading("人声预设")
         RackPreset.entries.chunked(columns).forEach { row ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { preset -> PresetTile(preset, selected = preset == now, Modifier.weight(1f).fillMaxHeight()) { hand.pick(preset) } }
@@ -299,27 +319,17 @@ internal fun RackPresetCards(settled: State<EchidnaRack.Params>, hand: RackHand)
     }
 }
 
-@Composable
-private fun PageHeading(text: String) {
-    Text(
-        text,
-        Modifier.padding(start = 4.dp).semantics { heading() },
-        fontSize = WhaleType.Callout,
-        color = GlassPalette.pageInk2(),
-        fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
-    )
-}
-
-/** 一张预设卡：名字和一句给谁用；选中时描边、打勾、写明「正在用」，不只靠颜色。 */
+/** 一格预设：名字和一句给谁用；选中时描边、打勾、写明「正在用」，不只靠颜色。外面已经是一张卡，这里只垫一层中性浅底。 */
 @Composable
 private fun PresetTile(preset: RackPreset, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(GlassPalette.cardRadius().dp)
+    val shape = RoundedCornerShape(GlassPalette.wellRadius().dp)
     val haptics = rememberWhaleHaptics()
     val interaction = remember { MutableInteractionSource() }
     Column(
         modifier
             .pressRebound(interaction, PressRebound.CARD)
-            .whaleGroupSurface()
+            .clip(shape)
+            .background(GlassPalette.neutralFill())
             .then(if (selected) Modifier.border(2.dp, GlassPalette.PrimaryInk, shape) else Modifier)
             .selectable(selected = selected, interactionSource = interaction, indication = LocalIndication.current, role = Role.RadioButton) {
                 haptics.picked(already = selected)
@@ -347,13 +357,10 @@ private fun PresetTile(preset: RackPreset, selected: Boolean, modifier: Modifier
 
 /** 「空气感」三档：最高的那一截和去齿音一起动。 */
 @Composable
-internal fun AirTouchCard(settled: State<EchidnaRack.Params>, hand: RackHand) {
+internal fun AirTouchSteps(settled: State<EchidnaRack.Params>, hand: RackHand) {
     val now by remember(settled) { derivedStateOf { AirTouch.of(settled.value) } }
     val haptics = rememberWhaleHaptics()
-    Column(
-        Modifier.fillMaxWidth().whaleGroupSurface().padding(RackGeometry.CARD_PADDING_DP.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("空气感", Modifier.semantics { heading() }, fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG))
         val steps: @Composable (Modifier) -> Unit = { each ->
             AirTouch.entries.forEach { step ->
@@ -372,22 +379,29 @@ internal fun AirTouchCard(settled: State<EchidnaRack.Params>, hand: RackHand) {
     }
 }
 
-/** 这个音色记不记、没调过的配不配、一键还原。 */
+/**
+ * 「记住与分享」：这一套怎么留、怎么还原、怎么给别人，都在这一组。全应用只有这里能分享和粘贴配方。
+ * 两种撤销都直接摆着，不收进任何折叠里。
+ */
 @Composable
-internal fun RackMemoryCard(vm: RvcViewModel, name: String, view: State<RackView>, hand: RackHand) {
+internal fun RackKeepCard(vm: RvcViewModel, name: String, view: State<RackView>, hand: RackHand) {
     // 拖着的时候只有 rack 那一项在变，这里要的几项都不动。
     val v by remember(view) { derivedStateOf { view.value.let { it.copy(rack = it.settled) } } }
     val meta by vm.roleMeta.collectAsStateWithLifecycle()
+    val recipes by vm.recipes.look.collectAsStateWithLifecycle()
     val undo = v.undo?.takeIf { it.spot == RackSpot.VOICE }
-    WhaleGroup {
+    WhaleGroup(header = "记住与分享") {
+        recipes.undo?.let { WhaleRow(it.text, note = "5 秒内可以撤销", value = "撤销", onClick = vm.recipes::undo) }
         WhaleSwitchRow("为此音色记住", checked = v.remember && v.known, onCheckedChange = vm::rememberRack, note = RackWords.remembering(v, name), enabled = v.known)
         WhaleSwitchRow("自动匹配", checked = v.auto, onCheckedChange = vm.rack::setAuto, note = RackWords.matching(v, name, meta[v.voice]?.tags.orEmpty()))
         when {
-            undo != null -> WhaleRow(undo.text, note = "5 秒内可以撤销", value = "撤销", onClick = hand::undo, last = !v.unsaved)
-            v.own -> WhaleRow("还原默认", note = "不要「$name」自己的这一套了；音色和音调不动", onClick = vm.rack::restore, last = !v.unsaved)
-            else -> WhaleRow("还原默认", note = "现在用的就是默认的", last = !v.unsaved)
+            undo != null -> WhaleRow(undo.text, note = "5 秒内可以撤销", value = "撤销", onClick = hand::undo)
+            v.own -> WhaleRow("还原默认", note = "不要「$name」自己的这一套了；音色和音调不动", onClick = vm.rack::restore)
+            else -> WhaleRow("还原默认", note = "现在用的就是默认的")
         }
-        if (v.unsaved) WhaleRow("本次已生效，但没能记住", note = "手机存不进去，可能是空间满了", value = "重试", onClick = vm.rack::retry, last = true)
+        if (v.unsaved) WhaleRow("本次已生效，但没能记住", note = "手机存不进去，可能是空间满了", value = "重试", onClick = vm.rack::retry)
+        WhaleRow("分享调音", note = "把这一套变成一小串字，不含声纹、音色和你的名字", onClick = vm.recipes::share)
+        WhaleRow("粘贴配方", note = "先看对照，点头了才换", onClick = vm.recipes::paste, last = true)
     }
 }
 

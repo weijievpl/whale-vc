@@ -67,7 +67,7 @@ class QuickTileTest {
     }
 
     @Test fun settingsOfferItAndNeverPretend() {
-        val group = src("GlassSettingsScreen.kt").substringAfter("SectionLabel2(\"悬浮与快捷\")").substringBefore("SectionLabel2(\"引擎与资源\")")
+        val group = src("GlassSettingsScreen.kt").substringAfter("SectionLabel2(\"悬浮与快捷\")").substringBefore("SectionLabel2(\"外观\")")
         assertTrue(group.contains("QuickTileRow { vm.postNotice(it) }"))
         val source = src("QuickTile.kt")
         val row = source.substringAfter("internal fun QuickTileRow(")

@@ -41,7 +41,7 @@ class ScenePresetsTest {
         val clean = preset(Id.CLEAN)
         assertTrue("降电音：门限清底噪、收 8kHz、去齿音", clean.params.gateOn && clean.params.eqGains[4] < 0f && clean.params.deesserOn)
         assertEquals("降电音的检索比例在场景里最低", clean.voice!!.indexRate, EchidnaRackPresets.scenes.minOf { it.voice!!.indexRate }, 0f)
-        assertTrue("播音磁性带轻混响", preset(Id.ANCHOR).params.reverbOn && preset(Id.ANCHOR).params.reverbWetPercent <= 10f)
+        assertTrue("播音旁白带轻混响", preset(Id.ANCHOR).params.reverbOn && preset(Id.ANCHOR).params.reverbWetPercent <= 10f)
         assertTrue("老人向下、童声向上", preset(Id.ELDER).voice!!.pitchMax < 0 && preset(Id.CHILD).voice!!.pitchMin > 0)
     }
 

@@ -24,4 +24,35 @@ internal object RackScenes {
 
     val all: List<EchidnaRackPresets.Preset> =
         (first.map { id -> EchidnaRackPresets.all.first { it.id == id } } + EchidnaRackPresets.all).distinct().filter { it.id != EchidnaRackPresets.Id.CLEAR }
+
+    /** 抽屉里分两段摆，点之前就看得出会动到哪里。有几款一直只写机架，不能跟着说成「整套换」。 */
+    enum class Reach(val title: String) {
+        WHOLE("音调、音色度和机架一起换"),
+        RACK("只换机架，音调和音色度不动"),
+    }
+
+    fun of(reach: Reach): List<EchidnaRackPresets.Preset> = all.filter { reachOf(it) == reach }
+
+    fun reachOf(preset: EchidnaRackPresets.Preset): Reach = when (RackGuidePolicy.applyFor(preset)) {
+        RackGuidePolicy.Apply.RACK_AND_VOICE -> Reach.WHOLE
+        RackGuidePolicy.Apply.RACK_ONLY -> Reach.RACK
+    }
+
+    /** 一行里的说明。整套换的里面也有不移调的，写明白。 */
+    fun line(preset: EchidnaRackPresets.Preset): String =
+        if (preset.voice?.let(RackGuidePolicy::keepsPitch) == true) "${preset.subtitle}；音调不动" else preset.subtitle
+
+    /** 入口那一行：各有几套。 */
+    fun entry(): String = "${of(Reach.WHOLE).size} 套整套换，另有 ${of(Reach.RACK).size} 套只换机架"
+}
+
+/** 「快速润色」那张卡的上下两栏，各自写明管到哪里（纯 JVM）。 */
+internal enum class PolishPart(val title: String, val reach: String) {
+    VOICE("仅润色声音", "不动音调和音色度"),
+    SCENE("整套换场景", "同时改音调 / 音色度 / 机架"),
+    ;
+
+    companion object {
+        const val TITLE = "快速润色"
+    }
 }

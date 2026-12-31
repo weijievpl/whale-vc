@@ -139,7 +139,7 @@ class RenderHotPathGuardTest {
         assertEquals("都在各自的小块里读", emptyList<String>(), direct)
         assertTrue("读数单独一块", rack.substringAfter("private fun ModuleReading(").substringBefore("\n}\n").contains("val summary = read()"))
         for (curve in listOf("cutoffHz: () -> Float", "thresholdDb: () -> Float")) assertTrue(curve, rack.contains(curve))
-        for (card in listOf("internal fun RackHeadCard(", "internal fun RackPresetCards(", "internal fun AirTouchCard(")) {
+        for (card in listOf("internal fun RackHeadCard(", "internal fun RackPresetCards(", "internal fun AirTouchSteps(")) {
             assertFalse(card, src("RackProCards.kt").substringAfter(card).substringBefore("\n}\n").contains(".rack }"))
         }
     }

@@ -28,7 +28,7 @@ class SettingsRegroupTest {
     @Test
     fun groupOrderContractPutsEverydaySettingsFirst() {
         val order = SettingsGeometry.GROUP_ORDER
-        assertEquals(listOf("更多工具", "外观", "悬浮与快捷", "引擎与资源", "权限与设备", "诊断", "关于", "开发者选项"), order)
+        assertEquals(listOf("常用", "悬浮与快捷", "外观", "引擎与资源", "诊断", "关于", "开发者选项"), order)
         assertEquals("分组名不重复", order.size, order.toSet().size)
     }
 
@@ -46,6 +46,9 @@ class SettingsRegroupTest {
             assertTrue("外观卡缺少 $sub", appearance.contains(sub))
         }
         assertTrue("减弱动效改为卡内开关行", appearance.contains("title = \"减弱动效\""))
+        val daily = group("常用")
+        val rows = listOf("\"用到微信 / QQ / 游戏\",", "title = \"机架\",", "WorkshopRow(vm, onGoWorkshop)", "RomKeepAliveRow(settingsContext)").map { daily.indexOf(it) }
+        assertTrue("最常来找的几样在第一组，次序也定了：$rows", rows.all { it >= 0 } && rows == rows.sorted())
         val floating = group("悬浮与快捷")
         assertTrue("灵动岛与音量键收进同一组底面", floating.contains(".whaleGroupSurface()"))
         assertTrue(floating.contains("title = \"灵动岛\","))

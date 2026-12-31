@@ -84,7 +84,7 @@ class VolumeKeysFollowTriggerModeTest {
     @Test fun settingsFoldTheKeyOptionsTogetherWithTheMode() {
         val settings = src("GlassSettingsScreen.kt")
         assertFalse("单独的开关已经拿掉", settings.contains("物理音量键盲操") || settings.contains("VolumeKeyTransportController.enable("))
-        val group = settings.body("SectionLabel2(\"悬浮与快捷\")", "SectionLabel2(\"引擎与资源\")")
+        val group = settings.body("SectionLabel2(\"悬浮与快捷\")", "SectionLabel2(\"外观\")")
         val head = group.substringBefore("AnimatedVisibility(")
         val fold = group.substringAfter("AnimatedVisibility(")
         assertTrue("展开与否只看触发模式", fold.trimStart().startsWith("visible = com.rvc.app.island.IslandTriggerPolicy.acceptsVolumeKey(islandTriggerMode),"))

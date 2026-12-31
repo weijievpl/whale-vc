@@ -117,7 +117,7 @@ class SettingsSceneAndLibraryTest {
         val card = screen.substringAfter("private fun FirstVoiceCard(").substringBefore("\n}\n")
         assertTrue(card.contains("WhaleButton(\"试机音色\", onClick = onStarters,") && card.contains("WhaleButton(\"社区广场\", onClick = onCommunity,"))
         assertTrue("导入在「我的音色」顶部就够得着", screen.contains("ModelActionPill(\"导入\", onClick = { showImportChooser = true })"))
-        assertTrue("列表末尾的导入格仍在", screen.contains("ImportModelTile(onClick = { showImportChooser = true })"))
+        assertTrue("大格子只在一个音色都没有时才摆，不和顶上的「导入」重复", screen.contains("if (roles.isEmpty()) gridItem(\"import-tile\") { ImportModelTile(onClick = { showImportChooser = true }) }"))
     }
 
     @Test fun miniBarShowsTheLivePitchAndKeepsBothActions() {

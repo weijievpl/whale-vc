@@ -45,6 +45,18 @@ class DenoiseLevelTest {
         assertEquals("说明里的大小就是模型的真实大小", 523L, com.rvc.app.nativeengine.GtcrnAssets.SIZE / 1024)
     }
 
+    /** T-224：「更多」收着的时候，那一行说的就是里面真的开着的。 */
+    @Test fun theFoldedLineNamesWhatIsReallyOn() {
+        val state = DenoiseState(DenoiseLevel.AI)
+        assertEquals("装好就是这样", "开着：尾音收口", state.folded())
+        val all = state.copy(speechOnly = true, ambient = .1f)
+        assertEquals("开着：尾音收口、人声检测、环境音 10%", all.folded())
+        assertEquals("降噪关了，环境音就没在起作用，不算开着", "开着：尾音收口、人声检测", all.copy(level = DenoiseLevel.OFF).folded())
+        assertEquals("尾音收口、人声检测、环境音，都关着", state.copy(tailGate = false).folded())
+        assertEquals("关", state.ambientText)
+        assertEquals("和开关行上的叫法一致", listOf("人声检测", "环境音"), listOf("Silero VAD", "RNNoise 残差环境音").map(UserFacingLabels::audioModuleTitle))
+    }
+
     @Test fun theFuseTripsOnlyOnALastingOverload() {
         val block = 960
         val blockNs = 20_000_000L

@@ -5,7 +5,7 @@
 package com.rvc.app
 
 /**
- * 能打开的页面（纯 JVM，可单测）。底栏只有前三个；机架与工坊没有席位，从「设置 → 更多工具」或相关的卡片打开。
+ * 能打开的页面（纯 JVM，可单测）。底栏只有前三个；机架与工坊没有席位，从「设置 → 常用」或相关的卡片打开。
  * [auditKey] 是界面巡检截图用的稳定名字：只跟页面走，不跟底栏里的次序走。
  */
 internal enum class GlassTab(val label: String, val auditKey: String) {

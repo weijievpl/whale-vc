@@ -69,7 +69,7 @@ import com.rvc.app.ui.design.WhaleStatusTag
 import com.rvc.app.ui.design.WhaleTone
 import top.yukonga.miuix.kmp.basic.Text
 
-/** 「更多工具」里工坊那一行右边的字：转换中报进度，转好了说一声，平时不写。 */
+/** 「设置 → 常用」里工坊那一行右边的字：转换中报进度，转好了说一声，平时不写。 */
 internal fun workshopRowValue(state: RvcViewModel.OfflineConvertUiState): String? = when {
     state.running -> "转换中 ${(state.progress.coerceIn(0f, 1f) * 100).toInt()}%"
     state.result != null -> "已转好"

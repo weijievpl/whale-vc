@@ -12,7 +12,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** 能撤销的那一下是在哪里点的：撤销的按钮就出在那里。 */
-internal enum class RackSpot { VOICE, CUT, TONE, SOFTEN, SQUEEZE, ROOM }
+internal enum class RackSpot(
+    /** 在「专业参数」里面；那张卡收起来的时候，撤销得挪到卡面上。 */
+    val inExpert: Boolean = true,
+) { VOICE(inExpert = false), CUT, TONE, SOFTEN, SQUEEZE, ROOM }
 
 internal data class RackUndo(val id: Int, val spot: RackSpot, val text: String)
 

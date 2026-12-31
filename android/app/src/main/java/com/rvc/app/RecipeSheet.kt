@@ -40,17 +40,6 @@ import com.rvc.app.audio.RecipeLook
 import com.rvc.app.audio.RecipeRow
 import top.yukonga.miuix.kmp.basic.Text
 
-/** 「分享调音 / 粘贴配方」两行，机架页用。刚用上配方的 5 秒里多一行撤销。 */
-@Composable
-internal fun RecipeCard(vm: RvcViewModel) {
-    val look by vm.recipes.look.collectAsStateWithLifecycle()
-    WhaleGroup {
-        look.undo?.let { WhaleRow(it.text, note = "5 秒内可以撤销", value = "撤销", onClick = vm.recipes::undo) }
-        WhaleRow("分享调音", note = "把这一套变成一小串字，不含声纹、音色和你的名字", onClick = vm.recipes::share)
-        WhaleRow("粘贴配方", note = "先看对照，点头了才换", onClick = vm.recipes::paste, last = true)
-    }
-}
-
 /** 配方的弹层：分享、粘贴、对照，三页共用一个。 */
 @Composable
 internal fun RecipeSheet(vm: RvcViewModel) {

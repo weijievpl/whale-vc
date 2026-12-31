@@ -56,9 +56,9 @@ class RackGuideTest {
         assertEquals(-12, RackGuidePolicy.pitchFor(scene(Id.F2M).voice!!, null))
         assertEquals(8, RackGuidePolicy.pitchFor(scene(Id.CHILD).voice!!, null))
         val guessed = RackGuidePolicy.explain(scene(Id.M2F), 12, null)
-        assertEquals("没录过就说是常见值", "已套用「男变女 · 清亮」：音调先按常见值调到 +12，在「听自己的变声」里说几句会更准。其余参数也换成了推荐值", guessed)
+        assertEquals("没录过就说是常见值", "已套用「男变女 · 通透」：音调先按常见值调到 +12，在「听自己的变声」里说几句会更准。其余参数也换成了推荐值", guessed)
         val matched = RackGuidePolicy.explain(scene(Id.M2F), 10, 10)
-        assertEquals("已套用「男变女 · 清亮」：按你的声音把音调调到 +10。其余参数也换成了推荐值", matched)
+        assertEquals("已套用「男变女 · 通透」：按你的声音把音调调到 +10。其余参数也换成了推荐值", matched)
         val clamped = RackGuidePolicy.explain(scene(Id.F2M), -16, -18)
         assertEquals("算出来的和实际用的都写上", "已套用「女变男 · 增厚」：按你的声音该调 -18，超出这个场景的常见范围，先调到 -16。其余参数也换成了推荐值", clamped)
         for (text in listOf(guessed, matched, clamped, RackGuidePolicy.explainPitchless(scene(Id.M2F)), RackGuidePolicy.explainKeptPitch(scene(Id.CLEAN)))) {
@@ -88,7 +88,7 @@ class RackGuideTest {
         assertEquals("全应用只有一处打开录音机", 1, recorder.size - 1)
         assertTrue("点了才打开，关得掉", recorder.first().substringAfterLast("private fun MyVoiceSheets(").contains("if (mine.recorderOpen) {\n"))
         val entry = screen.substringAfter("private fun SceneEntry(").substringBefore("\n}\n")
-        assertTrue("点之前就说清楚会改音调", entry.contains("会连音调和音色度一起改") && entry.contains("onPick(preset)"))
+        assertTrue("点之前就说清楚会改音调", screen.contains("PolishHeading(PolishPart.SCENE)\n                    SceneEntry(") && entry.contains("header = reach.title") && entry.contains("onPick(preset)"))
         for (rack in listOf(screen, src("RackProCards.kt"))) assertFalse("六套人声预设不走场景那条路，不碰音调", rack.substringBefore("private fun SceneEntry(").contains("applyGuideScene"))
     }
 }

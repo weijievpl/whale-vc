@@ -81,8 +81,27 @@ class RvcCore(applicationContext: Context) {
 
     fun tailGateEnabled(): Boolean = prefs.getBoolean(com.rvc.app.audio.TailGate.KEY, true)
 
-    /** 按存下的档位把降噪备好，返回真正在用的那一档。AI 档头一次要读模型、建会话，不在界面线程和实时线程上调用。 */
+    /** 「人声检测」和「环境音」存在哪里。 */
+    internal val micHabits: MicHabits.Shelf = object : MicHabits.Shelf {
+        override fun speechOnly() = prefs.getBoolean(MicHabits.KEY_SPEECH_ONLY, false)
+        override fun ambient() = MicHabits.within(prefs.getFloat(MicHabits.KEY_AMBIENT, 0f))
+        override fun saveSpeechOnly(on: Boolean) = prefs.edit().putBoolean(MicHabits.KEY_SPEECH_ONLY, on).apply()
+        override fun saveAmbient(share: Float) = prefs.edit().putFloat(MicHabits.KEY_AMBIENT, share).apply()
+    }
+
+    /** 开着人声检测就把它的模型装好；装不上时先按音量判断。不在界面线程上调用。 */
+    fun armSpeechDetector() {
+        MicHabits.live.arm(micHabits) { com.rvc.app.nativeengine.NativeModelStore().resolveSileroVad(filesDir) }
+            ?.let { RvcDiagnostics.record("人声检测没装上：${it.javaClass.simpleName}") }
+    }
+
+    /**
+     * 按存下的档位把降噪备好，返回真正在用的那一档。AI 档头一次要读模型、建会话，不在界面线程和实时线程上调用。
+     * 收麦这一头另外两项（人声检测、环境音）也在这时候放回总线：每次开始变声都会走到这里。
+     */
     fun prepareDenoise(retry: Boolean = false): DenoiseLevel {
+        MicHabits.live.restore(micHabits)
+        armSpeechDetector()
         val wanted = denoiseLevel()
         val model = if (wanted == DenoiseLevel.AI) com.rvc.app.nativeengine.NativeModelStore().resolveGtcrn(filesDir) else null
         return AudioMixBus.applyDenoise(wanted, model, retry)

@@ -548,7 +548,8 @@ internal fun GlassRealModelScreen(
                             onMenu = { manageTarget = role },
                         )
                     }
-                    gridItem("import-tile") { ImportModelTile(onClick = { showImportChooser = true }) }
+                    // 一个音色都没有时才摆这个大格子；有了以后顶上那颗「导入」一直看得见，不重复摆。
+                    if (roles.isEmpty()) gridItem("import-tile") { ImportModelTile(onClick = { showImportChooser = true }) }
                     fullSpan("mine-note") {
                         Text("支持 RVC 和 Applio 训练的音色。",
                             color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro)

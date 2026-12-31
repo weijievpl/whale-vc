@@ -27,10 +27,10 @@ object SettingsGeometry {
     const val TIMELINE_VALUE_WIDTH_DP = 52f
 
     /**
-     * 【第二波 4a】分组顺序按使用频率：没有底栏席位的工具和最常用的外观在首屏，诊断与关于沉底，
+     * 分组顺序按使用频率：没有底栏席位的工具和最常来找的两件事在最上面，外观不再占满第一屏，诊断与关于沉底，
      * 开发者选项永远在最后。源码守卫按这个顺序核对页面上的分组标题。
      */
-    val GROUP_ORDER: List<String> = listOf("更多工具", "外观", "悬浮与快捷", "引擎与资源", "权限与设备", "诊断", "关于", "开发者选项")
+    val GROUP_ORDER: List<String> = listOf("常用", "悬浮与快捷", "外观", "引擎与资源", "诊断", "关于", "开发者选项")
 
     /** 开发者选项里「延迟」那一行右边的话：测过总延迟就报总延迟，没测过报最近一段的处理用时，都没有就照实说。 */
     fun latencySummary(latencyMs: String?, lastBlockMs: Long): String {
@@ -60,6 +60,23 @@ object SettingsGeometry {
     /** 读屏：可折叠区域的状态与点击动作。 */
     fun expandState(open: Boolean): String = if (open) "已展开" else "已收起"
     fun expandAction(open: Boolean, what: String): String = (if (open) "收起" else "展开") + what
+}
+
+/**
+ * 开发者选项展开以后的四组。展开只决定摆不摆出来，不改任何开关；关掉「开发者选项」再打开，又是四行收着的。
+ */
+object DeveloperGroups {
+    enum class Group(val title: String) {
+        WATCH("观察与测速"),
+        ENGINE("算法与资源"),
+        SCHEDULE("性能与调度"),
+        SOUND("声学对照"),
+    }
+
+    val NONE_OPEN: Set<Group> = emptySet()
+
+    /** 各开各的：点一组不会把别的组合上，正在看的地方就不会跳走。 */
+    fun toggled(open: Set<Group>, group: Group): Set<Group> = if (group in open) open - group else open + group
 }
 
 /**

@@ -21,13 +21,13 @@ class WhaleDialogMigrationTest {
     fun settingsDialogsUseTheSharedSkeletonWithSecondaryLeftAndDangerRed() {
         val settings = source("GlassSettingsScreen.kt")
         assertFalse("设置页不再使用各自为政的 OverlayDialog", settings.contains("OverlayDialog"))
-        val qnn = settings.substringAfter("if (showQnnLicense) {").substringBefore("// ===== 4. 权限与设备")
+        val qnn = settings.substringAfter("if (showQnnLicense) {").substringBefore("// ===== 5. 诊断")
         assertTrue(qnn.contains("WhaleDialog("))
         assertTrue("「不同意」在左、「同意并下载」在右",
             before(qnn, "secondary = WhaleDialogAction(\"不同意\")", "primary = WhaleDialogAction(\"同意并下载\")"))
         assertTrue("同意后才下载", qnn.contains("{ showQnnLicense = false; vm.acceptQnnLicenseAndDownload() }"))
         assertTrue(qnn.contains("onClickLabel = \"在浏览器中打开许可\""))
-        val purge = settings.substringAfter("if (confirmPurge) {").substringBefore("RomKeepAliveCard(settingsContext)")
+        val purge = settings.substringAfter("if (confirmPurge) {").substringBefore("if (showOpenSourceNotices) {")
         assertTrue("清理为危险红色", purge.contains("primary = WhaleDialogAction(\"确认清理\", danger = true)"))
         assertTrue(before(purge, "secondary = WhaleDialogAction(\"取消\")", "primary = WhaleDialogAction(\"确认清理\""))
         val notices = settings.substringAfter("if (showOpenSourceNotices) {").substringBefore("// ===== 7. 开发者选项")

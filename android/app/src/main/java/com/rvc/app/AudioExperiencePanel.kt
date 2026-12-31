@@ -122,6 +122,8 @@ internal fun AudioExperiencePanel(
     val scope = rememberCoroutineScope()
     val notify: (String) -> Unit = { vm?.postNotice(it) }
     val mine = vm?.let { rememberMyVoice(it, scope, notify) }
+    // 「更多」展没展开也挂在面板上：切到别的段再回来还照旧。
+    val denoiseMore = rememberSaveable { mutableStateOf(false) }
     Column(
         // 横向 0 让子卡与机架页其它卡片左右边缘严格对齐；上下也不再另加留白，
         // 与上一张机架卡之间就是页面统一的卡片间距。
@@ -129,7 +131,7 @@ internal fun AudioExperiencePanel(
         verticalArrangement = Arrangement.spacedBy(AudioPanelTokens.GroupGapDp.dp),
     ) {
         if (AudioCardKey.SOUNDBOARD in cards) SoundboardCard(scope, notify)
-        if (AudioCardKey.DENOISE in cards) vm?.let { DenoiseCard(it.denoise, scope, notify) }
+        if (AudioCardKey.DENOISE in cards) vm?.let { DenoiseCard(it.denoise, denoiseMore, notify) }
         if (AudioCardKey.MY_PITCH in cards) mine?.let { MyPitchCard(it, live) }
         if (AudioCardKey.VITALITY in cards) mine?.let { VitalityCard(it, live) }
         if (AudioCardKey.OWNER_GATE in cards) mine?.let { OwnerGateCard(it) }
@@ -328,11 +330,9 @@ private fun SoundPad(
 
 // ===== 降噪与环境音 =====
 
-/** 唯一一张降噪卡：降噪档位、尾音收口、说话时才开麦、保留多少环境音，从常用到少用排下来。 */
+/** 唯一一张降噪卡：平时只有三档；尾音收口、人声检测、保留多少环境音收在「更多」里，收着也写明开了哪几样。 */
 @Composable
-private fun DenoiseCard(control: DenoiseControl, scope: CoroutineScope, onMessage: (String) -> Unit) {
-    val context = LocalContext.current
-    val vadModel = remember(context) { NativeModelStore().resolveSileroVad(context.filesDir) }
+private fun DenoiseCard(control: DenoiseControl, more: MutableState<Boolean>, onMessage: (String) -> Unit) {
     val chosen by control.state.collectAsStateWithLifecycle()
     // AI 降噪没跑起来、或因为手机热先歇着时，实时线程只留下一个记号，界面自己去看。
     var gaveUp by remember { mutableStateOf(AudioMixBus.aiDenoiserGaveUp) }
@@ -342,8 +342,7 @@ private fun DenoiseCard(control: DenoiseControl, scope: CoroutineScope, onMessag
         resting = AudioMixBus.aiDenoiserRest.resting
     }
     val state = chosen.copy(resting = resting)
-    var vadOn by remember { mutableStateOf(AudioMixBus.vad.enabled) }
-    var ambient by remember { mutableFloatStateOf(AudioMixBus.ambient.percent) }
+    var moreOpen by more
     AudioGlassCard(AudioCardKey.DENOISE) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp),
@@ -370,6 +369,17 @@ private fun DenoiseCard(control: DenoiseControl, scope: CoroutineScope, onMessag
             onClickLabel = { "降噪改为$it" },
         )
         WhaleHairline()
+        PanelFoldRow("更多", state.folded(), moreOpen) { moreOpen = !moreOpen }
+        if (moreOpen) DenoiseMore(state, control)
+    }
+}
+
+/** 降噪卡「更多」里的三样。收起、展开都不动它们。 */
+@Composable
+private fun DenoiseMore(state: DenoiseState, control: DenoiseControl) {
+    val context = LocalContext.current
+    val vadModel = remember(context) { NativeModelStore().resolveSileroVad(context.filesDir) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AudioPanelTokens.InnerGapDp.dp)) {
         PanelSwitchRow(
             title = "尾音收口",
             note = "说完就收干净，不拖电音尾巴",
@@ -380,28 +390,22 @@ private fun DenoiseCard(control: DenoiseControl, scope: CoroutineScope, onMessag
         PanelSwitchRow(
             title = UserFacingLabels.audioModuleTitle("Silero VAD"),
             note = if (vadModel != null) "只在说话时开麦" else "还没下载检测模型，先按音量判断",
-            on = vadOn,
-            onChange = { enabled ->
-                vadOn = enabled
-                AudioMixBus.vad.enabled = enabled
-                if (enabled && vadModel != null) scope.launch(Dispatchers.IO) { runCatching { AudioMixBus.loadVadModel(vadModel) } }
-            },
+            on = state.speechOnly,
+            onChange = control::setSpeechOnly,
         )
         WhaleHairline()
         Column(Modifier.padding(top = 4.dp)) {
             val name = UserFacingLabels.audioModuleTitle("RNNoise 残差环境音")
-            val amount = if (ambient > 0f) "${(ambient * 100f).roundToInt()}%" else "关"
-            // 环境音就是被降噪去掉的那部分，关掉降噪就没有可留的。
-            val usable = state.level != DenoiseLevel.OFF
-            WhaleParamLine(name, amount, note = if (usable) "推荐 8%–15%" else "先打开降噪")
+            val usable = state.keepsAmbient
+            WhaleParamLine(name, state.ambientText, note = if (usable) "推荐 8%–15%" else "先打开降噪")
             WhaleSlider(
                 label = name,
-                value = ambient,
-                valueText = amount,
-                valueRange = 0f..0.25f,
+                value = state.ambient,
+                valueText = state.ambientText,
+                valueRange = 0f..MicHabits.AMBIENT_MOST,
                 step = .01f,
                 enabled = usable,
-                onValueChange = { ambient = it; AudioMixBus.ambient.percent = it },
+                onValueChange = control::setAmbient,
             )
         }
     }
@@ -958,6 +962,23 @@ private fun PanelSwitchRow(title: String, note: String?, on: Boolean, onChange: 
     ) {
         PanelLabel(title, note, Modifier.weight(1f))
         Box(Modifier.clearAndSetSemantics { }) { GlassSwitch(on = on, onChange = onChange) }
+    }
+}
+
+/** 卡片里的一行折叠头：收着的时候也写明里面现在是什么样。 */
+@Composable
+private fun PanelFoldRow(title: String, note: String, open: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)
+            .clip(WhaleRadius.Small)
+            .semantics { stateDescription = if (open) "已展开" else "已收起" }
+            .clickable(onClickLabel = if (open) "收起" else "展开", role = Role.Button, onClick = onToggle),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        PanelLabel(title, note, Modifier.weight(1f))
+        WhaleGlyphIcon(if (open) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
     }
 }
 
