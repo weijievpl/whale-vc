@@ -9,11 +9,21 @@ internal object OboeOutputPolicy {
     const val EXCLUSIVE_DEFAULT = false
     private const val MIN_AAUDIO_API = 26
 
-    fun shouldAttempt(userEnabled: Boolean, apiLevel: Int, aecAvailable: Boolean): Boolean =
-        userEnabled && apiLevel >= MIN_AAUDIO_API && aecAvailable
+    /** T-215：还没去开就知道不行的原因；null = 可以去开。 */
+    fun refusalBefore(userEnabled: Boolean, apiLevel: Int, aecAvailable: Boolean): OboeStop? = when {
+        !userEnabled -> OboeStop.PREF_OFF
+        apiLevel < MIN_AAUDIO_API -> OboeStop.API
+        !aecAvailable -> OboeStop.AEC_UNAVAILABLE
+        else -> null
+    }
 
-    fun shouldUseOboe(available: Boolean, started: Boolean, echoControlActive: Boolean): Boolean =
-        available && started && echoControlActive
+    /** T-215：去开了却没用上的原因；null = 就用它。没有回声消除时根本不会去启动，所以先看它。 */
+    fun refusalAfter(available: Boolean, started: Boolean, echoControlActive: Boolean): OboeStop? = when {
+        !available -> OboeStop.BRIDGE
+        !echoControlActive -> OboeStop.AEC_INACTIVE
+        !started -> OboeStop.OPEN
+        else -> null
+    }
 
     fun shouldFallbackToAudioTrack(expectedSamples: Int, acceptedSamples: Int, oboeRunning: Boolean): Boolean =
         expectedSamples <= 0 || acceptedSamples != expectedSamples || !oboeRunning

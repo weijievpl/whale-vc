@@ -2480,6 +2480,8 @@ class NativeRvcEngine(
                             inDropsCum = ringProbe?.inDrops() ?: 0L,
                             engineDropsCum = dropped,
                             overBudget = slow > blockMs,
+                            outBeforeMs = ringProbe?.outBeforeWriteMs() ?: AudioTimelineTelemetry.UNMEASURED,
+                            outAfterMs = ringProbe?.outAfterWriteMs() ?: AudioTimelineTelemetry.UNMEASURED,
                         )
                         // T-108 N2：候选算出的块把测量写进本代的预分配槽（零分配），控制线程每 ≤ 20 ms 读一次判失速；尾音块不计入性能窗。
                         val route = generator.route
@@ -2533,6 +2535,8 @@ class NativeRvcEngine(
                             inDropsCum = ringProbe?.inDrops() ?: 0L,
                             engineDropsCum = dropped,
                             overBudget = false,
+                            outBeforeMs = ringProbe?.outBeforeWriteMs() ?: AudioTimelineTelemetry.UNMEASURED,
+                            outAfterMs = ringProbe?.outAfterWriteMs() ?: AudioTimelineTelemetry.UNMEASURED,
                         )
                     } finally {
                         lease.release()
@@ -2890,6 +2894,8 @@ class NativeRvcEngine(
                         inDropsCum = ringProbe?.inDrops() ?: 0L,
                         engineDropsCum = dropped,
                         overBudget = false,
+                        outBeforeMs = ringProbe?.outBeforeWriteMs() ?: AudioTimelineTelemetry.UNMEASURED,
+                        outAfterMs = ringProbe?.outAfterWriteMs() ?: AudioTimelineTelemetry.UNMEASURED,
                     )
                 } finally {
                     blockOrder.finish()

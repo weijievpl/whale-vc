@@ -38,6 +38,12 @@ import kotlinx.coroutines.flow.StateFlow
  */
 object AppAudioPreview {
     private const val TAG = "RvcAppPreview"
+
+    /** T-215：声卡一次取多少帧，只写进诊断报告；系统不说就是没问到。 */
+    private fun hardwareBurst(context: Context): Int = runCatching {
+        context.getSystemService(AudioManager::class.java)?.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toInt()
+    }.getOrNull() ?: TrackGauge.UNKNOWN
+
     /** 【v232】AudioSource 数字 → 可读名，便于日志直接对照。 */
     private fun sourceName(s: Int): String = when (s) {
         0 -> "DEFAULT"
@@ -104,6 +110,9 @@ object AppAudioPreview {
         @Volatile var thermalStatus = 0
         /** B05：本机 AudioTrack 补写统计（播放线程单写者）；连续零进展后 suspended 置位，本机按静音走软件时钟。 */
         val localWrite = LocalTrackWriter.Stats()
+        /** T-215：Oboe 走到了哪一步，本机 AudioTrack 的水位；都只给诊断报告看。 */
+        val oboePath = OboeJourney()
+        val trackGauge = TrackGauge(OUTPUT_RATE)
         @Volatile var captureHandoff: DelayedCloseHandoff? = null
         @Volatile var playbackHandoff: DelayedCloseHandoff? = null
         fun wakeInput() { inferenceThread?.let(java.util.concurrent.locks.LockSupport::unpark) }
@@ -606,9 +615,13 @@ object AppAudioPreview {
                     ),
                     roleRange = com.rvc.app.audio.PitchRangeSession.forRole(selectedRoleDir),
                 )
-                val ringProbe = object : AudioTimelineTelemetry.RingProbe {
+                class LiveRingProbe(private val mark: VoiceOutlet.QueueMark) : AudioTimelineTelemetry.RingProbe {
                     override fun inRingMs(): Int = tripleSession.input.bufferedMs(INPUT_RATE)
                     override fun outRingMs(): Int = tripleSession.output.bufferedMs(OUTPUT_RATE)
+                    override fun outBeforeWriteMs(): Int = ms(mark.before)
+                    override fun outAfterWriteMs(): Int = ms(mark.after)
+                    private fun ms(samples: Int) =
+                        if (samples == VoiceOutlet.QueueMark.NONE) AudioTimelineTelemetry.UNMEASURED else samples / (OUTPUT_RATE / 1000)
                     override fun outUnderruns(): Long = tripleSession.output.underrunCount()
                     override fun inOverruns(): Long = tripleSession.input.overrunCount()
                     override fun inDrops(): Long = tripleSession.input.droppedSlots()
@@ -631,12 +644,14 @@ object AppAudioPreview {
                 val reliefLog = com.rvc.app.nativeengine.ReliefLog()
                 val engineFor: (NativeEngineConfig, com.rvc.app.nativeengine.StartTimeline) -> NativeRvcEngine = { wanted, steps ->
                     val gone = java.util.concurrent.CountDownLatch(1)
+                    // 换引擎时新旧两台同时在，写的水位各记各的。
+                    val mark = VoiceOutlet.QueueMark()
                     NativeRvcEngine(
                         config = wanted,
                         filesDir = context.filesDir,
                         onOutput = { output ->
                             // 已经暂停、或者被换掉的那台，迟到的这一段一个样本都不收，也不算它出过声。
-                            val written = tripleSession.outlet.write(gone, output)
+                            val written = tripleSession.outlet.write(gone, output, mark)
                             if (written == VoiceOutlet.REFUSED) return@NativeRvcEngine 0
                             steps.firstOutput()
                             engineProduced += output.size.toLong()
@@ -649,7 +664,7 @@ object AppAudioPreview {
                         },
                         onStatus = onStatus,
                         telemetry = AudioTimelineTelemetry.shared,
-                        ringProbe = ringProbe,
+                        ringProbe = LiveRingProbe(mark),
                         appContext = context.applicationContext,
                         onWorkersExited = gone::countDown,
                         timeline = steps,
@@ -806,6 +821,11 @@ object AppAudioPreview {
                     .setBufferSizeInBytes(maxOf(outMin * 2, OUTPUT_RATE / 5 * 4))
                     .build()
                 check(track.state == AudioTrack.STATE_INITIALIZED) { "AudioTrack 初始化失败" }
+                tripleSession.trackGauge.opened(
+                    capacity = runCatching { track.bufferCapacityInFrames }.getOrDefault(TrackGauge.UNKNOWN),
+                    effective = runCatching { track.bufferSizeInFrames }.getOrDefault(TrackGauge.UNKNOWN),
+                    burst = hardwareBurst(context),
+                )
 
                 // 【P0-03】先登记到本代 holders（reapAllHolders 才能找到并 stop 它解阻塞）；
                 // 发布到共享 recorder/player 推迟到 startRecording() 之后的二次 owner 检查（PR-D3B）。
@@ -983,16 +1003,22 @@ object AppAudioPreview {
                     OboeOutputPolicy.PREFERENCE_KEY,
                     OboeOutputPolicy.DEFAULT_ENABLED,
                 )
-                if (OboeOutputPolicy.shouldAttempt(
+                val oboePath = tripleSession.oboePath
+                oboePath.asked(
+                    oboeRequested,
+                    OboeOutputPolicy.refusalBefore(
                         oboeRequested,
                         Build.VERSION.SDK_INT,
                         android.media.audiofx.AcousticEchoCanceler.isAvailable(),
-                    )
-                ) {
+                    ),
+                )
+                if (oboePath.attempted) {
                     val candidate = runCatching {
                         OboeAudioBridge(OUTPUT_RATE, channels = 1, inputEnabled = false)
                     }.getOrNull()
-                    if (candidate != null) {
+                    if (candidate == null) {
+                        oboePath.tried(OboeStop.BRIDGE)
+                    } else {
                         candidate.setOutputMuted(true)
                         val echoControlActive = runCatching {
                             aec?.enabled = true
@@ -1004,19 +1030,20 @@ object AppAudioPreview {
                                 OboeOutputPolicy.EXCLUSIVE_DEFAULT,
                             ),
                         )
-                        if (OboeOutputPolicy.shouldUseOboe(
-                                available = candidate.isAvailable(),
-                                started = started,
-                                echoControlActive = echoControlActive,
-                            )
-                        ) {
+                        val refusal = OboeOutputPolicy.refusalAfter(
+                            available = candidate.isAvailable(),
+                            started = started,
+                            echoControlActive = echoControlActive,
+                        )
+                        oboePath.tried(refusal)
+                        if (refusal == null) {
                             oboeBridge = candidate
                             core.logNative("[oboe] opted-in output-only AAudio active; capture remains AudioRecord")
                             onStatus("Oboe 输出实验已启用；麦克风仍走原 AudioRecord")
                         } else {
                             candidate.close()
                             runCatching { aec?.enabled = speakerLike }
-                            core.logNative("[oboe] startup unavailable or no active AEC; keeping AudioTrack")
+                            core.logNative("[oboe] not used: $refusal; keeping AudioTrack")
                         }
                     }
                 }
@@ -1897,6 +1924,7 @@ object AppAudioPreview {
                 runCatching { oboeBridge?.close() }
                 oboeOutputActive = false
             }
+            sess.oboePath.started(oboeOutputActive)
             // T-130：耳返音量拖动时当场生效——每块看一眼，变了才写一次。T-163：静音也只由这里写，见 [LocalOutputSync]。
             val localOutput = LocalOutputSync(object : LocalOutputSync.Device {
                 override fun volume(gain: Float): Boolean = runCatching { track.setVolume(gain) == AudioTrack.SUCCESS }.getOrDefault(false)
@@ -1927,6 +1955,8 @@ object AppAudioPreview {
             // T-141：输出实况每半秒抄一次；没用 Oboe 时报告里不出现这一行。
             val oboeStats = if (oboeOutputActive) oboeBridge?.let { OboeOutputStats(OUTPUT_RATE, it::readStats) } else null
             AudioTimelineTelemetry.shared.updateOutputSummary { oboeStats?.describe().orEmpty() }
+            AudioTimelineTelemetry.shared.updateOboePath(sess.oboePath::describe)
+            AudioTimelineTelemetry.shared.updateTrackSummary(sess.trackGauge::describe)
             var prevWorkStartNs = 0L
             var pbTickCount = 0L
             var cachedTrackUnderruns = -1
@@ -2011,6 +2041,7 @@ object AppAudioPreview {
                                 // 两路输出绝不同时播放）；交接完成前本机输出按静音处理。
                                 oboeOutputActive = false
                                 oboeFallback = true
+                                sess.oboePath.broke(stillRunning)
                                 oboeHandover.request()
                             }
                         } else {
@@ -2039,6 +2070,11 @@ object AppAudioPreview {
                     pbTickCount++
                     if (!oboeOutputActive && (pbTickCount == 1L || pbTickCount % 25L == 0L)) {
                         cachedTrackUnderruns = runCatching { track.underrunCount }.getOrDefault(cachedTrackUnderruns)
+                        runCatching {
+                            sess.trackGauge.sample(
+                                track.bufferSizeInFrames, sess.localWrite.writtenSamples, track.playbackHeadPosition, sess.output.bufferedSamples(),
+                            )
+                        }
                     }
                     if (oboeOutputActive && pbTickCount % 25L == 0L) oboeStats?.refresh()
                     AudioTimelineTelemetry.shared.recordPlaybackQuantum(

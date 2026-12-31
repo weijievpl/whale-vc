@@ -112,7 +112,7 @@ class OboeExclusiveOutputTest {
         assertFalse(OboeOutputPolicy.EXCLUSIVE_DEFAULT)
         assertFalse(OboeOutputPolicy.DEFAULT_ENABLED)
         val preview = src("java/com/rvc/app/AppAudioPreview.kt")
-        val start = preview.substringAfter("candidate.isAvailable() && candidate.start(").substringBefore("if (OboeOutputPolicy.shouldUseOboe(")
+        val start = preview.substringAfter("candidate.isAvailable() && candidate.start(").substringBefore("val refusal = OboeOutputPolicy.refusalAfter(")
         assertTrue(start.contains("OboeOutputPolicy.EXCLUSIVE_KEY") && start.contains("OboeOutputPolicy.EXCLUSIVE_DEFAULT"))
         val loop = preview.substringAfter("var nextTick = SystemClock.elapsedRealtimeNanos()").substringBefore("}, \"rvc-playback\")")
         assertTrue("实况每半秒抄一次，循环里不拼字符串", loop.contains("if (oboeOutputActive && pbTickCount % 25L == 0L) oboeStats?.refresh()"))

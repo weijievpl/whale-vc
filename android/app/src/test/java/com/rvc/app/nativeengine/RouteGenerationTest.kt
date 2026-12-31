@@ -418,6 +418,6 @@ class RouteGenerationTest {
             tail.indexOf("while (!routes.isTerminated)") < tail.indexOf("notifyWorkersExited()"))
         assertTrue("已要求关闭的会话不再接收候选", engine.substringAfter("fun adoptCandidate(").substringBefore("private val ortPhaseLocked").contains("if (closeRequested.get() || closed.get()) return@synchronized null"))
         val preview = File("src/main/java/com/rvc/app/AppAudioPreview.kt").readText().replace("\r\n", "\n")
-        assertTrue("送达以输出环真正收下的采样数为准", preview.contains("val written = tripleSession.outlet.write(gone, output)"))
+        assertTrue("送达以输出环真正收下的采样数为准", preview.contains("val written = tripleSession.outlet.write(gone, output, mark)"))
     }
 }
