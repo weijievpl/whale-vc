@@ -1352,7 +1352,7 @@ private fun AcousticTuningSwitches() {
         subtitle = when {
             !nativeHotPath -> "对照：Kotlin 实现（旧行为）"
             com.rvc.app.nativeengine.WhaleHotPath.unavailable -> "C++ 在这台手机上没能启用，正在用 Kotlin，原因见诊断报告"
-            else -> "重采样、拼接与音量包络整块用 C++ 计算，声音与 Kotlin 一致，即时生效"
+            else -> "重采样、拼接、音量包络和部分频谱整块用 C++ 计算，声音与 Kotlin 一致，即时生效"
         },
         checked = nativeHotPath,
         onCheckedChange = { on ->

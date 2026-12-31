@@ -145,7 +145,7 @@ internal class SideListener(
         // 它自己还留着最近两次听的和算的：拿全零的跑两遍盖掉，再放手。
         repeat(2) { decimator.process(straight, WINDOW) }
         decimator.reset()
-        print.wipe()
+        print.close()
     }
 
     companion object {

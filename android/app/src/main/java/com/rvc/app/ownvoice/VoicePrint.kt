@@ -11,9 +11,10 @@ internal fun interface SpeakerNet {
     fun run(features: FloatArray, embedding: FloatArray)
 }
 
-/** T-220：1.5 秒声音（16 kHz）→ 一个长度为 1 的方向。缓冲建好就不再分配，只许一条线程用。 */
-internal class VoicePrint(private val net: SpeakerNet) {
-    private val front = KaldiFbank()
+/** T-220：1.5 秒声音（16 kHz）→ 一个长度为 1 的方向。缓冲建好就不再分配，只许一条线程用，用完要关。 */
+internal class VoicePrint(private val front: KaldiFront, private val net: SpeakerNet) : AutoCloseable {
+    constructor(net: SpeakerNet) : this(KaldiFront(), net)
+
     private val features = FloatArray(KaldiFbank.FRAMES * KaldiFbank.BINS)
 
     /** 写进 [out]；算出来的东西不能用（有不正常的数，或者几乎是零）时返回 false。 */
@@ -23,10 +24,10 @@ internal class VoicePrint(private val net: SpeakerNet) {
         return toUnit(out)
     }
 
-    /** 用完就擦掉，内存里不留声谱。 */
-    fun wipe() {
+    /** 用完就擦掉，内存里不留声谱。模型由开它的人关。 */
+    override fun close() {
         features.fill(0f)
-        front.wipe()
+        front.close()
     }
 
     companion object {

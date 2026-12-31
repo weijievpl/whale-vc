@@ -46,6 +46,10 @@ internal object HostNativeBuild {
     private val decoderSources = listOf(File(cppDir, "whale_decoder.cpp"), appFile("src/test/cpp/whale_decoder_soft_half.cpp")).map { it.path }
     private val decoderBridge = File(cppDir, "whale_decoder_jni.cpp")
     private val decoderSelfTest = appFile("src/test/cpp/whale_decoder_selftest.cpp")
+    /** T-226：两种频谱前端（内核是头文件）、它的自测，和让 NEON 那一支也能在电脑上跑的替身。 */
+    private val spectrumBridge = File(cppDir, "whale_spectrum_jni.cpp")
+    private val spectrumSelfTest = appFile("src/test/cpp/whale_spectrum_selftest.cpp")
+    private val softNeon = listOf("-DWHALE_SOFT_NEON", "-I${appFile("src/test/cpp/soft_neon")}")
     private val warnings = listOf("-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wshadow")
     private val outDir: File by lazy { createTempDirectory("whale-hotpath").toFile().also { it.deleteOnExit() } }
 
@@ -93,6 +97,12 @@ internal object HostNativeBuild {
         check(decoderLoaded)
     }
 
+    private val spectrumLoaded: Boolean by lazy { loadLibrary("whale_spectrum_host", listOf(spectrumBridge.path)) }
+
+    fun loadSpectrum() {
+        check(spectrumLoaded)
+    }
+
     /** 载入主机动态库；同一个 JVM 里只编译、载入一次。 */
     fun load() {
         check(loaded)
@@ -136,6 +146,31 @@ internal object HostNativeBuild {
         return run(listOf(program.absolutePath, "bench"), 300)
     }
 
+    /** T-226：同上，两种频谱前端。[neon] = 跑手机上用的 NEON 那一支。 */
+    fun runSanitizedSpectrumSelfTest(neon: Boolean): Pair<Int, String> =
+        runSanitized(if (neon) "whale_spectrum_neon_selftest" else "whale_spectrum_selftest", listOf(spectrumSelfTest.path) + if (neon) softNeon else emptyList())
+
+    /** T-226：两种前端各在一条线程上同时算，由线程检查器盯着。 */
+    fun runSpectrumRaceCheck(): Pair<Int, String> {
+        val program = outFile("whale_spectrum_race")
+        compile(listOf("-O1", "-g", "-ffp-contract=off", "-fsanitize=thread", "-pthread", spectrumSelfTest.path), program)
+        return run(fixedLayout() + program.absolutePath + "race", 180)
+    }
+
+    /** T-226：建好以后再算，一次内存都不许分配。 */
+    fun runSpectrumAllocationCount(): Pair<Int, String> {
+        val program = outFile("whale_spectrum_alloc")
+        compile(shippedFlags + countingHeap + listOf("-pthread", spectrumSelfTest.path), program)
+        return run(listOf(program.absolutePath, "alloc"), 60)
+    }
+
+    /** T-226：按出货的编译选项量一窗要算多久。 */
+    fun runSpectrumBench(): Pair<Int, String> {
+        val program = outFile("whale_spectrum_bench")
+        compile(shippedFlags + listOf("-pthread", spectrumSelfTest.path), program)
+        return run(listOf(program.absolutePath, "bench"), 60)
+    }
+
     /** T-205：同上，播放线程上的人声后级。 */
     fun runSanitizedRackProSelfTest(): Pair<Int, String> = runSanitized("whale_rack_pro_selftest", listOf(rackProSelfTest.path))
 
@@ -149,8 +184,7 @@ internal object HostNativeBuild {
     /** T-205：把 malloc / free / new / delete 都数一遍，预热之后一次都不许有。 */
     fun runRackProAllocationCount(): Pair<Int, String> {
         val program = outFile("whale_rack_pro_alloc")
-        val wraps = listOf("malloc", "calloc", "realloc", "free").joinToString(",", prefix = "-Wl,") { "--wrap=$it" }
-        compile(shippedFlags + listOf("-DCOUNT_ALLOCATIONS", "-pthread", wraps, rackProSelfTest.path), program)
+        compile(shippedFlags + countingHeap + listOf("-pthread", rackProSelfTest.path), program)
         return run(listOf(program.absolutePath, "alloc"), 60)
     }
 
@@ -167,6 +201,10 @@ internal object HostNativeBuild {
         compile(flags + rackSelfTest.path, program)
         return run(listOf(program.absolutePath, "bench"), 120)
     }
+
+    /** 把 malloc / free / new / delete 都换成会计数的。 */
+    private val countingHeap =
+        listOf("-DCOUNT_ALLOCATIONS", listOf("malloc", "calloc", "realloc", "free").joinToString(",", prefix = "-Wl,") { "--wrap=$it" })
 
     private fun runSanitized(name: String, sources: List<String>): Pair<Int, String> {
         val program = outFile(name)

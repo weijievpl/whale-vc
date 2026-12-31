@@ -224,7 +224,7 @@ internal class OwnerGateDesk(
             } finally {
                 room?.fill(0f)
                 talk?.fill(0f)
-                print.wipe()
+                print.close()
             }
         }
     }

@@ -294,7 +294,8 @@ import xml.etree.ElementTree as ET
 # T-224 之一：机架「我的声音」——缺参考音高时才把「测一下」摆出来、按钮为什么灰、选回来的文件不写错音色、三段名字在两倍字号下不截字：3952
 # T-224 之二：人声检测和环境音重启后还在（存坏的数、模型只装一次、开始变声时正好在拨开关）、场景按真会动什么分段且名字不撞、降噪「更多」收着时那一行、开发者选项四组各开各的：3963
 # T-225：全站尺寸收一档——开关两端留白相等、上下叠着的控件互不抢热区、行高平时紧凑大字号跟着长、三套皮肤圆角同心；设置里挑一样的两行，每种方式都还在、窄屏并排放得下、字大了另起一行：3969
-DEFAULT_MIN_TESTS = 3969
+# T-226：两种频谱的 C++ 版——和 Kotlin、NumPy、照定义硬算的三方对答案，NEON 与便携两支逐位相同，库不在 / 自检不过 / 中途抛错 / 关掉以后都由 Kotlin 接手，两条线程同时算、别的线程来关也不出错，开几块放几块：3980
+DEFAULT_MIN_TESTS = 3980
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
