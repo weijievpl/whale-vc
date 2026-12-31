@@ -10,6 +10,7 @@ import com.rvc.app.ownvoice.VoicePrint
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -179,6 +180,11 @@ class SpectrumNativeTest {
             assertTrue(kernel.active)
             val lease = kernel.open({ 0L }, {})
             assertFalse("内存不够时没有工作区，但不算坏", lease.ready)
+            AstraFront(kernel) { 0L }.use { starved ->
+                assertEquals("别的都在用 C++，这一块其实是 Kotlin 算的", "Kotlin（C++ 内存不够）", starved.verdict())
+                assertArrayEquals(kotlinMel(FloatArray(400) { 0.1f }), mel(starved, FloatArray(400) { 0.1f }), 0f)
+            }
+            assertEquals(kernel.verdict(), front.verdict())
             assertEquals(WhaleHotPath.REJECTED, lease.compute { 5 })
             assertTrue(kernel.active)
             val other = kernel.open(SpectrumNative::nativeOpenMel, SpectrumNative::nativeCloseMel)
@@ -233,25 +239,35 @@ class SpectrumNativeTest {
             val side = KaldiFront(banks)
             val wrong = AtomicInteger()
             val stop = AtomicBoolean()
-            val started = AtomicInteger()
-            fun loop(work: () -> Boolean) = Thread {
-                while (!stop.get()) {
-                    if (!work()) wrong.incrementAndGet()
-                    started.incrementAndGet()
+            val failure = AtomicReference<Throwable>()
+            val laps = List(2) { AtomicInteger() }
+            fun loop(lap: AtomicInteger, work: () -> Boolean) = Thread {
+                try {
+                    while (!stop.get()) {
+                        if (!work()) wrong.incrementAndGet()
+                        lap.incrementAndGet()
+                    }
+                } catch (t: Throwable) {
+                    failure.compareAndSet(null, t)
                 }
             }.apply { isDaemon = true; start() }
+            // 两条都得走到，一条替不了另一条；有一条出错就不等了。
+            fun waitFor(goal: List<Int>) {
+                while (failure.get() == null && laps.indices.any { laps[it].get() < goal[it] }) Thread.sleep(1)
+            }
             val threads = listOf(
-                loop { mel(mine, pcm).let { got -> got.indices.all { abs(got[it] - wantMel[it]) < 1e-5f } } },
-                loop { fbank(side, talk).let { got -> got.indices.all { abs(got[it] - wantFbank[it]) < 1e-5f } } },
+                loop(laps[0]) { mel(mine, pcm).let { got -> got.indices.all { abs(got[it] - wantMel[it]) < 1e-5f } } },
+                loop(laps[1]) { fbank(side, talk).let { got -> got.indices.all { abs(got[it] - wantFbank[it]) < 1e-5f } } },
             )
-            while (started.get() < 6) Thread.sleep(1)
+            waitFor(listOf(3, 3))
             // 第三条线程来关：关完以后那两条还在用，得自己换成 Kotlin。
             mine.close()
             side.close()
-            val after = started.get()
-            while (started.get() < after + 2) Thread.sleep(1)
+            // 关的时候可能正算着一次，所以多等一次，保证有一整次是关了以后才开始的。
+            waitFor(laps.map { it.get() + 2 })
             stop.set(true)
             threads.forEach { it.join(20_000) }
+            failure.get()?.let { throw AssertionError("第 $round 轮有一条线程出错", it) }
             assertTrue("第 $round 轮收得了工", threads.none { it.isAlive })
             assertEquals("第 $round 轮", 0, wrong.get())
         }

@@ -273,6 +273,11 @@ bool same(const Samples& a, const Samples& b) {
     return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0;
 }
 
+/** 到目前为止最大的误差；有一个不是数，就一直是无穷大，后面再准也盖不掉。 */
+double worse(double worst, double gap) {
+    return std::isfinite(gap) ? std::max(worst, gap) : std::numeric_limits<double>::infinity();
+}
+
 void compareWithDefinition() {
     const auto astraFront = std::make_unique<AstraMel>();
     const auto kaldiFront = std::make_unique<KaldiFbank>();
@@ -284,8 +289,7 @@ void compareWithDefinition() {
         for (int j = 0; j < total; ++j) {
             const std::vector<double> want = astraReference(pcm, j);
             for (int m = 0; m < AstraMel::kBands; ++m) {
-                const double gap = std::fabs(static_cast<double>(got[static_cast<std::size_t>(m * total + j)]) - want[static_cast<std::size_t>(m)]);
-                error = gap <= error ? error : gap;
+                error = worse(error, std::fabs(static_cast<double>(got[static_cast<std::size_t>(m * total + j)]) - want[static_cast<std::size_t>(m)]));
             }
         }
         require(error < kAllowed, ("astra-mel-v1 " + name).c_str());
@@ -298,8 +302,7 @@ void compareWithDefinition() {
         require(want.size() == got.size(), "kaldi80-v1 长度");
         double error = 0.0;
         for (std::size_t i = 0; i < want.size(); ++i) {
-            const double gap = std::fabs(static_cast<double>(got[i]) - want[i]);
-            error = gap <= error ? error : gap;
+            error = worse(error, std::fabs(static_cast<double>(got[i]) - want[i]));
         }
         require(error < kAllowed, ("kaldi80-v1 " + name).c_str());
         std::printf("kaldi80-v1   %-10s max error %.2e\n", name.c_str(), error);
@@ -315,7 +318,7 @@ void logarithm() {
     const auto check = [&](double a, double b) {
         const double both[2] = {a, b};
         const auto got = whale_simd::naturalLog(whale_simd::load(both));
-        worst = std::max({worst, gap(whale_simd::low(got), a), gap(whale_simd::high(got), b)});
+        worst = worse(worse(worst, gap(whale_simd::low(got), a)), gap(whale_simd::high(got), b));
     };
     for (double v = 1e-7; v < 1e299; v *= 1.0007) check(v, 1.0 / v);
     for (int i = -2000; i <= 2000; ++i) {

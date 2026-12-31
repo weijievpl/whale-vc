@@ -50,6 +50,9 @@ internal class PitchCore(val core: F0Core, private val env: OrtEnvironment, priv
         }
     }
 
+    /** 频谱是谁算的，给报告看；只有 AstraF0 有两种算法。 */
+    fun spectrum(): String? = astra?.spectrum()
+
     /** 一整段录音，多长都行（校准用）。 */
     fun whole(pcm16k: FloatArray): FloatArray = astra?.whole(pcm16k) ?: run(pcm16k, 0, confidence = false, fcpeThreshold = Fcpe.THRESH)
 

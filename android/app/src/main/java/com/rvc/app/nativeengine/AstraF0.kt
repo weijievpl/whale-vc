@@ -200,6 +200,9 @@ internal class AstraPitch(private val front: AstraFront, private val net: AstraN
         return out
     }
 
+    /** 频谱是谁算的，给报告看。 */
+    fun spectrum(): String = front.verdict()
+
     /** 只放掉频谱那块内存，模型由开它的人关。 */
     override fun close() = front.close()
 

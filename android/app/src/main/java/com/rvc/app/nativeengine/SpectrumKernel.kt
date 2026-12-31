@@ -112,12 +112,20 @@ internal class SpectrumLease(val kernel: SpectrumKernel, free: (Long) -> Unit) :
 
     val slot = QuiescentSlot<Area> { free(it.handle) }
 
+    /** 开的时候拿到过内存；关了以后也不变，报告里写的是这一块当时归谁算。 */
+    @Volatile private var held = false
+
     /** 现在就能用 C++ 算。 */
     val ready: Boolean get() = kernel.active && slot.isPresent()
 
     fun hold(handle: Long) {
-        if (handle != 0L) slot.install(Area(handle))
+        if (handle == 0L) return
+        slot.install(Area(handle))
+        held = true
     }
+
+    /** 这一块是谁在算。C++ 整体能用、只是这一块没要到内存，也得说是 Kotlin。 */
+    fun verdict(): String = if (kernel.active && !held) "Kotlin（C++ 内存不够）" else kernel.verdict()
 
     /** 借出来算一次；C++ 没在用、已经关了、算不成，都返回 [WhaleHotPath.REJECTED]。 */
     inline fun compute(call: (Long) -> Int): Int {
@@ -133,8 +141,8 @@ internal class SpectrumLease(val kernel: SpectrumKernel, free: (Long) -> Unit) :
 }
 
 /** AstraF0 要的对数梅尔谱：能用 C++ 就用 C++，不能用就用 [AstraMel]，两边是同一套公式。一个会话一份，不能两条线程同时用。 */
-internal class AstraFront(kernel: SpectrumKernel = SpectrumKernel.astra) : AutoCloseable {
-    private val lease = kernel.open(SpectrumNative::nativeOpenMel, SpectrumNative::nativeCloseMel)
+internal class AstraFront(kernel: SpectrumKernel = SpectrumKernel.astra, make: () -> Long = SpectrumNative::nativeOpenMel) : AutoCloseable {
+    private val lease = kernel.open(make, SpectrumNative::nativeCloseMel)
     /** C++ 用不了就现在建好，不留到出声以后。 */
     private var reference: AstraMel? = if (lease.ready) null else AstraMel()
 
@@ -145,6 +153,8 @@ internal class AstraFront(kernel: SpectrumKernel = SpectrumKernel.astra) : AutoC
         if (lease.compute { SpectrumNative.nativeMel(it, pcm, out, stride) } == total) return total
         return (reference ?: AstraMel().also { reference = it }).logMel(pcm, out, stride)
     }
+
+    fun verdict(): String = lease.verdict()
 
     override fun close() = lease.close()
 }
