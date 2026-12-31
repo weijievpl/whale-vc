@@ -776,8 +776,10 @@ private fun KnobRow(knob: RackKnob, view: State<RackView>, hand: RackHand, nudge
     val number: @Composable () -> Unit = {
         KnobNumber(valueText, lit = dragging, label = knob.label) { typing = true }
     }
+    // 一行上下各留 2dp：不管隔壁是并排还是两行的，挨着的两排之间总有 4dp，每排点得到 44dp。
+    val apart = Modifier.padding(vertical = (WhaleDialogPolicy.TIGHT_GAP_DP / 2f).dp)
     if (nudge || LocalDensity.current.fontScale > BusHomeGeometry.DECK_STACK_FONT_SCALE) {
-        Column {
+        Column(apart, verticalArrangement = Arrangement.spacedBy(WhaleDialogPolicy.TIGHT_GAP_DP.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 KnobName(knob.label, Modifier.weight(1f))
                 if (nudge) WhaleButton("−", onClick = { hand.edit { knob.set(it, knob.read(it) - knob.step) } }, onClickLabel = "${knob.label}减一格")
@@ -787,7 +789,7 @@ private fun KnobRow(knob: RackKnob, view: State<RackView>, hand: RackHand, nudge
             slider(Modifier)
         }
     } else {
-        Row(Modifier.padding(vertical = (WhaleDialogPolicy.TIGHT_GAP_DP / 2f).dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(apart, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             KnobName(knob.label, Modifier.width(KNOB_NAME_DP.dp))
             slider(Modifier.weight(1f))
             number()

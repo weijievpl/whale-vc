@@ -104,7 +104,7 @@ object ThemeModePolicy {
 data class SettingChoice(val value: String, val label: String, val note: String)
 
 /**
- * 【T-225】挑一样的那几行。原来每一样都是一块两行字的方块，光「打开方式」就占 84dp；
+ * 【T-225】挑一样的那几行。原来每一样都是一块两行字的方块，光「打开方式」就占约 96dp；
  * 现在名字和说明在左、分段在右，与开关行差不多高。并排放不下（屏幕窄、字号大）时分段另起一行占满。
  */
 object SettingChoices {
