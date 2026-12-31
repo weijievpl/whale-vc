@@ -2,6 +2,7 @@ package com.rvc.app
 
 import com.rvc.app.hotkey.VolumeKeyStateMachine
 import com.rvc.app.island.IslandTriggerMode
+import com.rvc.app.nativeengine.StreamEarMode
 import com.rvc.app.theme.AccentHue
 import com.rvc.app.ui.design.WhaleTokens
 
@@ -116,6 +117,12 @@ object SettingChoices {
     val EXPAND_KEY: List<SettingChoice> = listOf(
         SettingChoice(VolumeKeyStateMachine.Key.VOLUME_UP.storageValue, VolumeKeyStateMachine.Key.VOLUME_UP.label, "下键切回原声"),
         SettingChoice(VolumeKeyStateMachine.Key.VOLUME_DOWN.storageValue, VolumeKeyStateMachine.Key.VOLUME_DOWN.label, "和旧版一样"),
+    )
+    /** T-227：流式耳朵怎么用。[ready] = 模型导入过了。 */
+    fun streamEar(ready: Boolean): List<SettingChoice> = listOf(
+        SettingChoice(StreamEarMode.OFF.key, StreamEarMode.OFF.label, if (ready) "照旧用原来的" else "还没导入模型，在「可选资源」里导入"),
+        SettingChoice(StreamEarMode.SHADOW.key, StreamEarMode.SHADOW.label, if (ready) "两个都算，出声的还是原来的，更费电" else "还没导入模型，照旧用原来的"),
+        SettingChoice(StreamEarMode.LIVE.key, StreamEarMode.LIVE.label, if (ready) "用它出声，算不成就换回原来的" else "还没导入模型，照旧用原来的"),
     )
 
     const val GAP_DP = WhaleTokens.Spacing.md

@@ -10,6 +10,7 @@ package com.rvc.app.nativeengine
  *  便于单测与预热复用）；输出维读取（embOf）为 M3 新写（MicMask 的 emb 由 load() 流程赋值，
  *  M3 的引擎在建会话后直接从会话形状读，见下文）；
  * T-141：检索改成在这一块自己的特征上原地混合，不再每行拷一份。
+ * T-227：五十行特征可以由流式耳朵给，后面的检索、保留原特征和打包照旧；只对照时把自己算的给它比一比。
  * T-216：结果可以写进借来的 [FeatureSlot]，不再每块新分配；同一行特征重复出现时可以不重查索引（[NeighbourMemo]）。
  * 其余（feat/feat9 输出名选择、packHubertPhone 的最近邻 ×2 与尾窗对齐）照搬。
  * 本项目以 GNU General Public License v3.0 发布；本文件同样遵循 GPL-3.0。
@@ -82,7 +83,12 @@ internal class HubertFeature(
                   /** T-216：借来的槽；null = 每块新分配。 */
                   slot: FeatureSlot? = null,
                   /** T-216：同一行不重查；null = 每行都查。[end] 是窗口末尾在录音里的位置（10 毫秒一格）。 */
-                  memo: NeighbourMemo? = null, end: Long = 0L): HubertOut {
+                  memo: NeighbourMemo? = null, end: Long = 0L,
+                  /** T-227：现成的特征行，给了就不再跑这个模型。会在上面直接改。 */
+                  given: FloatArray? = null,
+                  /** T-227：只对照时，拿这边算的和它的比。 */
+                  shadow: StreamListener? = null): HubertOut {
+        if (given != null) return finish(given, given.size / dimension, dimension, ix, rate, dimension, keepRaw, frameIndexFactors, slot, memo, end)
         val name = session.inputNames.first()
         OnnxTensor.createTensor(env, NativeFeatureInput.fill(x), longArrayOf(1, x.size.toLong())).use { tin ->
             val want = (if (dimension == 256) "feat9" else "feat").takeIf { it in session.outputNames } ?: session.outputNames.first()
@@ -92,27 +98,34 @@ internal class HubertFeature(
                 val t = sh[1].toInt(); val d = sh[2].toInt()
                 val flat = o.floatBuffer.takeCopiedFloats()
                 require(flat.size.toLong() == t.toLong() * d) { "HuBERT 输出形状异常" }
-                // T-133：高音质档多听的那半秒只为把后面的行算准，它自己的行不送进生成器，也就不用检索。
-                val unused = maxOf(0, t - NativeRvcEngine.T / 2)
-                val retrieving = ix != null && rate > 0.01f
-                // T-141：[flat] 是这一块自己的拷贝，检索直接改在上面；要留原特征的，先拼好再改。
-                val raw = if (keepRaw && retrieving) packHubertPhone(flat, d, NativeRvcEngine.T, dimension, slot?.raw) else null
-                var indexUs = 0
-                if (ix != null && retrieving) {
-                    require(ix.d == d) { "检索索引维度 ${ix.d} 与特征 $d 不符" }
-                    val count = t - unused
-                    if (rates.size < count) rates = FloatArray(count)
-                    for (r in 0 until count) {
-                        rates[r] = if (frameIndexFactors == null) rate
-                        else rate * FrameWeights.rowFactor(frameIndexFactors, NativeRvcEngine.T, t, unused + r)
-                    }
-                    val started = System.nanoTime()
-                    if (memo == null) ix.mixRows(flat, unused, count, rates) else memo.mix(ix, flat, unused, count, rates, end)
-                    indexUs = ((System.nanoTime() - started) / 1_000L).toInt()
-                }
-                if (ix == null) memo?.forget()
-                return HubertOut(packHubertPhone(flat, d, NativeRvcEngine.T, dimension, slot?.phone), indexUs, raw)
+                shadow?.compare(flat)
+                return finish(flat, t, d, ix, rate, dimension, keepRaw, frameIndexFactors, slot, memo, end)
             }
         }
+    }
+
+    /** [flat] 是 [t] 行、每行 [d] 个数，归这一块用，会在上面直接改。 */
+    private fun finish(flat: FloatArray, t: Int, d: Int, ix: FaissIvfIndex?, rate: Float, dimension: Int, keepRaw: Boolean,
+                       frameIndexFactors: FloatArray?, slot: FeatureSlot?, memo: NeighbourMemo?, end: Long): HubertOut {
+        // T-133：高音质档多听的那半秒只为把后面的行算准，它自己的行不送进生成器，也就不用检索。
+        val unused = maxOf(0, t - NativeRvcEngine.T / 2)
+        val retrieving = ix != null && rate > 0.01f
+        // T-141：[flat] 是这一块自己的拷贝，检索直接改在上面；要留原特征的，先拼好再改。
+        val raw = if (keepRaw && retrieving) packHubertPhone(flat, d, NativeRvcEngine.T, dimension, slot?.raw) else null
+        var indexUs = 0
+        if (ix != null && retrieving) {
+            require(ix.d == d) { "检索索引维度 ${ix.d} 与特征 $d 不符" }
+            val count = t - unused
+            if (rates.size < count) rates = FloatArray(count)
+            for (r in 0 until count) {
+                rates[r] = if (frameIndexFactors == null) rate
+                else rate * FrameWeights.rowFactor(frameIndexFactors, NativeRvcEngine.T, t, unused + r)
+            }
+            val started = System.nanoTime()
+            if (memo == null) ix.mixRows(flat, unused, count, rates) else memo.mix(ix, flat, unused, count, rates, end)
+            indexUs = ((System.nanoTime() - started) / 1_000L).toInt()
+        }
+        if (ix == null) memo?.forget()
+        return HubertOut(packHubertPhone(flat, d, NativeRvcEngine.T, dimension, slot?.phone), indexUs, raw)
     }
 }

@@ -76,7 +76,19 @@ object NativeBaseModels {
             "e2a2ec3670972e25a589dc1852c078b770414b9d7bd982dab21bab3ab7cac65d",
             "speaker_gate_campplus_weightonly_int8.onnx", null,
             "Apache-2.0（3D-Speaker CAM++）", "CAM++", release = "base-v2", exact = true, tried = true,
+        ),
+        /**
+         * T-227：流式耳朵还没发布，只能从手机里导入。发布时填上大小和 SHA-256、把 exact 改成 true，
+         * 下载按钮、核对和加速地址就都有了，别处不用改。
+         */
+        STREAM_EAR(
+            "contentvec_stream_15f.onnx", 0L, "",
+            "contentvec_stream_15f.onnx", null,
+            "还没发布", "流式新耳朵", release = "base-v2", tried = true,
         );
+
+        /** 有没有放到发布页上。没有的不给下载，只能导入。 */
+        val published: Boolean get() = sha256.isNotEmpty()
 
         /** 自己的发布页、它的国内加速，最后才是原始地址。 */
         val mirrors: BaseModelMirrors.Plan by lazy {
@@ -124,7 +136,7 @@ object NativeBaseModels {
                 }
             }
             // 选错文件：几个基础模型大小各不相同，正好等于另一个的，就不装进这个位置（否则要到开始变声才报错）。
-            val other = Kind.entries.firstOrNull { it != kind && it.size == part.length() }
+            val other = Kind.entries.firstOrNull { it != kind && it.published && it.size == part.length() }
             require(other == null) { "选的是 ${other?.targetName}，请在它自己那一行导入" }
             val wrong = if (kind.exact) contentProblem(part, kind.title, kind.size, kind.sha256) else modelProblem(part)
             wrong?.let { throw IllegalArgumentException(it) }
@@ -148,7 +160,13 @@ object NativeBaseModels {
     /** 只有要求试算的才真的建会话，别的不花这个时间。 */
     private fun trialProblem(kind: Kind, file: File): String? =
         if (!kind.tried) null
-        else runCatching { if (kind == Kind.OWNER_VOICE) CamPlusOrt.fileProblem(file) else AstraOrt.fileProblem(file) }.getOrElse { it.message ?: "打不开" }
+        else runCatching {
+            when (kind) {
+                Kind.OWNER_VOICE -> CamPlusOrt.fileProblem(file)
+                Kind.STREAM_EAR -> StreamListener.fileProblem(file)
+                else -> AstraOrt.fileProblem(file)
+            }
+        }.getOrElse { it.message ?: "打不开" }
 
     /** 过了检查的 [ready] 顶替 [target]；顶替不成，旧的那份原样留着。 */
     private fun publish(ready: File, target: File) {
@@ -204,6 +222,7 @@ object NativeBaseModels {
         },
         trial: (File) -> String? = { trialProblem(kind, it) },
     ): Fetched {
+        if (!kind.published) return Fetched.FAILED
         val dir = NativeModelStore.nativeModelsDir(filesDir)
         if (!dir.isDirectory && !dir.mkdirs()) return Fetched.FAILED
         val target = File(dir, kind.targetName)

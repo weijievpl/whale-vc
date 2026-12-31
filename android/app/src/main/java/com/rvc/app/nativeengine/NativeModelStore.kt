@@ -67,6 +67,12 @@ class NativeModelStore(
     fun resolveAstraF0(filesDir: File): File? =
         candidates(filesDir).map { File(it, NativeBaseModels.Kind.ASTRAF0.targetName) }.firstOrNull { NativeBaseModels.isGenuine(it, NativeBaseModels.Kind.ASTRAF0) }
 
+    /** T-227：流式耳朵。发布以前只有手动导入的，装之前试算过；发布以后同样只认官方那一份。 */
+    fun resolveStreamEar(filesDir: File): File? = NativeBaseModels.Kind.STREAM_EAR.let { kind ->
+        if (!kind.published) find(filesDir, kind.targetName)
+        else candidates(filesDir).map { File(it, kind.targetName) }.firstOrNull { NativeBaseModels.isGenuine(it, kind) }
+    }
+
     /** 防串麦用的比对模型。同样只认官方那一份。 */
     fun resolveOwnerVoice(filesDir: File): File? = NativeBaseModels.Kind.OWNER_VOICE.let { kind ->
         candidates(filesDir).map { File(it, kind.targetName) }.firstOrNull { NativeBaseModels.isGenuine(it, kind) }

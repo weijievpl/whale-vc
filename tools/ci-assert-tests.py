@@ -295,7 +295,8 @@ import xml.etree.ElementTree as ET
 # T-224 之二：人声检测和环境音重启后还在（存坏的数、模型只装一次、开始变声时正好在拨开关）、场景按真会动什么分段且名字不撞、降噪「更多」收着时那一行、开发者选项四组各开各的：3963
 # T-225：全站尺寸收一档——开关两端留白相等、上下叠着的控件互不抢热区、行高平时紧凑大字号跟着长、三套皮肤圆角同心；设置里挑一样的两行，每种方式都还在、窄屏并排放得下、字大了另起一行：3969
 # T-226：两种频谱的 C++ 版——和 Kotlin、NumPy、照定义硬算的三方对答案，NEON 与便携两支逐位相同，库不在 / 自检不过 / 中途抛错 / 关掉以后都由 Kotlin 接手，两条线程同时算、别的线程来关也不出错，开几块放几块：3980
-DEFAULT_MIN_TESTS = 3980
+# T-227：流式耳朵——经真的 JNI 和一份假的推理库：样本不漏不重、五十行和原来逐行对齐、停顿 / 环境音 / 换音色 / 断序后和冷启动逐位一样、坏模型说得出原因、NaN 和太慢都换回原来的、正算着时被关掉也不出错；没发布的模型只能导入：3996
+DEFAULT_MIN_TESTS = 3996
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

@@ -1,5 +1,6 @@
 package com.rvc.app
 import com.rvc.app.nativeengine.NativeBaseModels
+import com.rvc.app.nativeengine.StreamEarMode
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -802,6 +803,15 @@ fun GlassSettingsScreen(
                                         onCheckedChange = vm::setAstraFirst,
                                     )
                                 }
+                                SettingsSection("流式新耳朵（实验 / 影子对照）") {
+                                    val earPrefs = remember(settingsContext) { AppPrefs.main(settingsContext) }
+                                    var earMode by remember { mutableStateOf(StreamEarMode.of(earPrefs.getString(StreamEarMode.KEY, null))) }
+                                    ChoiceLine("识别说话内容", SettingChoices.streamEar(baseModelStatus.earReady), earMode.key) { key ->
+                                        earMode = StreamEarMode.of(key)
+                                        earPrefs.edit().putString(StreamEarMode.KEY, key).apply()
+                                    }
+                                    Text("只支持标准档和 RVC v2 音色，下次开启变声生效。", fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+                                }
                                 SettingsSection("接缝处理") {
                                     Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         M3EngineChoice("AUTO", "自动", "默认", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
@@ -816,7 +826,7 @@ fun GlassSettingsScreen(
                                                 kind = kind,
                                                 ready = MissingModels.ready(baseModelStatus, kind),
                                                 downloading = downloading,
-                                                onDownload = { vm.downloadBaseModel(kind) },
+                                                onDownload = if (kind.published) ({ vm.downloadBaseModel(kind) }) else null,
                                                 onImport = { importingBaseModelKind = kind; baseModelPicker.launch(arrayOf("*/*")) },
                                             )
                                         }
@@ -976,7 +986,8 @@ private fun NativeBaseModelRow(
     kind: NativeBaseModels.Kind,
     ready: Boolean,
     downloading: Boolean,
-    onDownload: () -> Unit,
+    /** null = 还没有地方可以下，只能导入。 */
+    onDownload: (() -> Unit)?,
     onImport: () -> Unit,
 ) {
     Row(
@@ -993,7 +1004,7 @@ private fun NativeBaseModelRow(
         if (ready) {
             GlassSmallActionButton("重新导入", onImport)
         } else {
-            GlassSmallActionButton(if (downloading) "处理中" else "下载", onDownload)
+            onDownload?.let { GlassSmallActionButton(if (downloading) "处理中" else "下载", it) }
             GlassSmallActionButton("导入", onImport)
         }
     }

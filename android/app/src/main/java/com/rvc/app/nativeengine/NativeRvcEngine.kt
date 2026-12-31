@@ -1186,6 +1186,11 @@ class NativeRvcEngine(
     @Volatile private var featureSlots: FeatureSlots? = null
     /** T-216：同一行特征不重查索引（特征线程独占）；null = 每行都查（对照）。 */
     @Volatile private var neighbourMemo: NeighbourMemo? = null
+    /** T-227：流式耳朵（特征线程用）；null = 没开、不适用或者没开成，全程用原来的 HuBERT。停机以后留着给报告看。 */
+    @Volatile private var ear: StreamListener? = null
+    @Volatile private var earMode = StreamEarMode.OFF
+    /** 选了却没用上的原因。 */
+    @Volatile private var earWhy = ""
     /** T-216：说话时按实测换线程的摆法（合成线程写）；null = 一直用开启时定的那种。 */
     @Volatile private var steady: SteadySchedule? = null
     /** 工作线程不收紧、收紧各待在哪些核上，以及全部的核；开启时排好。 */
@@ -1899,6 +1904,7 @@ class NativeRvcEngine(
                     append(" · SoC ").append(QnnPack.deviceSoc() ?: "未知").append(" · 精度 ").append(LivePrecisionPolicy.describe(config.precision, precisionInUse, tail19Note))
                     if (synthReport.inUse) append(" · 声码器 FAST_CONV_FP16")
                     append(" · 音高 ").append(pitchNote())
+                    if (earMode != StreamEarMode.OFF) append(" · 流式耳朵（").append(earMode.label).append("）").append(ear?.describe() ?: earWhy)
                     if (placement != null) append(" · 放置 ").append(placement.summary())
                     if (qnnOpenInfo.isNotBlank()) append(" · 建会话 ").append(qnnOpenInfo)
                     routes.summary()?.let { append(" · ").append(it) }
@@ -1920,6 +1926,8 @@ class NativeRvcEngine(
             // 预热一次（弱噪声跑 hubert + f0，不输出；与 MicMask LiveRvc.kt:2128-2144 warmFeat 的首跑同构）。
             runCatching { timeline.step("首次推理") { warmFeat() } }.onFailure { Log.w(TAG, "引擎预热失败（继续启动，首块可能较慢）", it) }
             settlePitch()
+            earMode = wantedEar()
+            if (earMode != StreamEarMode.OFF) timeline.step("流式耳朵") { openEar() }
             val listener = strain.takeIf { tryOut }
             if (listener != null) runCatching { timeline.step("真模型试跑") { measureFit(listener, initialGenerator) } }
                 .onFailure {
@@ -2357,6 +2365,30 @@ class NativeRvcEngine(
         return HubertFeature(env, session, effF).also { hubertFeatureCache = session to it }
     }
 
+    /** T-227：只给实时变声用；文件变声要的是稳，不拿它试。 */
+    private fun wantedEar(): StreamEarMode =
+        if (config.purpose != GeneratorPurpose.LIVE) StreamEarMode.OFF
+        else StreamEarMode.of(appContext?.let { com.rvc.app.AppPrefs.main(it).getString(StreamEarMode.KEY, null) })
+
+    /** 开始出声之前打开、试算好。原来的 HuBERT 照样开着：哪一步没成都由它接手，所以这里不抛错。 */
+    private fun openEar() {
+        val context = appContext ?: return
+        val model = config.modelStore.resolveStreamEar(filesDir)
+        earWhy = "没用上：" + when {
+            StreamListener.unfit(config.tier, hubertEmb) != null -> StreamListener.unfit(config.tier, hubertEmb)
+            model == null -> "手机里没有 ${NativeBaseModels.Kind.STREAM_EAR.targetName}"
+            freeMemoryBytes(context) < StreamListener.memoryNeeded(model.length()) -> "手机剩的内存不够"
+            else -> try {
+                ear = inferenceThreads.creating(InferenceStage.FEATURE) { StreamListener.open(model, effF) }
+                return
+            } catch (t: Throwable) {
+                Log.w(TAG, "流式耳朵没开成，用原来的 HuBERT", t)
+                t.message ?: t.javaClass.simpleName
+            }
+        }
+        onStatus("流式新耳朵$earWhy，这次用原来的")
+    }
+
     /** 特征模型预热：弱噪声跑 hubert + rmvpe（不输出）一次，逼出 ORT 内核初始化与 .ort 缓存生成。 */
     private fun warmFeat() {
         val z = faintNoise()
@@ -2497,6 +2529,7 @@ class NativeRvcEngine(
                     // 【声学 A2】静音块不进 F0：下一块不再承接旧窗口的 F0。
                     f0Refiner.invalidate()
                     if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "native 块#$id 静音（${"%.0f".format(speechGate.peakDb)}dB < ${config.gateDb}）跳过推理 gate=$decision zeroTail=$zeroTail")
+                    ear?.skipped(EarReset.QUIET)
                     emitSilence(block, tAvail, t0, id, tSubmitMono, clockSkewMs, AudioTimelineTelemetry.GATE_QUIET, heardTo)
                     return@execute
                 }
@@ -2504,6 +2537,7 @@ class NativeRvcEngine(
                     gated++
                     gatedRoom++
                     f0Refiner.invalidate()
+                    ear?.skipped(EarReset.ROOM)
                     emitSilence(block, tAvail, t0, id, tSubmitMono, clockSkewMs, AudioTimelineTelemetry.GATE_ROOM, heardTo)
                     return@execute
                 }
@@ -2564,6 +2598,9 @@ class NativeRvcEngine(
                         out to (f0End - f0Start)
                     },
                     primary = {
+                        // T-227：流式耳朵先听。试用时它给得出就用它的，给不出这一块还是原来的算；只对照时出声的一直是原来的。
+                        val fresh = ear?.hear(a16, hop, stream, generatorAtFeature)
+                        val live = earMode == StreamEarMode.LIVE
                         hub.runHubert(
                             hubertIn,
                             generatorAtFeature.index,
@@ -2574,6 +2611,8 @@ class NativeRvcEngine(
                             slot = lent,
                             memo = neighbourMemo,
                             end = (hop + 1) * config.tier.block,
+                            given = if (live) fresh else null,
+                            shadow = if (fresh != null && !live) ear else null,
                         ).also { tE = System.nanoTime() }
                     },
                 )
@@ -3274,6 +3313,7 @@ class NativeRvcEngine(
             }
         }
         runCatching { hubert?.closeOwned() }
+        runCatching { ear?.close() }
         pitchCore?.let { spectrumNote = it.spectrum() }
         pitchCore?.close()
         activeGenerator?.closeWhenIdle()
