@@ -383,7 +383,8 @@ class VitalityDeskTest {
         val app = phone.app(a)
         app.open(b)
         assertEquals("前提：排着两次", 2, queue.size)
-        queue.first()()
+        val earliest: () -> Unit = queue[0]
+        earliest()
         assertEquals(setOf("a"), phone.racks.keys)
         phone.queue = null
         phone.app(b).wears(VitalityPreset.SASSY)
