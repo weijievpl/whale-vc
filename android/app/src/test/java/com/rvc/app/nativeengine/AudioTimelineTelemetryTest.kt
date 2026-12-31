@@ -294,6 +294,7 @@ class AudioTimelineTelemetryTest {
         val s = telemetry.summary()
         assertEquals(AudioTimelineTelemetry.QueueSpread(blocks = 3, least = 0, p5 = 0, p50 = 140, p95 = 140, most = 440), s.queueBefore)
         assertEquals(AudioTimelineTelemetry.QueueSpread(blocks = 3, least = 300, p5 = 300, p50 = 440, p95 = 440, most = 740), s.queueAfter)
+        telemetry.recordPlaybackQuantum(ringUnderran = false, workUs = 1_000, gapUs = 20_000, outRingMs = 40)
         val md = telemetry.formatMarkdownReport()
         assertTrue(md, md.contains("写前 Qpre 最少/p5/p50/p95/最多=0/0/140/140/440ms（3 块） | 写后 Qpost 最少/p5/p50/p95/最多=300/300/440/440/740ms（3 块）"))
         assertTrue(md.contains("| inR | Qpre | Qpost | und | drop |"))
@@ -332,6 +333,24 @@ class AudioTimelineTelemetryTest {
         assertEquals("上一次变声没断完的那一串不能接着数", 1, fresh.gapOver35Run)
         assertEquals(1, fresh.underrunRun)
         assertEquals(1L, fresh.gaps)
+    }
+
+    /** 关着遥测的那一会儿放得好好的，只是没记：前后两次缺拍不能连成一串。 */
+    @Test
+    fun turningTelemetryOffBreaksTheRun() {
+        val telemetry = AudioTimelineTelemetry(capacity = 4)
+        fun late() = telemetry.recordPlaybackQuantum(ringUnderran = true, workUs = 1_000, gapUs = 40_000, outRingMs = 0)
+        late()
+        telemetry.enabled = false
+        telemetry.recordPlaybackQuantum(ringUnderran = false, workUs = 1_000, gapUs = 20_000, outRingMs = 40)
+        telemetry.enabled = true
+        late()
+        val pb = telemetry.summary().playback
+        assertEquals(2L, pb.gapOver35ms)
+        assertEquals(1, pb.gapOver35Run)
+        assertEquals(1, pb.underrunRun)
+        late()
+        assertEquals(2, telemetry.summary().playback.underrunRun)
     }
 
     @Test

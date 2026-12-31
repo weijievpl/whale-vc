@@ -2117,6 +2117,7 @@ object AppAudioPreview {
                     signalTripleFatal(sess, t, onStatus, "播放失败")
                 }
             } finally {
+                sess.oboePath.ended()
                 runCatching { adpfSession?.close() }
                 adpfActive = false
                 playbackClose.workerFinished()

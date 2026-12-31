@@ -602,7 +602,12 @@ class AudioTimelineTelemetry(
         oboeActive: Boolean = false,
         adpfActive: Boolean = false,
     ) {
-        if (!enabled) return
+        if (!enabled) {
+            // 关着的时候好好放过几拍也看不见，再打开不能接着数。
+            pbGapStreak = 0
+            pbUnderrunStreak = 0
+            return
+        }
         val safeWorkUs = workUs.coerceAtLeast(0)
         val safeGapUs = gapUs.coerceAtLeast(0)
         val safeOutRingMs = outRingMs.coerceAtLeast(0)

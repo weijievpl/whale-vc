@@ -61,6 +61,17 @@ class OboeJourneyTest {
         assertEquals(OboeStop.DISCONNECTED, gone.stop)
     }
 
+    /** 停下以后才导出报告是常事：不能还写着正在出声，也不能把正常停下写成断了。 */
+    @Test fun aNormalStopIsNeitherStillPlayingNorAFailure() {
+        val done = asked().apply { tried(null); started(running = true); ended() }
+        assertTrue(done.selected && !done.active)
+        assertNull(done.stop)
+        assertEquals("requested=true attempted=true selected=true active=false | 一直用到变声停下", done.describe())
+        val broken = asked().apply { tried(null); started(running = true); broke(stillRunning = true); ended() }
+        assertEquals("坏过的还是写坏的原因", OboeStop.SHORT_WRITE, broken.stop)
+        assertFalse(broken.describe().contains("一直用到"))
+    }
+
     @Test fun theReportShowsAllFourSteps() {
         val telemetry = AudioTimelineTelemetry(capacity = 4)
         telemetry.beginSession(AudioTimelineTelemetry.SessionMeta(deviceModel = "x", oboeRequested = true))

@@ -34,6 +34,8 @@ internal class OboeJourney {
         private set
     @Volatile var active = false
         private set
+    /** 一直用到变声停下：现在不在出声了，但不是坏了。 */
+    @Volatile private var finished = false
     /** 最后停在哪；null = 没停过。 */
     @Volatile var stop: OboeStop? = null
         private set
@@ -64,6 +66,12 @@ internal class OboeJourney {
         stop = if (stillRunning) OboeStop.SHORT_WRITE else OboeStop.DISCONNECTED
     }
 
+    /** 播放线程收工：不再出声。正常停下的不算断。 */
+    fun ended() {
+        if (active) finished = true
+        active = false
+    }
+
     fun describe(): String = "requested=$requested attempted=$attempted selected=$selected active=$active" +
-        (stop?.let { " | 原因=${it.name}（${it.label}）" }.orEmpty())
+        (stop?.let { " | 原因=${it.name}（${it.label}）" } ?: if (finished) " | 一直用到变声停下" else "")
 }
