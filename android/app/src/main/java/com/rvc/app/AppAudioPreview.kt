@@ -109,7 +109,7 @@ object AppAudioPreview {
         /** 系统最近一次报的热状态：换上来的引擎要接着知道。 */
         @Volatile var thermalStatus = 0
         /** T-218：点名要的音高算法没用上，等声音通了说一声；启动途中说会被进度盖掉。 */
-        @Volatile var pitchNotice: String? = null
+        @Volatile var pitchPlan: com.rvc.app.nativeengine.F0Plan? = null
         /** B05：本机 AudioTrack 补写统计（播放线程单写者）；连续零进展后 suspended 置位，本机按静音走软件时钟。 */
         val localWrite = LocalTrackWriter.Stats()
         /** T-215：Oboe 走到了哪一步，本机 AudioTrack 的水位；都只给诊断报告看。 */
@@ -586,7 +586,7 @@ object AppAudioPreview {
                     else -> NativeEngineConfig.SpliceMode.AUTO
                 }
                 val f0Plan = com.rvc.app.nativeengine.F0Choice.plan(core.prefs, context.filesDir)
-                tripleSession.pitchNotice = f0Plan.notice
+                tripleSession.pitchPlan = f0Plan
                 val backend = if (core.prefs.getBoolean("qnn_enabled", false))
                     NativeEngineConfig.BackendPreference.QNN else NativeEngineConfig.BackendPreference.ORT
                 val config = NativeEngineConfig(
@@ -2149,7 +2149,7 @@ object AppAudioPreview {
         capture.start()
         playback.start()
         onStatus("三线程原生音频管线已启动")
-        sess.pitchNotice?.let(onStatus)
+        sess.pitchPlan?.noticeFor(activeNativeEngine?.pitchNow())?.let(onStatus)
 
         var fed = seat.current
         val hops = HopAssembler(sess.hopSamples)

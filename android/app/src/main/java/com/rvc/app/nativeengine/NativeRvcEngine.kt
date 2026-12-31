@@ -1617,7 +1617,8 @@ class NativeRvcEngine(
     fun effFeatThreadsSnapshot(): Int = effF
     fun effSynThreadsSnapshot(): Int = effS
     fun serialModeSnapshot(): Boolean = serial
-    fun f0BackendName(): String = F0Core.of(f0KindInUse).label
+    fun f0BackendName(): String = pitchNow().label
+    fun pitchNow(): F0Core = F0Core.of(f0KindInUse)
     /** 换一台引擎接着变声时，音高模型从现在这个接着用。 */
     fun pitchPlanNow(): F0Plan =
         (config.f0Plan ?: F0Choice.plan(F0Core.of(config.f0Kind), 0, emptySet())).carriedOn(F0Core.of(f0KindInUse), pitches.broken)
@@ -2220,9 +2221,29 @@ class NativeRvcEngine(
         f0Lighter = pitches.lighter(F0Core.of(f0KindInUse)) { config.modelStore.resolve(it, filesDir)?.length() }
     }
 
+    /**
+     * 转换文件不赶时间，也不能留一段空白：就地换下一个，这一窗由调用方重算。一个都不剩就先告诉外面，再让这一块失败，
+     * 外面收到静音之前就知道这次不能当成果。这时特征线程在等音高，没有别人在用 [pitchCore]。
+     */
+    private fun replacePitchHere(core: PitchCore, why: Throwable) {
+        pitches.broke(core.core, why)
+        Log.e(TAG, "offline 音高模型 ${core.core.label} 算不出来，换下一个", why)
+        val next = try {
+            openF0()
+        } catch (t: Throwable) {
+            pitchLeaving = core
+            onPitchLost?.invoke(t)
+            throw t
+        }
+        holdPitch(next)
+        f0Refiner.invalidate()
+        core.close()
+        onStatus(F0Choice.switched(next.core, "${core.core.label} 算不出来"))
+    }
+
     /** 音高算不出来：这一块由外面补静音，不在这里等；另开线程换下一个能用的，一个都没有就停下来说明原因。 */
     private fun pitchBroke(core: PitchCore, why: Throwable) {
-        pitches.broke(core.core)
+        pitches.broke(core.core, why)
         if (!running || pitchLeaving === core) return
         pitchLeaving = core
         Log.e(TAG, "live 音高模型 ${core.core.label} 算不出来，换下一个", why)
@@ -2234,7 +2255,12 @@ class NativeRvcEngine(
                 if (running) onPitchLost?.invoke(t)
                 return@onPitchThread
             }
-            if (adoptPitch(next)) onStatus(F0Choice.switched(next.core, "${core.core.label} 算不出来"))
+            if (adoptPitch(next)) {
+                onStatus(F0Choice.switched(next.core, "${core.core.label} 算不出来"))
+            } else if (running) {
+                // 没换上：放开这一个，下一块再失败时重新换，不会一直没有声音。
+                pitchLeaving = null
+            }
         }
     }
 
@@ -2250,7 +2276,7 @@ class NativeRvcEngine(
             val cost = runCatching {
                 next.run(noise, 0, confidence = true, fcpeThreshold = acoustic.fcpeThreshold)
                 (0 until 2).minOf { val from = System.nanoTime(); next.run(noise, 0, confidence = true, fcpeThreshold = acoustic.fcpeThreshold); (System.nanoTime() - from) / 1_000f }
-            }.getOrElse { pitches.broke(kind); Float.MAX_VALUE }
+            }.getOrElse { pitches.broke(kind, it); Float.MAX_VALUE }
             Log.i(TAG, "live 音高试算：${next.core.label} ${cost.toLong()} us，现在的 ${F0Core.of(f0KindInUse).label} ${now.toLong()} us")
             if (!PitchLadder.worthIt(cost, now)) {
                 next.close()
@@ -2273,31 +2299,33 @@ class NativeRvcEngine(
     }
 
     /**
-     * 在特征线程上、两块之间整套换过去（不停流、不重载 HuBERT 和合成器），等它换完。换成了返回 true；引擎停了就关掉新的那个。
+     * 在特征线程上、两块之间整套换过去（不停流、不重载 HuBERT 和合成器），等它换完。换成了返回 true；没换成就关掉新的那个。
+     * 等太久还没轮到的收回来，不留着让它过后自己换上、却没人知道。
      * 旧的谱缓存跟着旧模型一起没了；音高承接在这里清，追踪器和活力看 [F0Track.epoch] 自己清。
      */
     private fun adoptPitch(next: PitchCore): Boolean {
         pendingF0Sessions.add(next)
-        val swapped = try {
-            featExec.submit(java.util.concurrent.Callable {
+        try {
+            featExec.submit(Runnable {
                 synchronized(f0SwapLock) {
-                    pendingF0Sessions.remove(next)
+                    // 收回去了，或者停机时已经关掉了。
+                    if (!pendingF0Sessions.remove(next)) return@Runnable
                     if (!running) {
                         next.close()
-                        return@Callable false
+                        return@Runnable
                     }
                     val old = pitchCore
                     holdPitch(next)
                     f0Refiner.invalidate()
                     old?.close()
-                    true
                 }
             }).get(SWAP_LIMIT_S, TimeUnit.SECONDS)
         } catch (t: Throwable) {
-            // 还排着没轮到的，轮到时照样会换；引擎停了的，closeSessions 会关。
-            if (t is java.util.concurrent.RejectedExecutionException && pendingF0Sessions.remove(next)) next.close()
-            Log.w(TAG, "live 音高模型没换上", t)
-            return false
+            Log.w(TAG, "live 换音高模型等不到结果", t)
+        }
+        val swapped = synchronized(f0SwapLock) {
+            if (pendingF0Sessions.remove(next)) next.close()
+            pitchCore === next
         }
         if (swapped) {
             Log.i(TAG, "live 音高算法热切换 → ${next.core.label}")
@@ -2795,13 +2823,20 @@ class NativeRvcEngine(
      *  [confidence]：这一块要不要逐帧峰值置信度（D1 追踪器、共振峰的清浊判定、活力才用）。 */
     private fun runF0(x16: FloatArray, advance: Int = 0, confidence: Boolean = false): FloatArray {
         val core = pitchCore ?: throw NativeEngineException("音高会话未建立")
+        // 已经坏了、下一个还没换上：这一块直接补静音，不拿它再算一遍。
+        if (core === pitchLeaving) throw NativeEngineException("${core.core.label} 算不出来，正在换")
         return try {
             core.run(x16, advance, confidence, acoustic.fcpeThreshold).also { hz ->
                 check(hz.isNotEmpty() && hz.all { it.isFinite() && it >= 0f }) { "基频输出无效" }
             }
         } catch (t: Throwable) {
-            pitchBroke(core, t)
-            throw t
+            if (running && config.purpose == GeneratorPurpose.OFFLINE) {
+                replacePitchHere(core, t)
+                runF0(x16, advance, confidence)
+            } else {
+                pitchBroke(core, t)
+                throw t
+            }
         }
     }
 

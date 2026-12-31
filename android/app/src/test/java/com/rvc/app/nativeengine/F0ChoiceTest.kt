@@ -120,9 +120,9 @@ class F0ChoiceTest {
         tried.clear()
         assertEquals(RMVPE, open(bad = emptySet()).value)
         assertEquals(listOf(RMVPE), tried)
-        ladder.broke(RMVPE)
+        ladder.broke(RMVPE, IllegalStateException("RMVPE 算不出来"))
         tried.clear()
-        assertThrows(Gone::class.java) { open(bad = emptySet()) }
+        assertEquals("装着、只是坏了：不能说成没有文件", "RMVPE 算不出来", assertThrows(Gone::class.java) { open(bad = emptySet()) }.message)
         assertTrue("都坏了就停下来，不死循环", tried.isEmpty())
         assertEquals("重新开始变声：从头再试", ASTRA, PitchLadder(ladder.order).open(find = shelf::get, none = { Gone(it) }) { core, _ -> core }.value)
     }
@@ -167,6 +167,19 @@ class F0ChoiceTest {
         assertEquals("全坏了也不给空名单", listOf(FCPE), plan.carriedOn(FCPE, F0Core.entries.toSet()).order)
         assertEquals("旧调用只给编号", listOf(FCPE, RMVPE, ASTRA), F0Choice.chain(FCPE, null))
         assertThrows(IllegalArgumentException::class.java) { NativeEngineConfig(File("role"), f0Kind = 3) }
+    }
+
+    /** 声音通了以后说的那句，说的是真正在用的；计划算完以后又往下换过也不会说错。 */
+    @Test fun theNoticeNamesTheModelReallyInUse() {
+        val all = setOf(ASTRA, FCPE, RMVPE)
+        val asked = F0Choice.plan(ASTRA, 6, all)
+        assertNull("用上了就不吭声", asked.noticeFor(ASTRA))
+        assertNull("引擎还没起来", asked.noticeFor(null))
+        assertEquals("装着却没用上", "本次使用 FCPE · AstraF0 用不了", asked.noticeFor(FCPE))
+        val missing = F0Choice.plan(ASTRA, 6, setOf(FCPE, RMVPE))
+        assertEquals("本次使用 FCPE · AstraF0 未安装", missing.noticeFor(FCPE))
+        assertEquals("FCPE 启动时也不行，换到了 RMVPE", "本次使用 RMVPE · AstraF0 未安装", missing.noticeFor(RMVPE))
+        for (core in F0Core.entries) assertNull("自动的不打扰", F0Choice.plan(null, 6, all, astraFirst = true).noticeFor(core))
     }
 
     // ===== 试跑 =====

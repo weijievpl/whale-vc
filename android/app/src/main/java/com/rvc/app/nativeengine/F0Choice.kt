@@ -41,6 +41,14 @@ data class F0Plan(val requested: F0Core?, val order: List<F0Core>, val candidate
 
     /** 用户点名要的没用上，得说一声；自动换来换去的不打扰。 */
     val notice: String? get() = reason.takeIf { requested != null && effective != null && effective != requested }
+
+    /** 声音通了以后说的那句，按真正在用的 [inUse] 说：启动时可能又往下换过，不能还说计划里的那个。 */
+    fun noticeFor(inUse: F0Core?): String? {
+        val asked = requested ?: return null
+        if (inUse == null || inUse == asked) return null
+        if (inUse == effective) return reason
+        return F0Choice.switched(inUse, if (effective == asked) "${asked.label} 用不了" else reason.substringAfter(" · "))
+    }
 }
 
 /**
@@ -116,31 +124,31 @@ internal object F0Choice {
  */
 internal class PitchLadder(val order: List<F0Core>) {
     private val failed = ConcurrentHashMap.newKeySet<F0Core>()
+    @Volatile private var lastWhy: Throwable? = null
     val broken: Set<F0Core> get() = failed
 
-    fun broke(core: F0Core) {
+    fun broke(core: F0Core, why: Throwable? = null) {
+        if (why != null) lastWhy = why
         failed += core
     }
 
     /** [skipped]：排在它前面、这一回没打开的第一个。 */
     class Opened<S>(val value: S, val skipped: F0Core?)
 
-    /** [among] 里第一个手机里有（[find]）、又开得起来（[load]）的。一个都没有就抛 [none]，带上最后一次没打开的原因。 */
+    /** [among] 里第一个手机里有（[find]）、又开得起来（[load]）的。一个都没有就抛 [none]，带上最后一次坏掉的原因；从来没坏过、只是没装，原因是 null。 */
     fun <S : Any> open(among: List<F0Core> = order, find: (F0Core) -> File?, none: (Throwable?) -> Throwable, load: (F0Core, File) -> S): Opened<S> {
         var skipped: F0Core? = null
-        var cause: Throwable? = null
         for (core in among) {
             if (core in failed) continue
             val file = find(core) ?: continue
             try {
                 return Opened(load(core, file), skipped)
             } catch (t: Throwable) {
-                failed += core
+                broke(core, t)
                 skipped = skipped ?: core
-                cause = t
             }
         }
-        throw none(cause)
+        throw none(lastWhy)
     }
 
     /** 跟不上时值得试的：比 [than] 小的才可能更省力。[sizeOf] 是 null 说明手机里没有。 */

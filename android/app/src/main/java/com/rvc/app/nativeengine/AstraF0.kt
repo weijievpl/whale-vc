@@ -191,6 +191,8 @@ internal class AstraPitch(private val net: AstraNet) {
                 for (m in 0 until AstraF0.MELS) mel[m * AstraF0.FRAMES + c] = all[m * total + j]
             }
             net.run(mel, logits)
+            // 只取中间的，两头也得是正常数字：有一格不对，这一窗就不可信。
+            for (v in logits) if (!v.isFinite()) throw IllegalStateException("AstraF0 有一窗的输出无效")
             for (f in 0 until min(CORE, total - start)) AstraDecode.row(logits, EDGE + f, out, peaks, start + f)
         }
         return out

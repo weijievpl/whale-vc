@@ -148,6 +148,7 @@ class AstraF0Test {
         for (bad in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
             val pitch = AstraPitch { _, logits -> logits.fill(-12f); logits[102 * AstraF0.BINS + 359] = bad }
             assertThrows(IllegalStateException::class.java) { pitch.window(FloatArray(16_320)) }
+            assertThrows("校准只取中间那几帧，两头坏了也不能信", IllegalStateException::class.java) { pitch.whole(FloatArray(16_320)) }
         }
     }
 

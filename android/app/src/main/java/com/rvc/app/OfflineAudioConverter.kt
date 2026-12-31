@@ -217,6 +217,11 @@ object OfflineAudioConverter {
             val outputs = ArrayBlockingQueue<FloatArray>(NativeRvcEngine.MAX_IN_FLIGHT)
             val permits = Semaphore(NativeRvcEngine.MAX_IN_FLIGHT - 1)
             val failedBlocks = AtomicInteger(0)
+            // T-218：音高模型一个都不能用了。后面只会是静音，停下来说明原因，旧的结果留着。
+            val pitchLost = java.util.concurrent.atomic.AtomicReference<Throwable>()
+            fun checkPitch() {
+                pitchLost.get()?.let { throw it }
+            }
             var submitted = 0L
             var received = 0L
 
@@ -237,6 +242,7 @@ object OfflineAudioConverter {
                     runCatching { post?.close() }
                     exited.countDown()
                 },
+                onPitchLost = { pitchLost.set(it) },
             )
             engine = e
             postRackHandedOff = true
@@ -284,6 +290,7 @@ object OfflineAudioConverter {
                 while (!permits.tryAcquire(100, TimeUnit.MILLISECONDS)) {
                     drain()
                     checkAbort(cancelFlag)
+                    checkPitch()
                     if (SystemClock.elapsedRealtime() > deadline) throw OfflinePrecisionPolicy.AttemptFailed(OfflinePrecisionPolicy.FailureKind.TIMEOUT, "手机太忙，转换超时了，请关掉几个应用再试")
                 }
                 val droppedBefore = e.dropped
@@ -294,6 +301,7 @@ object OfflineAudioConverter {
                 }
                 submitted++
                 drain()
+                checkPitch()
                 report("变声中")
             }
 
@@ -315,6 +323,7 @@ object OfflineAudioConverter {
             val deadline = SystemClock.elapsedRealtime() + OfflineRenderPlan.BLOCK_TIMEOUT_MS
             while (received < submitted) {
                 checkAbort(cancelFlag)
+                checkPitch()
                 val block = outputs.poll(100, TimeUnit.MILLISECONDS)
                 if (block != null) {
                     take(block)
@@ -323,6 +332,8 @@ object OfflineAudioConverter {
                     throw OfflinePrecisionPolicy.AttemptFailed(OfflinePrecisionPolicy.FailureKind.TIMEOUT, "手机太忙，转换超时了，请关掉几个应用再试")
                 }
             }
+            // 最后一块也收到了：它要是因为音高没了才是静音，这里已经知道。
+            checkPitch()
             onProgress(Progress("正在保存…", 0.99f, roleName))
             // 理论上逐点等长；万一少了（不应发生）补零，保证导出时长与原文件一致。
             val short = aligner.shortfall()

@@ -5779,6 +5779,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     _injectStats.value = "引擎未运行"
                     _engineStats.value = "未运行"
+                    // T-218：停了就不再说「正在用」，接着说下次会用哪个。
+                    _f0Backend.value = null
+                    _f0BackendReason.value = null
                     lastInj = AppAudioPreview.injectWritten
                     lastEng = AppAudioPreview.engineProduced
                     lastT = t

@@ -122,7 +122,7 @@ class ParallelF0Test {
             close.contains("f0Exec.awaitTermination(1, TimeUnit.SECONDS)"))
         assertEquals("停机两条路径都关音高线程", 2, Regex(Regex.escape("f0Exec.shutdownNow()")).findAll(engine).count())
         assertTrue("音高热切换仍在特征线程上换会话（此时音高线程空闲）",
-            engine.contains("featExec.submit(java.util.concurrent.Callable {\n                synchronized(f0SwapLock) {"))
+            engine.contains("featExec.submit(Runnable {\n                synchronized(f0SwapLock) {"))
         assertTrue(source("GlassSettingsScreen.kt").contains("InferenceSchedulePolicy.KEY_PARALLEL_F0, on"))
     }
 }
