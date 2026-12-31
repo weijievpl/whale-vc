@@ -29,6 +29,7 @@ object VitalityCurve {
  *
  * 以说话人自己的音高中位为中心，偏离多少就放大 [gain] 倍，然后只收一次软膝：中间一大段是直线，
  * 靠近边界才柔和地弯下来，渐近边界、永不越过。放大之后就是最终的移调后音高，C2 的压缩系数不再乘上去。
+ * 这里定的是该到哪里；音高猛跳时怎么走过去由 VitalityShaper 管，那一两帧可以比边界多出不到半个半音。
  */
 class VitalityPlan private constructor(
     val gain: Float,

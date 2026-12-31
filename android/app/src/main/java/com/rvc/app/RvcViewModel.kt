@@ -4030,11 +4030,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             withContext(kotlinx.coroutines.NonCancellable) {
                 rackSaves.withLock {
-                    // T-217：参数和「机架该换成什么」先落盘，再写机架；反过来的话，写到一半被杀就对不上了。
-                    val ok = withContext(Dispatchers.IO) {
-                        core.prefs.edit().commit()
-                        rackMemory.save(notes)
-                    }
+                    val ok = withContext(Dispatchers.IO) { ledger.before { rackMemory.save(notes) } }
                     if (ok) ledger.landed(upTo)
                     done(ok)
                 }
@@ -4054,8 +4050,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val vitality = com.rvc.app.audio.VitalityDesk(ledger, object : com.rvc.app.audio.VitalityDesk.Body {
         override val voice get() = _currentRoleId.value?.let { rackVoice(it) }
         override fun now() = currentTuning()
-        override val ownRack get() = rack.view.value.own
-        override val lasting get() = rackLasts()
+        override val own get() = rack.own?.let { com.rvc.app.audio.OwnRack(it.before) }
+        override val lasting get() = rack.view.value.remember
+        override fun save(rack: com.rvc.app.audio.RackMove) = persistParams(rack)
 
         override fun wear(t: com.rvc.app.audio.Tuning, rack: com.rvc.app.audio.RackMove) {
             _vitalityPlain.value = false
@@ -4065,9 +4062,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             moveRack(rack)
         }
     })
-
-    /** 机架的改动会不会存进手机。 */
-    private fun rackLasts(): Boolean = rack.view.value.let { it.remember && it.known }
 
     private fun moveRack(move: com.rvc.app.audio.RackMove) = when (move) {
         com.rvc.app.audio.RackMove.Keep -> Unit
@@ -4084,6 +4078,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     internal fun pickVitality(preset: com.rvc.app.audio.VitalityPreset?) = if (preset == null) vitality.close() else vitality.pick(preset)
     internal fun dragVitality(strength: Int) = vitality.drag(strength)
     internal fun settleVitality() = vitality.settle()
+
+    /** 「为此音色记住」。打开时，身上那一整套连同共振峰、活力一起记。 */
+    internal fun rememberRack(on: Boolean) {
+        if (on) vitality.keep()
+        rack.setRemember(on)
+    }
 
     internal fun hearPlainPitch(on: Boolean) {
         _vitalityPlain.value = on && AppAudioPreview.isRunning()
@@ -4560,7 +4560,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         paramPrefKey(mid, VoiceParamText.INDEX_RATE_KEY)?.let { e.putString(it, _debugIdx.value) }
         paramPrefKey(mid, "prot")?.let { e.putString(it, _debugProt.value) }
         // 共振峰、它的补偿方式、活力和「套着哪一套」归账本存。
-        ledger.save(e, mid, currentTuning(), if (rackLasts()) rack else com.rvc.app.audio.RackMove.Keep)
+        ledger.save(e, mid, currentTuning(), rack)
         e.apply()
     }
 
@@ -4583,7 +4583,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         formantExact = kept.exact
         _vitality.value = kept.vitality
         _vitalityPlain.value = false
-        ledger.unfinished(mid)?.let(::moveRack)
+        if (rackVoice(mid).weights != null) ledger.unfinished(mid)?.let(::moveRack)
         // 检索率与包络只认新键；没有新键时用模型声学名片的默认值（通用模型与此前一致：0.30 / 1.00）。
         // 【声学 C2】角色模型高还原、全音域模型高自然替身，见 ModelVoiceCard；只填没有手动记录的项。
         val kind = modelKind(mid)

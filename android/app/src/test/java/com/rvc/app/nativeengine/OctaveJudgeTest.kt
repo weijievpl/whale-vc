@@ -232,7 +232,7 @@ class OctaveJudgeTest {
         val feature = engine.substringAfter("fun submitHop(").substringAfter("featExec.execute {").substringBefore("synExec.execute {")
         assertTrue("音高和裁决听的是同一个窗口", feature.contains("val out = runF0(a16, f0Advance") &&
             feature.contains("f0Refiner.refine(f0, id, config.tier.block, config.tier.emittedStart, if (acoustic.octaveEar) a16 else null)"))
-        assertTrue("第 i 帧的中心在第 (i + 1) × 160 个样本", feature.contains("for (i in 0 until T) f0[i] = f0All[minOf(i + 1, f0All.size - 1)]"))
+        assertTrue("第 i 帧的中心在第 (i + 1) × 160 个样本", feature.contains("pitchTrack.fill(f0All, ") && F0Track(2).also { it.fill(floatArrayOf(1f, 2f, 3f), FloatArray(0), 0, 0.03f, 0) }.hz.contentEquals(floatArrayOf(2f, 3f)))
         assertTrue(engine.contains("octaveEar = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_OCTAVE_EAR, true)"))
         val settings = File("src/main/java/com/rvc/app/GlassSettingsScreen.kt").readText().replace("\r\n", "\n")
         assertTrue(settings.substringAfter("private fun AcousticTuningSwitches()").contains("AcousticTuning.KEY_OCTAVE_EAR, on"))

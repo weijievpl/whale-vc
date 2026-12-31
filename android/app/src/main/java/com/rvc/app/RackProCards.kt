@@ -375,7 +375,7 @@ internal fun RackMemoryCard(vm: RvcViewModel, name: String, view: State<RackView
     val meta by vm.roleMeta.collectAsStateWithLifecycle()
     val undo = v.undo?.takeIf { it.spot == RackSpot.VOICE }
     WhaleGroup {
-        WhaleSwitchRow("为此音色记住", checked = v.remember && v.known, onCheckedChange = vm.rack::setRemember, note = RackWords.remembering(v, name), enabled = v.known)
+        WhaleSwitchRow("为此音色记住", checked = v.remember && v.known, onCheckedChange = vm::rememberRack, note = RackWords.remembering(v, name), enabled = v.known)
         WhaleSwitchRow("自动匹配", checked = v.auto, onCheckedChange = vm.rack::setAuto, note = RackWords.matching(v, name, meta[v.voice]?.tags.orEmpty()))
         when {
             undo != null -> WhaleRow(undo.text, note = "5 秒内可以撤销", value = "撤销", onClick = hand::undo, last = !v.unsaved)

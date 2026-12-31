@@ -212,7 +212,8 @@ internal object FormantVoicing {
         var voiced = false
         val from = (start - ENTER_FRAMES).coerceAtLeast(0)
         for (i in from until start + n) {
-            val c = confidence?.getOrNull(i) ?: Float.NaN
+            // 不用 getOrNull：它把每个数都包成对象，每块要多出上百个。
+            val c = if (confidence != null && i < confidence.size) confidence[i] else Float.NaN
             val basic = f0Refined[i] > 0f && f0Raw[i] > 0f &&
                 lowEnergy?.getOrNull(i) != true && whisper?.getOrNull(i) != true && c.isFinite()
             if (!basic || c <= thr) {

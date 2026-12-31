@@ -68,27 +68,34 @@ internal class VitalityDesk(private val ledger: TuningLedger, private val body: 
         val voice: RackVoice?
         fun now(): Tuning
 
-        /** 它有没有自己的一份机架。 */
-        val ownRack: Boolean
+        /** 它自己的那台机架；跟着默认走是 null。 */
+        val own: OwnRack?
 
-        /** 机架的改动会不会记进手机。 */
+        /** 「为此音色记住」开着没有。 */
         val lasting: Boolean
 
         /** 整套换上：账和参数一次写完，正在变声就当场交过去。 */
         fun wear(t: Tuning, rack: RackMove)
+
+        /** 参数照现在的样子再存一次，听到的不变。[rack] = 机架接着要存成什么。 */
+        fun save(rack: RackMove)
     }
 
+    /** 音色列表还没读出来时不换也不撤：认不出是哪个模型，记了也不作数。 */
+    private val voice: RackVoice? get() = body.voice?.takeIf { it.weights != null }
+    private fun lasting(voice: RackVoice) = body.lasting && !voice.weights.isNullOrEmpty()
+
     fun pick(preset: VitalityPreset) {
-        val voice = body.voice ?: return
+        val voice = voice ?: return
         val now = body.now()
         val worn = ledger.worn(voice.id)
-        val bare = (worn?.without(now, body.ownRack) ?: TuningWorn.Bare(now, body.ownRack, rackMoved = false)).let { it.copy(tuning = it.tuning.copy(vitality = 0)) }
+        val bare = (worn?.without(now, body.own) ?: TuningWorn.Bare(now, body.own, rackMoved = false)).let { it.copy(tuning = it.tuning.copy(vitality = 0)) }
         val base = bare.tuning
         val next = base.copy(
             formant = preset.formant, formantExact = true, vitality = preset.strength, rack = preset.rack(base.rack),
         )
-        ledger.put(voice.id, preset.name, voice, bare, next, body.lasting && !voice.weights.isNullOrEmpty())
-        body.wear(next, RackMove.Wear(next.rack, base.rack.takeIf { bare.ownRack }))
+        ledger.put(voice.id, preset.name, voice.weights.orEmpty(), bare, next, lasting(voice))
+        body.wear(next, RackMove.Wear(next.rack, base.rack.takeIf { bare.own != null }))
     }
 
     /** 拖着滑杆：只变起伏，共振峰和机架不动。 */
@@ -104,16 +111,23 @@ internal class VitalityDesk(private val ledger: TuningLedger, private val body: 
 
     /** 关闭：还归档位管的几项回到套之前，自己后来动过的留着。 */
     fun close() {
-        val voice = body.voice ?: return
+        val voice = voice ?: return
         val now = body.now()
         val worn = ledger.worn(voice.id)
         if (worn == null) {
             if (now.vitality != 0) body.wear(now.copy(vitality = 0), RackMove.Keep)
             return
         }
-        val bare = worn.without(now, body.ownRack)
-        ledger.drop(voice.id)
-        body.wear(bare.tuning.copy(vitality = 0), bare.move)
+        val bare = worn.without(now, body.own)
+        val left = bare.tuning.copy(vitality = 0)
+        ledger.drop(voice.id, left, lasting(voice))
+        body.wear(left, bare.move)
+    }
+
+    /** 「为此音色记住」要打开了：只用到关掉应用的那一套先记下来，机架随后就存。 */
+    fun keep() {
+        val voice = voice?.takeIf { !it.weights.isNullOrEmpty() } ?: return
+        if (ledger.keep(voice.id)) body.save(body.own?.let { RackMove.Wear(body.now().rack, it.before) } ?: RackMove.Follow)
     }
 
     /** 现在是哪一档；拖到了别的地方返回 null，界面写「自定义」。 */

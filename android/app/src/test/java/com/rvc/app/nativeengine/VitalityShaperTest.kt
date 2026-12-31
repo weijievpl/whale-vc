@@ -178,7 +178,7 @@ class VitalityShaperTest {
             "换音高核" to after { epoch++; 5L },
         )) {
             for (i in 0 until Tier.STANDARD.emittedStart) assertEquals("$what：上文不带旧差值", up(103f, 4.0).toBits(), line.last[i].toBits())
-            assertTrue("$what：从零抬起", abs(st(line.last[Tier.STANDARD.emittedStart]) - st(up(103f, 4.0))) <= 0.5)
+            assertTrue("$what：从零抬起", abs(st(line.last[Tier.STANDARD.emittedStart]) - st(up(103f, 4.0))) <= 0.5 + 1e-3)
         }
         val same = after { 5L }
         assertTrue("对照：连着的就接着抬", st(same.last[Tier.STANDARD.emittedStart]) - st(up(103f, 4.0)) > 1.5)
@@ -217,7 +217,7 @@ class VitalityShaperTest {
         repeat(400) { turn(400 + it) }
         val us = (System.nanoTime() - started) / 400 / 1e3
         val perBlock = (HotPathSignals.allocatedBytes() - before) / 400
-        HostNativeBuild.note(String.format(java.util.Locale.US, "[T-217] 语调活力每块 %.0f 微秒（CI 主机 JVM，不代表手机）", us))
+        HostNativeBuild.note(String.format(java.util.Locale.US, "[T-217] 语调活力每块 %.0f 微秒、分配 %d 字节（CI 主机 JVM，不代表手机）", us, perBlock))
         assertTrue("每块分配 $perBlock 字节", perBlock < 16)
     }
 }

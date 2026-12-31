@@ -30,6 +30,9 @@ class VitalityDeskTest {
 
         /** false = 写机架文件之前应用就没了。 */
         var rackWrites = true
+
+        /** 不是 null：机架文件排着队写，一次写一个。 */
+        var queue: MutableList<() -> Unit>? = null
         fun app(voice: RackVoice) = App(this).also { it.open(voice) }
     }
 
@@ -38,11 +41,12 @@ class VitalityDeskTest {
         val ledger = TuningLedger(phone.prefs)
         val rack = RackDesk(phone.prefs, null) { notes, done ->
             val upTo = ledger.revision
-            if (phone.rackWrites) {
-                phone.racks = notes
-                ledger.landed(upTo)
+            val write = {
+                val ok = ledger.before { phone.rackWrites.also { if (it) phone.racks = notes } }
+                if (ok) ledger.landed(upTo)
+                done(ok)
             }
-            done(phone.rackWrites)
+            phone.queue?.add(write) ?: write()
         }.also { it.load(phone.racks) }
         val desk = VitalityDesk(ledger, this)
         override var voice: RackVoice? = null
@@ -52,8 +56,8 @@ class VitalityDeskTest {
         var published = 0
 
         override fun now() = held.copy(rack = rack.view.value.settled)
-        override val ownRack get() = rack.view.value.own
-        override val lasting get() = rack.view.value.let { it.remember && it.known }
+        override val own get() = rack.own?.let { OwnRack(it.before) }
+        override val lasting get() = rack.view.value.remember
 
         override fun wear(t: Tuning, rack: RackMove) {
             held = t
@@ -75,8 +79,13 @@ class VitalityDeskTest {
             save(RackMove.Keep)
         }
 
-        private fun save(move: RackMove) =
-            phone.prefs.edit().also { ledger.save(it, voice!!.id, now(), if (lasting) move else RackMove.Keep) }.apply()
+        /** 「为此音色记住」。 */
+        fun remember(on: Boolean) {
+            if (on) desk.keep()
+            rack.setRemember(on)
+        }
+
+        override fun save(rack: RackMove) = phone.prefs.edit().also { ledger.save(it, voice!!.id, now(), rack) }.apply()
 
         private fun move(move: RackMove) = when (move) {
             RackMove.Keep -> Unit
@@ -274,7 +283,7 @@ class VitalityDeskTest {
         val app = phone.app(a)
         app.formant(0.4f)
         val before = app.now()
-        app.rack.setRemember(false)
+        app.remember(false)
         app.desk.pick(VitalityPreset.GIRL)
         app.open(b)
         app.open(a)
@@ -286,6 +295,113 @@ class VitalityDeskTest {
         val unknown = RackVoice("u", emptySet())
         phone.app(unknown).desk.pick(VitalityPreset.SASSY)
         assertEquals(0, phone.app(unknown).now().vitality)
+    }
+
+    /** 关着「记住」撤掉的、换掉的，重启都不算；手机里记着的那一整套还是好好的。 */
+    @Test fun notRememberingLeavesTheSavedSetWhole() {
+        val phone = Phone()
+        val app = phone.app(a)
+        app.rack.edit { it.bass(3f) }
+        val bare = app.now()
+        app.desk.pick(VitalityPreset.GIRL)
+        app.remember(false)
+        app.desk.close()
+        assertEquals("这次里撤干净了", bare, app.now())
+        phone.app(a).wears(VitalityPreset.GIRL)
+        app.desk.pick(VitalityPreset.SASSY)
+        app.rack.edit { it.bass(-6f) }
+        app.formant(0.2f)
+        app.desk.close()
+        assertEquals("亲手动过的两样留着", listOf(0.2f, -6f), listOf(app.now().formant, app.now().rack.eqGains[0]))
+        val again = phone.app(a)
+        again.wears(VitalityPreset.GIRL)
+        again.desk.close()
+        assertEquals(bare, again.now())
+
+        // 本来跟着默认走的，关着「记住」也撤得回默认。
+        val other = phone.app(b)
+        val plain = other.now()
+        other.desk.pick(VitalityPreset.GIRL)
+        other.remember(false)
+        other.desk.close()
+        assertEquals(plain, other.now())
+        phone.app(b).wears(VitalityPreset.GIRL)
+        other.remember(true)
+        assertFalse("记的是「跟着默认走」，不是一份一样的", other.rack.view.value.own)
+        assertEquals(plain, phone.app(b).now())
+        assertFalse(phone.app(b).rack.view.value.own)
+    }
+
+    /** 先套上、后打开「记住」：共振峰、活力、机架和退路一起记。 */
+    @Test fun turningRememberOnKeepsTheWholeSet() {
+        val phone = Phone()
+        val app = phone.app(a)
+        app.formant(0.3f)
+        val bare = app.now()
+        app.remember(false)
+        app.desk.pick(VitalityPreset.GIRL)
+        app.remember(true)
+        val again = phone.app(a)
+        again.wears(VitalityPreset.GIRL)
+        again.desk.close()
+        assertEquals(bare, again.now())
+        assertFalse(again.rack.view.value.own)
+        // 拨来拨去、什么都没套过：什么也不发生。
+        again.remember(false)
+        again.remember(true)
+        assertEquals(bare, phone.app(a).now())
+    }
+
+    /** 套之前就开着「去闷」：撤回去以后，关掉它还能回到更早的那一台。 */
+    @Test fun theWayOutOfClearSurvivesAPreset() {
+        val phone = Phone()
+        val app = phone.app(a)
+        app.rack.edit { it.bass(5f) }
+        val mine = app.now().rack
+        app.rack.clear(true)
+        val clear = app.now().rack
+        app.desk.pick(VitalityPreset.GIRL)
+        val again = phone.app(a)
+        phone.rackWrites = false
+        again.desk.close()
+        phone.rackWrites = true
+        val last = phone.app(a)
+        assertEquals(clear, last.now().rack)
+        last.rack.clear(false)
+        assertEquals("中间还被杀过一次", mine, last.now().rack)
+    }
+
+    /** 两个音色都欠着账，机架文件排着队写：先写完的那一次，只能划掉它自己带着的。 */
+    @Test fun oneSaveOnlySettlesWhatItCarried() {
+        val phone = Phone()
+        phone.rackWrites = false
+        phone.app(a).desk.pick(VitalityPreset.GIRL)
+        phone.app(b).desk.pick(VitalityPreset.SASSY)
+        phone.rackWrites = true
+        val queue = ArrayList<() -> Unit>()
+        phone.queue = queue
+        val app = phone.app(a)
+        app.open(b)
+        assertEquals("前提：排着两次", 2, queue.size)
+        queue.first()()
+        assertEquals(setOf("a"), phone.racks.keys)
+        phone.queue = null
+        phone.app(b).wears(VitalityPreset.SASSY)
+        phone.app(a).wears(VitalityPreset.GIRL)
+    }
+
+    /** 手机存不进偏好了：机架文件也不许先走一步。 */
+    @Test fun theRackNeverGetsAheadOfTheRest() {
+        val phone = Phone()
+        val app = phone.app(a)
+        app.rack.edit { it.bass(1f) }
+        val saved = phone.racks
+        phone.prefs.failWrites = true
+        app.desk.pick(VitalityPreset.GIRL)
+        assertEquals(saved, phone.racks)
+        assertTrue("界面上看得到没存上", app.rack.view.value.unsaved)
+        phone.prefs.failWrites = false
+        assertNull(phone.app(a).picked)
     }
 
     @Test fun deletingAVoiceLeavesNothingWorn() {

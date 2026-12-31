@@ -29,8 +29,8 @@ class FittingPolicyTest {
     @Test fun aLookIsTheSameAgainWhenTheSlidersComeBack() {
         fun look(formant: Float, index: Float) = Look.of("a", 3, formant, index, 0.33f, 1f)
         assertEquals(look(0.3f, 0.7f), look(0.1f + 0.1f + 0.1f, 0.1f * 7))
-        assertEquals("拖回正中就是没调", look(0f, 0.3f), look(-0.04f, 0.3f))
-        assertTrue(look(0.3f, 0.7f) != look(0.4f, 0.7f))
+        assertEquals("拖回正中就是没调", look(0f, 0.3f), look(-0.004f, 0.3f))
+        assertTrue("一百分之一半音也算动过", look(0.3f, 0.7f) != look(0.31f, 0.7f))
         assertEquals(3f, look(0f, 0f).params().pitchShift, 0f)
         assertEquals(-1.5f, look(-1.5f, 0f).params().formantShift, 0f)
     }
