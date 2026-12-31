@@ -212,6 +212,11 @@ object AudioMixBus {
     fun captureVadInPlace(buffer:FloatArray,length:Int):Boolean=vad.process48kInPlace(buffer,length)
     fun captureRawResidual(raw: FloatArray, rawCount: Int, denoised: FloatArray, denoisedCount: Int, latencySamples: Int) =
         ambient.capturePair(raw, rawCount, denoised, denoisedCount, latencySamples)
+    /** T-220：播放线程上，伴奏和音效混进来之前，最后动一次人声的音量。[voiced] = false 时这一块没有人声。 */
+    fun interface VoiceGain {
+        fun treat(buffer: FloatArray, length: Int, voiced: Boolean)
+    }
+
     /** 上一块有没有变声（rvc-playback 独占）。 */
     private var hadVoice = false
     /** T-215，播放线程：正在放音效或者伴奏。这时不动人声的时间，免得和伴奏错开。 */
@@ -221,11 +226,13 @@ object AudioMixBus {
      * T-196：[voiced] 是 false 时没有引擎在出声（暂停、换引擎），环境音不许加进来：它是从麦克风来的，对方会听到你这边。
      * 音效和伴奏是用户自己放的，照常送出去。
      */
-    fun mixInPlace(buffer: FloatArray, length: Int, lagP50Ms:Long=this.lagP50Ms, voiced: Boolean = true) {
+    fun mixInPlace(buffer: FloatArray, length: Int, lagP50Ms:Long=this.lagP50Ms, voiced: Boolean = true, voiceGain: VoiceGain? = null) {
         this.lagP50Ms=lagP50Ms
         if (voiced) ambient.mixInPlace(buffer, length, lagP50Ms)
         else if (hadVoice) { ambient.restPlayback(); playbackLimiter.forget() }
         hadVoice = voiced
+        // T-220：到这里为止都是从麦克风来的声音（变声、环境音、混响尾巴），要压就一起压；后面的音效和伴奏不受影响。
+        voiceGain?.treat(buffer, length, voiced)
         soundboard.mixInPlace(buffer, length)
         vinyl?.mixInPlace(buffer, length)
         // 【声学 A1】−3dBFS 以下逐位透明的拐点限幅；开发者开关关闭时保留旧的全程 tanh 作对照。

@@ -67,6 +67,11 @@ class NativeModelStore(
     fun resolveAstraF0(filesDir: File): File? =
         candidates(filesDir).map { File(it, NativeBaseModels.Kind.ASTRAF0.targetName) }.firstOrNull { NativeBaseModels.isGenuine(it, NativeBaseModels.Kind.ASTRAF0) }
 
+    /** 防串麦用的比对模型。同样只认官方那一份。 */
+    fun resolveOwnerVoice(filesDir: File): File? = NativeBaseModels.Kind.OWNER_VOICE.let { kind ->
+        candidates(filesDir).map { File(it, kind.targetName) }.firstOrNull { NativeBaseModels.isGenuine(it, kind) }
+    }
+
     /** 只对大小、不算 SHA-256，给主线程上第一眼用；真要用之前还是得 [resolve]。 */
     fun glimpse(core: F0Core, filesDir: File): File? = if (core != F0Core.ASTRA) resolve(core, filesDir) else
         candidates(filesDir).map { File(it, core.kind.targetName) }.firstOrNull { it.isFile && it.length() == core.kind.size }

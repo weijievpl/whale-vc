@@ -1,6 +1,7 @@
 package com.rvc.app.nativeengine
 
 import com.rvc.app.SharedDownloader
+import com.rvc.app.ownvoice.CamPlusOrt
 import com.rvc.app.pthimport.ModelCheck
 import java.io.File
 import java.io.IOException
@@ -69,6 +70,12 @@ object NativeBaseModels {
             "914c3765b8bea770a9b4ea6ea5536b9f30f6e01a4d10ce45334211263b7566db",
             "astraf0.onnx", null,
             "MIT（KdaiP/AstraF0）", "AstraF0", release = "base-v2", exact = true, tried = true,
+        ),
+        OWNER_VOICE(
+            "speaker_gate_campplus.onnx", 12_286_064L,
+            "e2a2ec3670972e25a589dc1852c078b770414b9d7bd982dab21bab3ab7cac65d",
+            "speaker_gate_campplus_weightonly_int8.onnx", null,
+            "Apache-2.0（3D-Speaker CAM++）", "CAM++", release = "base-v2", exact = true, tried = true,
         );
 
         /** 自己的发布页、它的国内加速，最后才是原始地址。 */
@@ -140,7 +147,8 @@ object NativeBaseModels {
 
     /** 只有要求试算的才真的建会话，别的不花这个时间。 */
     private fun trialProblem(kind: Kind, file: File): String? =
-        if (kind.tried) runCatching { AstraOrt.fileProblem(file) }.getOrElse { it.message ?: "打不开" } else null
+        if (!kind.tried) null
+        else runCatching { if (kind == Kind.OWNER_VOICE) CamPlusOrt.fileProblem(file) else AstraOrt.fileProblem(file) }.getOrElse { it.message ?: "打不开" }
 
     /** 过了检查的 [ready] 顶替 [target]；顶替不成，旧的那份原样留着。 */
     private fun publish(ready: File, target: File) {

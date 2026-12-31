@@ -106,6 +106,8 @@ object AppAudioPreview {
         val exits = java.util.concurrent.ConcurrentHashMap<NativeRvcEngine, java.util.concurrent.CountDownLatch>()
         /** T-205：播放线程上的人声后级；null = 这一次用旧位置，或者不分前后级。 */
         @Volatile var rack: com.rvc.app.rack.RackStage? = null
+        /** T-220：「防串麦」的旁路挂在这里；没开时里面是空的。 */
+        val gate = com.rvc.app.ownvoice.GateSeat()
         /** 系统最近一次报的热状态：换上来的引擎要接着知道。 */
         @Volatile var thermalStatus = 0
         /** T-218：点名要的音高算法没用上，等声音通了说一声；启动途中说会被进度盖掉。 */
@@ -658,6 +660,7 @@ object AppAudioPreview {
                         appContext = context.applicationContext,
                         onWorkersExited = gone::countDown,
                         onIdleBlock = mark::idleNext,
+                        onHeard = mark::heardNext,
                         timeline = steps,
                         strain = pressure,
                         // 只在开始变声时试跑；中途换上来的要赶紧接上，不再花这几秒。
@@ -688,6 +691,7 @@ object AppAudioPreview {
                 // T-142：手机热不热由系统报，引擎据此先省算力；收到只记一个数。
                 thermalWatch = ThermalWatch.open(context) {
                     tripleSession.thermalStatus = it
+                    tripleSession.gate.thermal = it
                     (tripleSession.seat?.current ?: engineToPublish)?.onThermalStatus(it)
                 }
                 // T-116 P2-A1：启动要几秒，期间改过标签 / 声纹 / 参考音高的按最新快照补一次（更旧的修订会被忽略）。
@@ -1206,6 +1210,7 @@ object AppAudioPreview {
                     routeAudioManager = am
                     routeCallback = callback
                 }
+                com.rvc.app.ownvoice.OwnerGate.desk(context).attach(tripleSession.gate)
                 runTriplePipeline(
                     tripleSession, sid, rec, capSrc, openLocalRecord, track, oboeBridge, capIsFloat, rnn, rack,
                     core, context, onStatus, seat, failed,
@@ -1225,6 +1230,7 @@ object AppAudioPreview {
                 routeCallback?.let { cb -> runCatching { routeAudioManager?.unregisterAudioDeviceCallback(cb) } }
                 routeCallback = null
                 thermalWatch?.close()
+                tripleSession?.let { com.rvc.app.ownvoice.OwnerGate.desk(context).detach(it.gate) }
                 runCatching { localOutputSafety?.close() }
                 // 【v0.6.0 阶段 2】先停子线程并**有上限 join**，确认它们不再读 rec /
                 // 调 rnn·rack / 写 track·writeRvcOutput，之后才释放这些资源。
@@ -1481,6 +1487,8 @@ object AppAudioPreview {
             // 只统计「同一代注入开着」期间的连续全零（注入关闭 / 重建期间被系统静音的全零不计）。
             val inputDeadFuse = InputDeadFuse(SILENT_LIMIT)
             val freeze = FreezeWatch()
+            // T-220：录到的每个样本都有号，变声出来的每一段才查得到是哪一刻说的。
+            val captured = com.rvc.app.ownvoice.CaptureClock()
             var echoScore = 0
             var echoWarned = false
             var rackBad = 0
@@ -1596,6 +1604,7 @@ object AppAudioPreview {
                 shellPendingSinceMs = nowMs
                 inputDeadFuse.thawed()
                 sess.input.tear()
+                captured.broke()
             }
 
             try {
@@ -1738,7 +1747,7 @@ object AppAudioPreview {
                     // T-189：换过录音来源（远端和本机互换、重新打开），中间没录到的那一截要让后面知道。
                     val hearing: Any? = if (usingShellMic) shellReader else activeLocalRecRef.get()
                     if (hearing !== heardFrom) {
-                        if (heardFrom != null) sess.input.tear()
+                        if (heardFrom != null) { sess.input.tear(); captured.broke() }
                         heardFrom = hearing
                     }
                     var s = 0.0; var pk = 0.0
@@ -1803,9 +1812,14 @@ object AppAudioPreview {
                         core.logNative("[echo] 三线程模式检测到自激，已把本地播放音量降到 25%")
                         onStatus("检测到外放声音被麦克风录回（自激）。已自动降低播放音量。")
                     }
+                    // T-220：降噪和机架动手之前，抄一份原声给旁路。没开时不抄；它满了就丢这一块，从不等。
+                    val capturedTo = captured.took(n)
+                    sess.gate.line?.tap?.offer(captureBuf, 0, n, capturedTo)
                     val dspStartNs = System.nanoTime()
                     var block = captureBuf
                     var nproc = n
+                    // 降噪出来的声音比原声晚这么多个样本。
+                    var late = 0
                     var gtcrnApplied = false
                     val aiDenoise = AudioMixBus.gtcrnEnabled && n > 0 && !AudioMixBus.aiDenoiserRests(captureBuf, n)
                     if (aiDenoise) {
@@ -1814,6 +1828,7 @@ object AppAudioPreview {
                         if (AudioMixBus.processGtcrn(captureBuf, gtcrnOut, n)) {
                             val aiNs = System.nanoTime() - aiStartNs
                             block = gtcrnOut
+                            late = AudioMixBus.aiDenoiserLatency()
                             gtcrnApplied = true
                             rnnStale = true
                             AudioMixBus.captureRawResidual(rawCopy, n, gtcrnOut, n, AudioMixBus.aiDenoiserLatency())
@@ -1840,6 +1855,7 @@ object AppAudioPreview {
                         if (CaptureDenoiseDelivery.useDenoised(m)) {
                             AudioMixBus.captureRawResidual(rawCopy, n, rnnOut, m, RNNoiseDenoiser.LATENCY_SAMPLES)
                             block = rnnOut; nproc = m
+                            late = RNNoiseDenoiser.LATENCY_SAMPLES
                         }
                     } else if (front == FrontDenoiser.OFF) {
                         // 没有降噪就没有「被去掉的声音」：环境音照样往前走，只是全静音，不会把关掉前的那一小段来回重放。
@@ -1877,8 +1893,8 @@ object AppAudioPreview {
                     var off = 0
                     while (off < nproc) {
                         val chunk = minOf(INPUT_BLOCK, nproc - off)
-                        sess.input.offer(block, off, chunk)
                         off += chunk
+                        sess.input.offer(block, off - chunk, chunk, com.rvc.app.ownvoice.HeardAt.shift(capturedTo, off - nproc - late))
                     }
                     sess.wakeInput()
                 }
@@ -1949,6 +1965,11 @@ object AppAudioPreview {
             AudioTimelineTelemetry.shared.updateOboePath(sess.oboePath::describe)
             // T-215：积压趁停顿裁，有线时声卡少压一点；两样都只在这条线程上动。
             val catchUp = BacklogCatchUp(OUTPUT_RATE, PLAY_BLOCK)
+            // T-220：旁人说话时压低人声，全程只在这一处乘一次。
+            val ownerGain = com.rvc.app.ownvoice.OwnerGain(sess.gate)
+            val voiceGain = AudioMixBus.VoiceGain { buffer, length, voiced ->
+                if (voiced) ownerGain.process(buffer, length, sess.outlet.turn, sess.outlet.heard()) else ownerGain.hush()
+            }
             val slimmer = TrackSlimmer(sess.trackGauge.openedFrames, sess.trackGauge.burstFrames, OUTPUT_RATE)
             fun resizeTrack(frames: Int) {
                 if (frames <= 0) return
@@ -2026,7 +2047,7 @@ object AppAudioPreview {
                     if (held) catchUp.held() else catchUp.played(sess.outlet.skipped, ringUnderran)
                     sess.outlet.tell(catchUp)
                     slimmer.beat(ringUnderran)
-                    AudioMixBus.mixInPlace(playBuf, playBuf.size, seat.current?.lagP50Ms ?: 0L, voiced)
+                    AudioMixBus.mixInPlace(playBuf, playBuf.size, seat.current?.lagP50Ms ?: 0L, voiced, voiceGain)
                     // T-117：收录最终成品（零分配、不取锁）；回听时不收，免得静音把片段顶掉。
                     if (replaying) replayWriter.skip() else replayWriter.write(playBuf, playBuf.size)
                     val localGain = localOutputGain()
@@ -2227,6 +2248,7 @@ object AppAudioPreview {
                 var off = 0
                 while (off < n) {
                     off += hops.take(inferBuf, off, n)
+                    engine.heardTo(com.rvc.app.ownvoice.HeardAt.shift(sess.input.polledEnd, off - n))
                     // Use System.nanoTime() so submitHop and NativeRvcEngine share CLOCK_MONOTONIC
                     // (fixes -56 min boot-vs-monotonic clock skew after device sleep).
                     // 审查 B07：直传整段——引擎在 submitHop 内同步拷进历史窗口、异步闭包只用长度，返回后即可复写。

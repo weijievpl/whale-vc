@@ -560,6 +560,8 @@ class NativeRvcEngine(
     private val onVoice: ((String) -> Unit)? = null,
     /** T-215：接下来交给 [onOutput] 的这一段是停顿块，没有推理，送得比说话的早。同一条线程、紧挨着叫。 */
     private val onIdleBlock: (() -> Unit)? = null,
+    /** T-220：接下来交给 [onOutput] 的这一段，第一个样本对应哪一刻的录音。同一条线程、紧挨着叫。 */
+    private val onHeard: HeardListener? = null,
     /** T-218：识别音高的模型一个能用的都不剩了，变声没法继续。后台线程上叫，最多一次。 */
     private val onPitchLost: ((Throwable) -> Unit)? = null,
 ) {
@@ -2422,12 +2424,35 @@ class NativeRvcEngine(
     /** T-189：接下来的一段和前面的接不上了（录音缺了一截、换了麦克风）。和 [submitHop] 同一条线程调。 */
     fun captureBroken() = clock.broken()
 
+    /** T-220：见 [onHeard]。 */
+    fun interface HeardListener {
+        fun from(at: Long)
+    }
+
+    /** 下一次 [submitHop] 的那一段录到哪里为止。只由调 [submitHop] 的那条线程用。 */
+    private var nextHeardTo = com.rvc.app.ownvoice.HeardAt.NONE
+
+    /** T-220：紧挨着 [submitHop] 之前说一声，它的最后一个样本之后是录音位置 [at]。不关心的不用叫。 */
+    fun heardTo(at: Long) {
+        nextHeardTo = at
+    }
+
+    /**
+     * T-220：这一段录到 [heardTo] 为止时，出来的那一段是从哪一刻开始的：窗口末尾留着接缝和前瞻，再往前一整段；
+     * 接缝挪动了 [shift] 个样本就跟着挪。
+     */
+    private fun tellHeard(heardTo: Long, shift: Int) {
+        onHeard?.from(com.rvc.app.ownvoice.HeardAt.shift(heardTo, shift - (XF_FR + config.tier.ahead + config.tier.block) * UPP))
+    }
+
     /**
      * 每 hop 调一次（由 AppAudioPreview 的推理线程调，见 §3.2）。
      * @param pcm48 一 hop 的 float PCM @48k（长度 == tier.blockSamples；不足时调用方先补齐，不得传短块）。
      * @param tAvail 该 hop 凑齐的时刻（elapsedRealtimeNanos，用于 lag 统计）。
      */
     fun submitHop(pcm48: FloatArray, tAvail: Long) {
+        val heardTo = nextHeardTo
+        nextHeardTo = com.rvc.app.ownvoice.HeardAt.NONE
         if (!running) return
         require(pcm48.size == config.tier.blockSamples) { "submitHop 须整 hop 传入：${pcm48.size} != ${config.tier.blockSamples}" }
         // T-189：收不收得下都先记上，丢掉的那一段才会在时钟上留出空位。
@@ -2468,14 +2493,14 @@ class NativeRvcEngine(
                     // 【声学 A2】静音块不进 F0：下一块不再承接旧窗口的 F0。
                     f0Refiner.invalidate()
                     if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "native 块#$id 静音（${"%.0f".format(speechGate.peakDb)}dB < ${config.gateDb}）跳过推理 gate=$decision zeroTail=$zeroTail")
-                    emitSilence(block, tAvail, t0, id, tSubmitMono, clockSkewMs, AudioTimelineTelemetry.GATE_QUIET)
+                    emitSilence(block, tAvail, t0, id, tSubmitMono, clockSkewMs, AudioTimelineTelemetry.GATE_QUIET, heardTo)
                     return@execute
                 }
                 if (roomOnly) {
                     gated++
                     gatedRoom++
                     f0Refiner.invalidate()
-                    emitSilence(block, tAvail, t0, id, tSubmitMono, clockSkewMs, AudioTimelineTelemetry.GATE_ROOM)
+                    emitSilence(block, tAvail, t0, id, tSubmitMono, clockSkewMs, AudioTimelineTelemetry.GATE_ROOM, heardTo)
                     return@execute
                 }
                 val tH = System.nanoTime()
@@ -2687,7 +2712,7 @@ class NativeRvcEngine(
                         lastSynMs = (t2 - t1) / 1_000_000
                         val written = emit(
                             y, generator, seq = id, rmsMix = rmsMixEff, inputEnvelope = inputEnvelope, rateFrames = rateFrames, voicing = voicing,
-                            formantSt = formantSt, realVoice = realVoice,
+                            formantSt = formantSt, realVoice = realVoice, heardTo = heardTo,
                         )
                         routeSynth.delivered(generator.route, complete = written == config.tier.blockSamples)
                         val t3 = System.nanoTime()
@@ -2769,7 +2794,7 @@ class NativeRvcEngine(
                         // 本块已经写过环（之后的统计才出错）就不再补一块静音。
                         if (!routeSynth.hasOutput(id)) {
                             onStatus("合成失败：${t.message}（本块已补静音）")
-                            emit(FloatArray(config.tier.len * GeneratorOutputRate.samplesPerFrame(generatorAtFeature.outputSampleRate)), generatorAtFeature, seq = id, applyHotSwapTransition = false)
+                            emit(FloatArray(config.tier.len * GeneratorOutputRate.samplesPerFrame(generatorAtFeature.outputSampleRate)), generatorAtFeature, seq = id, applyHotSwapTransition = false, heardTo = heardTo)
                         }
                         val tErr = System.nanoTime()
                         telemetry?.recordBlock(
@@ -2822,7 +2847,7 @@ class NativeRvcEngine(
                     Log.e(TAG, "native 特征失败", t)
                     onStatus("特征失败：${t.message}（本块已补静音）")
                     // 只有合成任务尚未入队时才由这里补静音；已入队时名额归合成任务的 finally 释放。
-                    if (!synEnqueued) emitSilence(block, tAvail, System.nanoTime(), id, tSubmitMono, clockSkewMs, AudioTimelineTelemetry.GATE_ERROR)
+                    if (!synEnqueued) emitSilence(block, tAvail, System.nanoTime(), id, tSubmitMono, clockSkewMs, AudioTimelineTelemetry.GATE_ERROR, heardTo)
                 }
             }
             }
@@ -2979,6 +3004,8 @@ class NativeRvcEngine(
         voicing: FloatArray? = null,
         /** T-134 ①：与本块同一段时间的麦克风声（见 [UvbBlend.capture]）；null = 不混。 */
         realVoice: FloatArray? = null,
+        /** T-220：这一段录到哪里为止。 */
+        heardTo: Long = com.rvc.app.ownvoice.HeardAt.NONE,
     ): Int {
         if (!running) return 0
         if (generator !== voiceHeard && generator === activeGenerator) {
@@ -3055,6 +3082,7 @@ class NativeRvcEngine(
             // 【声学 B1】后级机架：EQ / 压缩 / 混响 / 限幅作用在变声后的声音上（合成线程，原生零分配；没有后级时直通）。
             if (detachedPostRack != null) detachedPostRack.processInPlace(output, output.size) else com.rvc.app.EchidnaRack.processPost(output, output.size)
         }
+        tellHeard(heardTo, spliced.shift)
         return if (routeSynth.claim(seq)) onOutput(output) else 0
     }
 
@@ -3090,6 +3118,7 @@ class NativeRvcEngine(
         tSubmitMono: Long = t0,
         clockSkewMs: Int = 0,
         gateCode: Int = AudioTimelineTelemetry.GATE_QUIET,
+        heardTo: Long = com.rvc.app.ownvoice.HeardAt.NONE,
     ) {
         try {
             synExec.execute {
@@ -3115,6 +3144,7 @@ class NativeRvcEngine(
                     if (detachedPostRack != null) detachedPostRack.processInPlace(output, output.size) else com.rvc.app.EchidnaRack.processPost(output, output.size)
                     rememberOutputTail(output)
                     onIdleBlock?.invoke()
+                    tellHeard(heardTo, shift = 0)
                     val sent = if (routeSynth.claim(seq)) onOutput(output) else 0
                     val t3 = System.nanoTime()
                     val lag = (t3 - tAvail) / 1_000_000

@@ -36,6 +36,8 @@ internal class VoiceOutlet(private val ring: OutputSpscRing, private val clock: 
     private var total = 0L
     @Volatile private var arrivals = 0
     private var told = 0
+    /** T-220：环里每一段是哪一刻录到的话变来的。 */
+    private val spans = com.rvc.app.ownvoice.HeardSpans()
 
     // 以下只归播放线程。
     /** T-205：[read] 上一次取到的这一块，属于第几回、第一个样本是写进环里的第几个。 */
@@ -69,6 +71,8 @@ internal class VoiceOutlet(private val ring: OutputSpscRing, private val clock: 
         }
         // 作废的旧话还占着环，但不会再播，不算库存。取数到写进去之间播放线程可能刚好取走一拍，所以最多偏大 20 毫秒。
         val before = (ring.written() - maxOf(ring.consumed(), fence)).coerceAtLeast(0L).toInt()
+        // 先记再写：播放线程看得到声音的时候，一定也查得到它的来处。只收下一截也没关系，下一段从真正的位置重新记。
+        spans.put(ring.written(), mark?.takeHeard() ?: com.rvc.app.ownvoice.HeardAt.NONE)
         val accepted = ring.write(samples)
         mark?.set(before, accepted)
         total += samples.size
@@ -129,6 +133,9 @@ internal class VoiceOutlet(private val ring: OutputSpscRing, private val clock: 
         return true
     }
 
+    /** T-220，播放线程：上一次 [read] 或 [hold] 的第一个样本，是哪一刻录到的话；对不上就是 HeardAt.NONE。 */
+    fun heard(): Long = spans.find(position)
+
     /** T-215，播放线程：接下来 [count] 个样本都确认没有声音。正等着新引擎开口时不算。 */
     fun quietAhead(count: Int, peak: Float): Boolean = handovers == turn && !waiting && ring.quietAhead(count, peak)
 
@@ -154,11 +161,19 @@ internal class VoiceOutlet(private val ring: OutputSpscRing, private val clock: 
             private set
 
         private var idle = false
+        private var heard = com.rvc.app.ownvoice.HeardAt.NONE
 
         /** 接下来写的这一段是停顿块：没有推理，送得比说话的早。只管一次。 */
         fun idleNext() {
             idle = true
         }
+
+        /** T-220：接下来写的这一段，第一个样本是从录音位置 [at] 来的。只管一次。 */
+        fun heardNext(at: Long) {
+            heard = at
+        }
+
+        internal fun takeHeard(): Long = heard.also { heard = com.rvc.app.ownvoice.HeardAt.NONE }
 
         internal fun takeIdle(): Boolean = idle.also { idle = false }
 
@@ -169,6 +184,7 @@ internal class VoiceOutlet(private val ring: OutputSpscRing, private val clock: 
 
         internal fun clear() {
             idle = false
+            heard = com.rvc.app.ownvoice.HeardAt.NONE
             before = NONE
             after = NONE
         }
