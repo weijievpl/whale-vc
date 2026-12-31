@@ -296,6 +296,11 @@ class NativeDecoderTest {
         assertNull(DecoderPack.open(half))
     }
 
+    // 临时
+    @Test fun compareWithTheOldKernels() {
+        HostNativeBuild.note("[T-216] 对照\n" + HostNativeBuild.compareWithBefore())
+    }
+
     @Test fun theDecoderPassesTheMemoryAndThreadCheckers() {
         val (exit, log) = HostNativeBuild.runSanitizedDecoderSelfTest()
         HostNativeBuild.note("[T-189] 声码器自测（退出码 $exit）：\n$log")

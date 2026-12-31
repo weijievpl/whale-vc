@@ -129,6 +129,23 @@ internal object HostNativeBuild {
         return run(fixedLayout() + program.absolutePath + "crew", 180)
     }
 
+    private fun decoderBench(): File = outFile("whale_decoder_bench").also {
+        if (!it.exists()) compile(shippedFlags + listOf("-DWHALE_COUNT_STEPS", "-pthread", decoderSelfTest.path) + decoderSources, it)
+    }
+
+    /** T-216：真实通道数下，半精度差多少、几次向量运算、全精度单线程多久。 */
+    fun runDecoderBench(): Pair<Int, String> = run(listOf(decoderBench().absolutePath, "bench"), 300)
+
+    // 临时：和改之前的内核在同一台机器上轮流比，合入前删。
+    fun compareWithBefore(): String {
+        val dir = appFile("src/test/cpp/before")
+        val before = outFile("whale_decoder_bench_before")
+        compile(shippedFlags + listOf("-DWHALE_COUNT_STEPS", "-pthread") + listOf("whale_decoder_selftest.cpp", "whale_decoder.cpp", "whale_decoder_soft_half.cpp").map { File(dir, it).path }, before)
+        return listOf("bench", "time", "time", "time").joinToString("\n") { mode ->
+            "改前 $mode\n" + run(listOf(before.absolutePath, mode), 300).second + "改后 $mode\n" + run(listOf(decoderBench().absolutePath, mode), 300).second
+        }
+    }
+
     /** T-205：同上，播放线程上的人声后级。 */
     fun runSanitizedRackProSelfTest(): Pair<Int, String> = runSanitized("whale_rack_pro_selftest", listOf(rackProSelfTest.path))
 

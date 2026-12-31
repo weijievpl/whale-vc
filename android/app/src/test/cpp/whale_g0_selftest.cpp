@@ -50,6 +50,8 @@ struct SoftHalfLanes {
     static Vec fms(Vec sum, Vec a, Vec b) { return cut(sum - a * b); }
     template <int Lane>
     static Vec fmaLane(Vec sum, Vec a, Vec b) { return cut(sum + a * F::splat(b[Lane])); }
+    template <int Lane>
+    static Vec mulLane(Vec a, Vec b) { return cut(a * F::splat(b[Lane])); }
 };
 
 void require(bool ok, const char* what) {

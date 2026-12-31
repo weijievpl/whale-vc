@@ -6,6 +6,7 @@
 // 带参数 crew 时只跑多线程那部分，由 ThreadSanitizer 盯着。
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -470,6 +471,58 @@ void breathFollowsTheClock() {
     whale_decoder::close(d);
 }
 
+#if defined(WHALE_COUNT_STEPS)
+
+}  // namespace
+extern long long whaleArithmetic;
+extern long long whaleMemory;
+namespace {
+
+Shape real(int rate, std::initializer_list<whale_decoder::StageShape> stages) {
+    Shape s{rate, 192, 512, 0, {}, 10};
+    for (const auto& stage : stages) s.stage[s.stages++] = stage;
+    return s;
+}
+
+/**
+ * T-216：五种结构、真实的通道数，各解 0.1 秒：半精度比全精度差多少、一共几次向量运算、全精度单线程要多久。
+ * 通道一多，几百个数连着加的舍入才显出来，上面那些小结构看不到。
+ */
+void bench(bool timeOnly) {
+    struct Case { const char* name; Shape shape; };
+    const Case cases[] = {
+        {"v1_32k", real(32000, {{10, 16, 256}, {4, 16, 128}, {2, 4, 64}, {2, 4, 32}, {2, 4, 16}})},
+        {"v2_32k", real(32000, {{10, 20, 256}, {8, 16, 128}, {2, 4, 64}, {2, 4, 32}})},
+        {"40k", real(40000, {{10, 16, 256}, {10, 16, 128}, {2, 4, 64}, {2, 4, 32}})},
+        {"v1_48k", real(48000, {{10, 16, 256}, {6, 16, 128}, {2, 4, 64}, {2, 4, 32}, {2, 4, 16}})},
+        {"v2_48k", real(48000, {{12, 24, 256}, {10, 20, 128}, {2, 4, 64}, {2, 4, 32}})},
+    };
+    for (const Case& c : cases) {
+        const Voice voice(c.shape);
+        const Song song(192, 10);
+        Decoder* full = voice.open(kFloat);
+        const Samples want = solve(*full, song, 0, 10, 0, 0.0F, kFresh);
+        double best = 1e9;
+        for (int run = 0; run < 7; ++run) {
+            const auto before = std::chrono::steady_clock::now();
+            solve(*full, song, 0, 10, 0, 0.0F, kFresh);
+            best = std::min(best, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count());
+        }
+        whale_decoder::close(full);
+        double match = 0.0;
+        if (!timeOnly) {
+            Decoder* half = voice.open(kHalf);
+            whaleArithmetic = whaleMemory = 0;
+            match = snr(want, solve(*half, song, 0, 10, 0, 0.0F, kFresh));
+            whale_decoder::close(half);
+        }
+        std::printf("%s half=%.2f arithmetic=%lld memory=%lld ms=%.3f\n", c.name, match, whaleArithmetic, whaleMemory, best);
+        std::fflush(stdout);
+    }
+}
+
+#endif
+
 #if defined(__SANITIZE_ADDRESS__)
 
 /** 谁在什么时候动过内存。解码的线程动一次都不行；帮手的分开记，因为检查器登记新线程时自己也会申请。 */
@@ -543,6 +596,12 @@ int main(int argc, char** argv) {
         std::printf("decoder crew ok\n");
         return 0;
     }
+#if defined(WHALE_COUNT_STEPS)
+    if (argc > 1) {
+        bench(std::strcmp(argv[1], "time") == 0);
+        return 0;
+    }
+#endif
     matchesTheDefinition();
     anyCrewGivesTheSameBits(3);
     chunksContinueTheWholeThing();

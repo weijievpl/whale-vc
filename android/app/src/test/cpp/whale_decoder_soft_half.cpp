@@ -6,6 +6,15 @@
 // 代替 whale_decoder_half.cpp 链接进测试用的动态库；内核代码和手机上那份是同一套模板。
 #include "whale_decoder_kernels.hpp"
 
+#if defined(WHALE_COUNT_STEPS)
+/** T-216：一次解码做了几次向量运算、读写了几次内存。只在单线程的基准程序里数。 */
+long long whaleArithmetic = 0;
+long long whaleMemory = 0;
+#define WHALE_STEP(counter) ++counter
+#else
+#define WHALE_STEP(counter) static_cast<void>(0)
+#endif
+
 namespace {
 
 struct SoftHalfLanes {
@@ -29,18 +38,20 @@ struct SoftHalfLanes {
         F::store(lane, cut(F::splat(v)));
         return lane[0];
     }
-    static Vec load(const float* p) { return F::load(p); }
-    static Vec wide(const float* p) { return F::load(p); }
-    static void store(float* p, Vec v) { F::store(p, v); }
+    static Vec load(const float* p) { WHALE_STEP(whaleMemory); return F::load(p); }
+    static Vec wide(const float* p) { WHALE_STEP(whaleMemory); return F::load(p); }
+    static void store(float* p, Vec v) { WHALE_STEP(whaleMemory); F::store(p, v); }
     static Vec splat(float v) { return cut(F::splat(v)); }
-    static Vec add(Vec a, Vec b) { return cut(a + b); }
-    static Vec sub(Vec a, Vec b) { return cut(a - b); }
-    static Vec mul(Vec a, Vec b) { return cut(a * b); }
-    static Vec max(Vec a, Vec b) { return F::max(a, b); }
-    static Vec fma(Vec sum, Vec a, Vec b) { return cut(sum + a * b); }
-    static Vec fms(Vec sum, Vec a, Vec b) { return cut(sum - a * b); }
+    static Vec add(Vec a, Vec b) { WHALE_STEP(whaleArithmetic); return cut(a + b); }
+    static Vec sub(Vec a, Vec b) { WHALE_STEP(whaleArithmetic); return cut(a - b); }
+    static Vec mul(Vec a, Vec b) { WHALE_STEP(whaleArithmetic); return cut(a * b); }
+    static Vec max(Vec a, Vec b) { WHALE_STEP(whaleArithmetic); return F::max(a, b); }
+    static Vec fma(Vec sum, Vec a, Vec b) { WHALE_STEP(whaleArithmetic); return cut(sum + a * b); }
+    static Vec fms(Vec sum, Vec a, Vec b) { WHALE_STEP(whaleArithmetic); return cut(sum - a * b); }
     template <int Lane>
-    static Vec fmaLane(Vec sum, Vec a, Vec b) { return cut(sum + a * F::splat(b[Lane])); }
+    static Vec fmaLane(Vec sum, Vec a, Vec b) { WHALE_STEP(whaleArithmetic); return cut(sum + a * F::splat(b[Lane])); }
+    template <int Lane>
+    static Vec mulLane(Vec a, Vec b) { WHALE_STEP(whaleArithmetic); return cut(a * F::splat(b[Lane])); }
 };
 
 const whale_decoder::Engine kSoftHalf = decoder::Doors<SoftHalfLanes>::engine();

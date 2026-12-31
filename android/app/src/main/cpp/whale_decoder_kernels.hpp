@@ -92,7 +92,7 @@ struct Rise {
     int stride = 0;  // 这一级的一个位置对应音源的几个样本
     int lead = 0;    // 音源卷积往前看几个样本
     int reach = 0;   // 音源卷积的核长，补零凑成 8 的倍数
-    Buffer<T> weight;  // [抽头][16 通道一组][进][16]
+    Buffer<T> weight;  // [抽头][16 通道一组][进][16]；第二级起乘了 1/3，见 Sink::kFinish
     Buffer<T> source;  // [16 通道一组][抽头][16]
     Buffer<T> bias;    // 两层的偏置加在一起
 
@@ -209,7 +209,7 @@ struct Machine {
         kKeep,    // 后一层：加回主干，激活后给下一组
         kStart,   // 第一个残差块收尾
         kGrow,    // 第二个残差块收尾
-        kFinish,  // 第三个残差块收尾：取平均，激活后给下一级
+        kFinish,  // 第三个残差块收尾：激活后给下一级。三块取平均的 1/3 已经并进下一级的权重：单独乘的话，半精度的 1/3 每级都偏同一边
     };
 
     /** 这一步的输入：开工前先接上历史、留下历史、末尾补零。 */
@@ -324,8 +324,9 @@ struct Machine {
                 return false;
             }
             const unsigned short* up = reader.take(area * r.taps);
+            const float share = i == 0 ? 1.0F : 1.0F / 3;
             for (int j = 0; j < r.taps; ++j) {
-                lay<L>(r.weight.data + j * area, r.out, r.in, [&](int o, int n) { return fromHalf(up[(static_cast<std::ptrdiff_t>(n) * r.out + o) * r.taps + j]); });
+                lay<L>(r.weight.data + j * area, r.out, r.in, [&](int o, int n) { return share * fromHalf(up[(static_cast<std::ptrdiff_t>(n) * r.out + o) * r.taps + j]); });
             }
             const unsigned short* upBias = reader.take(r.out);
             const unsigned short* pulse = reader.take(static_cast<long long>(r.out) * core);
@@ -345,7 +346,7 @@ struct Machine {
         if (!lastWeight.allocate(static_cast<std::size_t>(last * kEndTaps))) return false;
         const unsigned short* end = reader.take(static_cast<long long>(last) * kEndTaps);
         for (int c = 0; c < last; ++c) {
-            for (int j = 0; j < kEndTaps; ++j) lastWeight.data[j * last + c] = fromHalf(end[c * kEndTaps + j]);
+            for (int j = 0; j < kEndTaps; ++j) lastWeight.data[j * last + c] = fromHalf(end[c * kEndTaps + j]) / 3;
         }
         return true;
     }
@@ -595,7 +596,7 @@ struct Machine {
         for (int panel = 0; panel < out; panel += kPanel) {
             for (int j = 0; j < kEndTaps; ++j) {
                 const T* w = firstWeight.data + (static_cast<std::ptrdiff_t>(j) * out + panel) * in;
-                multiply<L>(x + static_cast<std::ptrdiff_t>(j) * in, in, w, in, to + panel, out, count);
+                multiply<L, true>(x + static_cast<std::ptrdiff_t>(j) * in, in, w, in, groupOf(in), to + panel, out, count);
             }
         }
         const std::ptrdiff_t end = static_cast<std::ptrdiff_t>(count) * out;
@@ -620,9 +621,9 @@ struct Machine {
                 const int skip = (r.up - reach % r.up) % r.up;
                 const int row = (reach + skip) / r.up - r.taps;
                 const T* w = r.weight.data + (static_cast<std::ptrdiff_t>(j) * r.out + panel) * r.in;
-                multiply<L>(x + static_cast<std::ptrdiff_t>(row) * r.in, r.in, w, r.in, to + static_cast<std::ptrdiff_t>(skip) * r.out + panel, static_cast<std::ptrdiff_t>(r.up) * r.out, count);
+                multiply<L, true>(x + static_cast<std::ptrdiff_t>(row) * r.in, r.in, w, r.in, groupOf(r.in), to + static_cast<std::ptrdiff_t>(skip) * r.out + panel, static_cast<std::ptrdiff_t>(r.up) * r.out, count);
             }
-            multiply<L>(pulse, r.stride, r.source.data + static_cast<std::ptrdiff_t>(panel) * r.reach, r.reach, to + panel, r.out, rows);
+            multiply<L, true>(pulse, r.stride, r.source.data + static_cast<std::ptrdiff_t>(panel) * r.reach, r.reach, groupOf(r.reach), to + panel, r.out, rows);
         }
         T* bright = origin(lit, r.out) + static_cast<std::ptrdiff_t>(start) * r.out;
         const std::ptrdiff_t end = static_cast<std::ptrdiff_t>(rows) * r.out;
@@ -654,9 +655,8 @@ struct Machine {
         for (int p = 0; p < conv.planes; ++p) {
             const T* in = mine.in.data + p * apart;
             T* out = mine.out.data + p * apart;
-            std::memset(out, 0, static_cast<std::size_t>(count) * static_cast<std::size_t>(channels) * sizeof(T));
             for (int panel = 0; panel < channels; panel += kPanel) {
-                multiply<L>(in, channels, conv.weight.data + (static_cast<std::ptrdiff_t>(p) * channels + panel) * channels, channels, out + panel, channels, count);
+                multiply<L, false>(in, channels, conv.weight.data + (static_cast<std::ptrdiff_t>(p) * channels + panel) * channels, channels, channels, out + panel, channels, count);
             }
         }
         lane = 0;
@@ -669,100 +669,63 @@ struct Machine {
     }
 
     static WHALE_FAST_INLINE void spread(const Residual<T>& conv, int channels, const T* in, std::ptrdiff_t step_, T* planes, std::ptrdiff_t apart) {
-        for (int c = 0; c < channels; c += kLanes) {
-            T* to = planes + c;
-            if (conv.winograd) {
-                V x[kWinoIn];
-WHALE_FAST_UNROLL
-                for (int n = 0; n < kWinoIn; ++n) x[n] = L::load(in + n * step_ + c);
-                L::store(to, combine<L>(kWinoTake[0], x));
-                L::store(to + apart, combine<L>(kWinoTake[1], x));
-                L::store(to + 2 * apart, combine<L>(kWinoTake[2], x));
-                L::store(to + 3 * apart, combine<L>(kWinoTake[3], x));
-                L::store(to + 4 * apart, combine<L>(kWinoTake[4], x));
-                L::store(to + 5 * apart, combine<L>(kWinoTake[5], x));
-            } else {
-                V x[kPoints], re[kPoints / 2 + 1], im[kPoints / 2 + 1];
-WHALE_FAST_UNROLL
-                for (int n = 0; n < kPoints; ++n) x[n] = L::load(in + n * step_ + c);
-                Transform<L, kPoints>::forward(x, 1, re, im);
-                L::store(to, re[0]);
-                L::store(to + apart, re[kPoints / 2]);
-WHALE_FAST_UNROLL
-                for (int k = 1; k < kPoints / 2; ++k) {
-                    L::store(to + sumPlane(k) * apart, L::add(re[k], im[k]));
-                    L::store(to + (sumPlane(k) + 1) * apart, re[k]);
-                    L::store(to + (sumPlane(k) + 2) * apart, im[k]);
-                }
-            }
+        if (conv.winograd) {
+            for (int c = 0; c < channels; c += kLanes) takeApart<L, true>(in + c, step_, planes + c, apart);
+        } else {
+            for (int c = 0; c < channels; c += kLanes) takeApart<L, false>(in + c, step_, planes + c, apart);
         }
     }
 
-    WHALE_FAST_INLINE void gather(const Step& s, int channels, const T* planes, std::ptrdiff_t apart, std::ptrdiff_t at, std::ptrdiff_t step_, int keepRows) const {
-        const Residual<T>& conv = *s.conv;
-        for (int c = 0; c < channels; c += kLanes) {
-            const T* from = planes + c;
-            const V bias = L::load(conv.bias.data + c);
-            V y[kPoints];
-            if (conv.winograd) {
-                V m[kWinoIn];
-WHALE_FAST_UNROLL
-                for (int p = 0; p < kWinoIn; ++p) m[p] = L::load(from + p * apart);
-                y[0] = combine<L>(kWinoGive[0], m);
-                y[1] = combine<L>(kWinoGive[1], m);
-                y[2] = combine<L>(kWinoGive[2], m);
-                y[3] = combine<L>(kWinoGive[3], m);
-            } else {
-                V re[kPoints / 2 + 1], im[kPoints / 2 + 1];
-                re[0] = L::load(from);
-                re[kPoints / 2] = L::load(from + apart);
-WHALE_FAST_UNROLL
-                for (int k = 1; k < kPoints / 2; ++k) {
-                    const V both = L::load(from + sumPlane(k) * apart);
-                    re[k] = L::sub(both, L::load(from + (sumPlane(k) + 2) * apart));
-                    im[k] = L::add(both, L::load(from + (sumPlane(k) + 1) * apart));
-                }
-                Transform<L, kPoints>::inverse(re, im, y, 1);
-            }
-            land(s, channels, y, bias, at + c, step_, keepRows);
+    /** 一块出几个位置由抽头数定死，各编一份：用不上的位置不算，算出来的直接落到该去的地方。 */
+    void gather(const Step& s, int channels, const T* planes, std::ptrdiff_t apart, std::ptrdiff_t at, std::ptrdiff_t step_, int keepRows) const {
+        switch (s.conv->taps) {
+            case 3: gatherAs<kWinoOut>(s, channels, planes, apart, at, step_, keepRows); break;
+            case 7: gatherAs<kPoints - 7 + 1>(s, channels, planes, apart, at, step_, keepRows); break;
+            default: gatherAs<kPoints - 11 + 1>(s, channels, planes, apart, at, step_, keepRows); break;
         }
     }
 
-    WHALE_FAST_INLINE void land(const Step& s, int channels, const V* y, V bias, std::ptrdiff_t at, std::ptrdiff_t step_, int rows) const {
+    template <int Gives>
+    WHALE_FAST_INLINE void gatherAs(const Step& s, int channels, const T* planes, std::ptrdiff_t apart, std::ptrdiff_t at, std::ptrdiff_t step_, int keepRows) const {
+        for (int c = 0; c < channels; c += kLanes) {
+            V y[Gives];
+            putTogether<L, Gives>(planes + c, apart, L::load(s.conv->bias.data + c), y);
+            land<Gives>(s, channels, y, at + c, step_, keepRows);
+        }
+    }
+
+    template <int Gives>
+    WHALE_FAST_INLINE void land(const Step& s, int channels, const V (&y)[Gives], std::ptrdiff_t at, std::ptrdiff_t step_, int rows) const {
         T* const k = origin(kept, channels) + at;
         T* const sum = origin(total, channels) + at;
         switch (s.sink) {
             case Sink::kBend: {
                 T* const to = origin(even, channels) + at;
-                for (int n = 0; n < rows; ++n) L::store(to + n * step_, bend(L::add(y[n], bias), kSlope));
+                forRows<Gives>(rows, [&](int n) { L::store(to + n * step_, bend(y[n], kSlope)); });
                 break;
             }
             case Sink::kKeep: {
                 T* const to = origin(odd, channels) + at;
                 const T* const base = s.base + at;
-                for (int n = 0; n < rows; ++n) {
-                    const V v = L::add(L::load(base + n * step_), L::add(y[n], bias));
+                forRows<Gives>(rows, [&](int n) {
+                    const V v = L::add(L::load(base + n * step_), y[n]);
                     L::store(k + n * step_, v);
                     L::store(to + n * step_, bend(v, kSlope));
-                }
+                });
                 break;
             }
             case Sink::kStart:
-                for (int n = 0; n < rows; ++n) L::store(sum + n * step_, L::add(L::load(k + n * step_), L::add(y[n], bias)));
+                forRows<Gives>(rows, [&](int n) { L::store(sum + n * step_, L::add(L::load(k + n * step_), y[n])); });
                 break;
             case Sink::kGrow:
-                for (int n = 0; n < rows; ++n) {
-                    L::store(sum + n * step_, L::add(L::load(sum + n * step_), L::add(L::load(k + n * step_), L::add(y[n], bias))));
-                }
+                forRows<Gives>(rows, [&](int n) { L::store(sum + n * step_, L::add(L::load(sum + n * step_), L::add(L::load(k + n * step_), y[n]))); });
                 break;
             case Sink::kFinish: {
                 T* const to = origin(carry, channels) + at;
-                const V third = L::splat(1.0F / 3);
                 const float slope = s.stage + 1 == shape.stages ? kLastSlope : kSlope;
-                for (int n = 0; n < rows; ++n) {
-                    const V v = L::add(L::load(sum + n * step_), L::add(L::load(k + n * step_), L::add(y[n], bias)));
-                    L::store(to + n * step_, bend(L::mul(v, third), slope));
-                }
+                forRows<Gives>(rows, [&](int n) {
+                    L::store(to + n * step_, bend(L::add(L::load(sum + n * step_), L::add(L::load(k + n * step_), y[n])), slope));
+                });
                 break;
             }
         }
