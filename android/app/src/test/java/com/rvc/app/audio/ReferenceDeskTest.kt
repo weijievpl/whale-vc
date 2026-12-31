@@ -36,6 +36,8 @@ class ReferenceDeskTest {
         val measured: MutableList<ReferenceJob> = Collections.synchronizedList(ArrayList())
         val saved: MutableList<ReferenceJob> = Collections.synchronizedList(ArrayList())
         val sweeps: MutableList<ReferenceSweep> = Collections.synchronizedList(ArrayList())
+        /** 存不下的话，是为什么。 */
+        @Volatile var refusal: String? = null
         @Volatile var most = 0
         private var inside = 0
 
@@ -54,6 +56,7 @@ class ReferenceDeskTest {
 
         override fun save(job: ReferenceJob, verdict: ReferenceProbe.Verdict, seen: Long): Boolean {
             assertEquals("带着开始测时的版本", 7L, seen)
+            refusal?.let { throw ReferenceBlocked(it) }
             return saved.add(job)
         }
     }
@@ -154,6 +157,12 @@ class ReferenceDeskTest {
         desk.want(job("c"), byUser = true)
         until { told.size == 2 }
         assertTrue(lab.sweeps[2] === lab.sweeps[4])
+        // 测完了却存不下：照实说，不当成测好了。
+        lab.refusal = "记录坏了"
+        desk.want(job("e"), byUser = false)
+        until { stage("e")?.stage == Stage.STUCK }
+        assertEquals("记录坏了", stage("e")?.say)
+        assertEquals("没有当成存好了", 2, told.size)
     }
 
     // ---- 标定卡上那一行 ----

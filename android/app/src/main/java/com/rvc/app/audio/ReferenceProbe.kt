@@ -290,12 +290,16 @@ internal class ReferenceSweep {
         data object Yielded : End
     }
 
-    /** 一格一格地量；每格之前先看还要不要（[wanted]）、时间够不够（[late]）。 */
+    /**
+     * 一格一格地量；每格之前先看还要不要（[wanted]）、时间够不够（[late]）。
+     * 打开模型就把时间用光的手机，每次也至少量 [LEAST] 格，点几下「接着测」总能量完。
+     */
     fun go(voice: ProbeVoice, wanted: () -> Boolean, late: () -> Boolean): End {
+        val from = done
         for ((g, points) in groups.withIndex()) {
             while (points.size < ReferenceProbe.POINTS) {
                 if (!wanted()) return End.Yielded
-                if (late()) return End.Late
+                if (done - from >= LEAST && late()) return End.Late
                 val hz = ReferenceProbe.hz(points.size)
                 points += ReferenceProbe.point(hz, voice.speak(g, hz), voice.rate)
             }
@@ -303,5 +307,9 @@ internal class ReferenceSweep {
             if (g == 0 && ReferenceProbe.hopeless(points)) return End.Told(ReferenceProbe.judge(listOf(points)))
         }
         return End.Told(ReferenceProbe.judge(groups))
+    }
+
+    private companion object {
+        const val LEAST = 5
     }
 }

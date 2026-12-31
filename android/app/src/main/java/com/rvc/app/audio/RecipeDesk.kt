@@ -8,6 +8,7 @@ import com.rvc.app.BusHomeCopy
 import com.rvc.app.EchidnaRack
 import com.rvc.app.VoiceParamText
 import com.rvc.app.rack.AirTouch
+import com.rvc.app.rack.PostRack
 import com.rvc.app.rack.PostRackUnfit
 import com.rvc.app.rack.RackPreset
 import com.rvc.app.rack.RackVoice
@@ -27,10 +28,11 @@ internal data class RecipeReach(
     val autoFormant: Boolean = false,
 )
 
-/** 对照表里的一行：现在 → 配方 → 用了以后。[note] = 为什么没照配方来。 */
-internal data class RecipeRow(val name: String, val now: String, val wanted: String, val next: String, val note: String? = null) {
-    val changes: Boolean get() = now != next
-}
+/** 对照表里的一行：现在 → 配方 → 用了以后。[note] = 为什么没照配方来；[detail] = 光看名字看不出差别时，动了哪几样。 */
+internal data class RecipeRow(
+    val name: String, val now: String, val wanted: String, val next: String,
+    val note: String? = null, val detail: String? = null, val changes: Boolean = now != next,
+)
 
 /** 配方套到现在这个音色上会怎样。只算，不改。 */
 internal class RecipeFit(val next: Tuning, val rows: List<RecipeRow>, val notes: List<String>) {
@@ -60,7 +62,7 @@ internal class RecipeFit(val next: Tuning, val rows: List<RecipeRow>, val notes:
                 RecipeRow("辅音保护", VoiceParamText.format(now.protect), VoiceParamText.format(recipe.protect / 100f), VoiceParamText.format(next.protect)),
                 RecipeRow("音量比", BusHomeCopy.percent(now.rms), "${recipe.rms}%", BusHomeCopy.percent(next.rms)),
                 RecipeRow("语调活力", lift(now.vitality), lift(recipe.vitality), lift(vitality), (if (reach.pitched) NO_PROFILE else NO_PITCH).takeIf { !lively }),
-                RecipeRow("变声后的机架", rackName(now.rack), rackName(recipe.rack.on(EchidnaRack.Params())), rackName(next.rack), MASTER_OFF.takeIf { asks && !master }),
+                rackRow(now.rack, recipe.rack.on(EchidnaRack.Params()), next.rack, MASTER_OFF.takeIf { asks && !master }),
             )
             return RecipeFit(
                 next, rows,
@@ -77,15 +79,27 @@ internal class RecipeFit(val next: Tuning, val rows: List<RecipeRow>, val notes:
         private fun semitones(v: Int?) = v?.let { BusHomeCopy.signed(it) } ?: "—"
         private fun lift(v: Int?) = if (v == null || v == 0) "关" else "$v%"
 
+        /** 两台都叫「自定义」也可能不一样：换没换按数值比，动了哪几样写在底下。 */
+        private fun rackRow(now: EchidnaRack.Params, wanted: EchidnaRack.Params, next: EchidnaRack.Params, note: String?): RecipeRow {
+            val (from, to) = rackName(now) to rackName(next)
+            val moved = PostRack.moved(now, next)
+            return RecipeRow(
+                "变声后的机架", from, rackName(wanted), to, note,
+                detail = moved.takeIf { it.isNotEmpty() && (from == to || to == CUSTOM) }?.joinToString("，"),
+                changes = from != to || moved.isNotEmpty(),
+            )
+        }
+
         /** 变声后听到的是哪一套。 */
         fun rackName(p: EchidnaRack.Params): String {
             if (!p.masterEnabled) return "关"
             if (!(p.postHz > 0f || p.eqOn || p.deesserOn || p.compOn || p.reverbOn && p.reverbWetPercent > 0f)) return "不加工"
-            val preset = RackPreset.matching(p) ?: return "自定义"
+            val preset = RackPreset.matching(p) ?: return CUSTOM
             val air = AirTouch.of(p).takeIf { !preset.matches(p) } ?: return preset.title
             return "${preset.title} + ${air.title}"
         }
 
+        private const val CUSTOM = "自定义"
         private const val NO_PITCH = "这个音色不能移调，这项不用"
         private const val NO_INDEX = "这个音色没有索引，这项不用"
         private const val NO_PROFILE = "还没做声纹，这项不用"
@@ -131,7 +145,7 @@ internal class RecipeDesk(private val ledger: TuningLedger, private val body: Vi
     private data class Stamp(val voice: RackVoice, val now: Tuning, val own: OwnRack?, val reach: RecipeReach)
 
     private class Offer(val recipe: Recipe, val stamp: Stamp, val fit: RecipeFit)
-    private class Back(val mark: TuningLedger.Mark, val stamp: Stamp, val rackMoved: Boolean, val picked: Boolean)
+    private class Back(val mark: TuningLedger.Mark, val stamp: Stamp, val rackMoved: Boolean, val picked: Boolean, val written: Boolean)
 
     private var offer: Offer? = null
     private var back: Back? = null
@@ -193,7 +207,7 @@ internal class RecipeDesk(private val ledger: TuningLedger, private val body: Vi
         val id = now.voice.id
         val lasting = body.lasting && !now.voice.weights.isNullOrEmpty()
         val rackMoves = next.rack != now.now.rack
-        val point = Back(ledger.mark(id), now, rackMoves, phone.picked)
+        val point = Back(ledger.mark(id), now, rackMoves, phone.picked, written = lasting)
         ledger.adopt(id, next, lasting)
         body.wear(next, if (rackMoves) RackMove.Wear(next.rack, now.now.rack.takeIf { now.own != null }) else RackMove.Keep)
         if (lasting && next.pitch != null) phone.picked = true
@@ -206,14 +220,16 @@ internal class RecipeDesk(private val ledger: TuningLedger, private val body: Vi
         val to = back ?: return
         dropUndo()
         if (body.voice?.id != to.stamp.voice.id) return
-        ledger.back(to.mark)
+        val lasting = body.lasting
+        ledger.back(to.mark, to.stamp.now, lasting, to.written)
         val rack = when {
             !to.rackMoved -> RackMove.Keep
             to.stamp.own != null -> RackMove.Wear(to.stamp.now.rack, to.stamp.own.before)
             else -> RackMove.Follow
         }
         body.wear(to.stamp.now, rack)
-        phone.picked = to.picked
+        // 手机里还留着配方那一套的话，它的音调仍然算亲手定的。
+        if (lasting || !to.written) phone.picked = to.picked
     }
 
     /** 时间到了；已经是下一次了就不管。 */

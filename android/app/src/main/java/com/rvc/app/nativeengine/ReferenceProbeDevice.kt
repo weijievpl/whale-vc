@@ -132,7 +132,7 @@ internal class ReferenceProbeDevice(private val context: Context) {
     }
 
     private companion object {
-        /** 一次最多用这么久，没测完就停，下次接着来。 */
+        /** 一次最多用这么久，打开模型的时间也算在里头；没测完就停，下次接着来。每次至少量几格见 [ReferenceSweep.go]。 */
         const val BUDGET_MS = 15_000L
         const val THREADS = 2
 

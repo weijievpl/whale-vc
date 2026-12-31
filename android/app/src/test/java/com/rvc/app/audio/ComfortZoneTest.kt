@@ -77,9 +77,11 @@ class ComfortZoneTest {
         assertEquals(24, far.pitch)
         for ((user, model) in listOf(null to 206f, 103f to null, 0f to 206f)) assertNull(PitchAdvice.of(user, model))
         val now = Tuning(12, 0.5f, 0.33f, 0.4f, 0.6f, EchidnaRack.Params())
-        assertTrue(up.inUse(now))
-        assertFalse(up.inUse(now.copy(formant = 0.55f)))
-        assertFalse(up.inUse(now.copy(pitch = 11)))
+        assertTrue(up.inUse(now, auto = false))
+        assertFalse(up.inUse(now.copy(formant = 0.55f), auto = false))
+        assertFalse(up.inUse(now.copy(pitch = 11), auto = false))
+        assertFalse("开着自动补偿，听到的是 +3.60", up.inUse(now, auto = true))
+        assertTrue("说好以写的为准，就不再叠加", up.inUse(now.copy(formantExact = true), auto = true))
     }
 
     // ---- 「已生效」 ----

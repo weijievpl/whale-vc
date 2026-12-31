@@ -169,7 +169,7 @@ private fun CheckPage(look: RecipeLook, onApply: () -> Unit) {
         for (row in look.rows) {
             Column(Modifier.clearAndSetSemantics { contentDescription = spoken(row) }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 CheckLine(row.name, row.now, row.wanted, row.next, lit = row.changes)
-                row.note?.let { Text(it, fontSize = WhaleType.Micro, color = GlassPalette.Ink2) }
+                for (line in listOfNotNull(row.detail, row.note)) Text(line, fontSize = WhaleType.Micro, color = GlassPalette.Ink2)
             }
         }
         for (note in look.notes) Text(note, fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
@@ -178,7 +178,7 @@ private fun CheckPage(look: RecipeLook, onApply: () -> Unit) {
 }
 
 private fun spoken(row: RecipeRow): String =
-    listOfNotNull("${row.name}，现在 ${row.now}，配方 ${row.wanted}，换上以后 ${row.next}", row.note).joinToString("。")
+    listOfNotNull("${row.name}，现在 ${row.now}，配方 ${row.wanted}，换上以后 ${row.next}", row.detail, row.note).joinToString("。")
 
 @Composable
 private fun CheckLine(name: String, now: String, wanted: String, next: String, head: Boolean = false, lit: Boolean = false) {

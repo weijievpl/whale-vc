@@ -114,6 +114,37 @@ internal data class PostRack(
             )
         }
 
+        /** 变声后那一级从 [from] 换到 [to]，听起来动了哪几样；差不到配方一格的不算。写不进配方的机架也比得了。 */
+        fun moved(from: EchidnaRack.Params, to: EchidnaRack.Params): List<String> = cells(from).zip(cells(to)).mapNotNull { (a, b) ->
+            when {
+                a.steps == b.steps -> null
+                a.say == b.say -> "${a.name}的数值不同"
+                else -> "${a.name} ${a.say} → ${b.say}"
+            }
+        }
+
+        /** 一样效果和它的刻度；[steps] 空 = 关着。 */
+        private class Cell(val name: String, val steps: List<Int?>, on: String) {
+            val say = if (steps.isEmpty()) "关" else on
+        }
+
+        private fun cells(live: EchidnaRack.Params): List<Cell> {
+            val p = live.split()
+            fun cell(name: String, on: Boolean, vararg steps: Int?, say: String = "开") = Cell(name, if (p.masterEnabled && on) steps.toList() else emptyList(), say)
+            val low = steps(p.postHz, 1f)
+            val wet = steps(p.reverbWetPercent, 1f)
+            return listOf(
+                cell("低频切除", p.postHz > 0f, low, say = "$low Hz"),
+                cell("均衡", p.eqOn, *(p.eqHz.map { steps(it, 1f) } + p.eqGains.map { steps(it, 10f) } + p.eqQ.map { steps(it, 100f) }).toTypedArray()),
+                cell("去齿音", p.deesserOn, steps(p.deesserHz, 1f), steps(p.deesserThresholdDb, 2f), steps(p.deesserMaxCutDb, 2f)),
+                cell(
+                    "压缩", p.compOn, steps(p.compThresholdDb, 2f), steps(p.compRatio, 10f), steps(p.compAttackMs, 1f),
+                    steps(p.compReleaseMs, 1f), steps(p.compMakeupDb, 10f),
+                ),
+                cell("混响", p.reverbOn && wet != 0, wet, say = "$wet%"),
+            )
+        }
+
         private fun bands(p: EchidnaRack.Params): List<EqBand> {
             var under = 0
             return EQ_HZ.indices.map { i ->

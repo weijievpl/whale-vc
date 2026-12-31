@@ -128,8 +128,8 @@ internal data class PitchAdvice(val userHz: Float, val modelHz: Float, val pitch
         else -> "移完还差 ${abs(left)} 音分，听不太出来"
     }
 
-    /** 现在就是这样，不用再点。 */
-    fun inUse(now: Tuning): Boolean = now.pitch == pitch && TuningWorn.close(now.formant, formant)
+    /** 现在听到的就是这样，不用再点。[auto] = 开着「共振峰自动补偿」，那一份也算在里头。 */
+    fun inUse(now: Tuning, auto: Boolean): Boolean = now.pitch == pitch && TuningWorn.close(RecipeFit.heardFormant(now, auto), formant)
 
     companion object {
         fun of(userHz: Float?, modelHz: Float?): PitchAdvice? {

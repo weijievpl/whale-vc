@@ -42,6 +42,18 @@ class PostRackTest {
         }
     }
 
+    /** 名字一样的两台机架，差在哪儿说得出来；写不进配方的也比得了。 */
+    @Test fun whatMovedIsNamedByItsNumbers() {
+        val room = plain.copy(reverbOn = true, reverbWetPercent = 1f)
+        assertEquals(listOf("混响 1% → 2%"), PostRack.moved(room, room.copy(reverbWetPercent = 2f)))
+        assertEquals("差不到一格不算", emptyList<String>(), PostRack.moved(room, room.copy(reverbWetPercent = 1.2f)))
+        val eq = room.copy(eqOn = true)
+        assertEquals(listOf("均衡 关 → 开"), PostRack.moved(room, eq))
+        assertEquals(listOf("均衡的数值不同"), PostRack.moved(eq, eq.copy(eqGains = eq.eqGains.map { it + 0.5f })))
+        assertEquals("麦克风那一头、关着的数都不算", emptyList<String>(), PostRack.moved(room, room.copy(gateOn = true, compRatio = 4.4f)))
+        assertEquals("总开关关着就是什么都没有", listOf("低频切除 80 Hz → 关", "混响 35% → 关"), PostRack.moved(room.copy(reverbWetPercent = 35f), room.copy(masterEnabled = false)))
+    }
+
     /** 拖到贴着的两段，频率带小数，取整以后也还分得开。 */
     @Test fun bandsDraggedTogetherStillFit() {
         var tight = 0

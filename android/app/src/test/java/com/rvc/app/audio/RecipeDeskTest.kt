@@ -62,11 +62,11 @@ class RecipeDeskTest {
 
         override fun now() = held.copy(rack = rack.view.value.settled)
         override val own get() = rack.own?.let { OwnRack(it.before) }
-        override val lasting get() = rack.view.value.remember
+        override val lasting get() = rack.view.value.let { it.remember && it.known }
 
         override fun wear(t: Tuning, rack: RackMove) {
             held = t
-            save(rack)
+            save(if (lasting) rack else RackMove.Keep)
             published++
             move(rack)
         }
@@ -252,6 +252,55 @@ class RecipeDeskTest {
         app.use("WV1.AP3n_wAyZAABAABZpAGP")
         app.desk.undo()
         app.wearsGirl()
+    }
+
+    /** 用上以后才拨「记住」，再撤：手机里的参数和机架要么都是原来的，要么都是配方的。 */
+    @Test fun undoAfterFlippingRememberKeepsThePhoneInOnePiece() {
+        val phone = Phone()
+        val app = phone.app(a)
+        val before = app.now()
+        app.use(girl)
+        app.rack.setRemember(false)
+        app.desk.undo()
+        assertEquals("眼前的撤回来了", before, app.now())
+        app.open(b)
+        app.rack.edit { it.copy(reverbOn = true, reverbWetPercent = 9f) }
+        app.open(a)
+        assertEquals(before, app.now())
+        phone.app(a).wearsGirl()
+
+        val other = Phone()
+        val back = other.app(a)
+        back.rack.setRemember(false)
+        back.vitality.pick(VitalityPreset.SASSY)
+        val sassy = back.now()
+        back.use(girl)
+        back.vitality.keep()
+        back.rack.setRemember(true)
+        other.app(a).wearsGirl()
+        back.desk.undo()
+        assertEquals(sassy, back.now())
+        val again = other.app(a)
+        assertEquals("开着「记住」，撤回来的也记下了", sassy, again.now())
+        assertEquals(VitalityPreset.SASSY, again.vitality.preset("a", again.now().vitality ?: 0))
+    }
+
+    /** 换之前、换之后都叫「自定义」，也看得出要变，变在哪儿。 */
+    @Test fun twoCustomRacksAreToldApart() {
+        val from = Phone().app(a)
+        from.rack.edit { it.copy(reverbOn = true, reverbWetPercent = 2f, eqOn = true, eqGains = listOf(1f, 0f, 0f, 0f, 0f)) }
+        from.desk.share()
+        val to = Phone().app(b)
+        to.rack.edit { it.copy(reverbOn = true, reverbWetPercent = 1f, eqOn = true, eqGains = listOf(1f, 0f, 0f, 0f, 0f)) }
+        to.desk.check(from.look.code!!)
+        val row = to.row("变声后的机架")
+        assertEquals(listOf("自定义", "自定义", "自定义"), listOf(row.now, row.wanted, row.next))
+        assertTrue(row.changes)
+        assertEquals("混响 1% → 2%", row.detail)
+        to.desk.apply()
+        to.desk.check(from.look.code!!)
+        assertFalse(to.row("变声后的机架").changes)
+        assertNull(to.row("变声后的机架").detail)
     }
 
     @Test fun aKillHalfwayIsFinishedNextTime() {

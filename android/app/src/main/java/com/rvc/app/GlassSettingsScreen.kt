@@ -1181,12 +1181,12 @@ private fun ComfortZoneSwitches(vm: RvcViewModel) {
     }
     SettingsSwitchRow(
         title = "音域软映射",
-        subtitle = if (rangeMap) "按你的声纹把起伏收进音色的常用音域；正在变声的话，下次开启生效" else "对照：只做整体移调（旧行为）",
+        subtitle = if (rangeMap) "按你的声纹把起伏收进音色的常用音域；开始变声时没开的，打开后要等下次开启" else "对照：只做整体移调（旧行为）",
         checked = rangeMap,
         onCheckedChange = { on ->
             rangeMap = on
             prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_RANGE_MAP, on).apply()
-            // 开关是开始变声时定的；关着的这段时间，标定卡上也要照实说。
+            // 关掉马上就不收了；开始变声时关着的话，引擎那一头要下次开启才打开，标定卡上照回执说。
             vm.zoneSwitched()
         },
     )

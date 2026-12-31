@@ -7,6 +7,7 @@ package com.rvc.app
 import com.rvc.app.RoleReferenceStore.Confidence
 import com.rvc.app.RoleReferenceStore.Probe
 import com.rvc.app.RoleReferenceStore.Source
+import com.rvc.app.audio.ReferenceBlocked
 import com.rvc.app.audio.ReferenceProbe
 import java.io.File
 import java.nio.file.Files
@@ -33,7 +34,7 @@ class RoleReferenceStoreTest {
 
     private val bands = listOf(-20f, -15f, -9f, -4f, -12f)
     private fun material(hz: Float, digest: String? = "m1") = RoleReferenceStore.saveMaterial(dir, RoleReferenceProfiler.Profile(hz, bands, "我的录音.wav", 42L), digest)
-    private fun hint(hz: Float, source: Source, digest: String? = "m1") = RoleReferenceStore.saveHint(dir, hz, source, source.title, digest)
+    private fun hint(hz: Float, source: Source, vararg weights: String = arrayOf("m1")) = RoleReferenceStore.saveHint(dir, hz, source, source.title, weights.toList())
     private fun probe(hz: Float, confidence: Confidence = Confidence.HIGH, digest: String = "m1", why: String? = null) =
         Probe(hz, confidence, digest, ReferenceProbe.PROBE_REV, ReferenceProbe.METER_REV, 180, 0.4f, why)
 
@@ -108,6 +109,16 @@ class RoleReferenceStoreTest {
         assertFalse("别的模型测出来的认不了", RoleReferenceStore.confirmProbe(dir, setOf("m1")))
     }
 
+    /** 后来又多了一档模型、它排到了前头：原来那一档还在，给它定的参考音高照样算数。 */
+    @Test fun anotherTierDoesNotMakeTheReferenceForeign() {
+        material(180f, "m1")
+        assertFalse("自己导入的，点一下目标盖不掉", hint(210f, Source.TARGET, "m2", "m1"))
+        measured(probe(200f, digest = "m2"), weights = setOf("m2", "m1"))
+        assertEquals(180f to Source.MATERIAL, now().let { it.hz to it.source })
+        assertTrue("真的整个换掉了，才让位", hint(210f, Source.TARGET, "m2", "m3"))
+        assertEquals("m2", now().digest)
+    }
+
     @Test fun filesFromOlderVersionsKeepTheirMeaning() {
         fun old(label: String, hz: Double = 206.0) =
             file.writeText(JSONObject().put("refF0Hz", hz).put("sourceLabel", label).put("updatedAt", 7L).put("spectralBands5", org.json.JSONArray(bands.map { it.toDouble() })).toString())
@@ -141,7 +152,8 @@ class RoleReferenceStoreTest {
 
     @Test fun damagedAndNewerFilesAreNotTrampled() {
         file.writeText("{ broken")
-        assertFalse("自动测的不碰坏文件", measured(probe(206f)))
+        val broken = assertThrows("自动测的不碰坏文件，也不能装作存好了", ReferenceBlocked::class.java) { measured(probe(206f)) }
+        assertTrue(broken.say, "导入一次参考音" in broken.say)
         assertEquals("{ broken", file.readText())
         assertTrue(material(180f))
         assertEquals("坏的那份留着", "{ broken", File(dir, RoleReferenceStore.DAMAGED).readText())
@@ -150,7 +162,8 @@ class RoleReferenceStoreTest {
         file.writeText(json().also { it.getJSONObject("referenceV2").put("version", 2) }.toString())
         val newer = file.readText()
         assertFalse(material(150f))
-        assertFalse(measured(probe(206f)))
+        val later = assertThrows(ReferenceBlocked::class.java) { measured(probe(206f)) }
+        assertTrue(later.say, "升级" in later.say)
         assertEquals("更新的版本写的，一个字不动", newer, file.readText())
     }
 

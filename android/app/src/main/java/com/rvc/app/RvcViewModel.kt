@@ -359,6 +359,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     // ---------------- 角色(① 转化脚本角色:本地已导入) ----------------
 
     private val _roles = MutableStateFlow<List<RoleInfo>>(emptyList())
+
+    /** 上一次读成的音色列表；null = 还没读成过。库是空的也算读成了。 */
+    @Volatile private var lastScan: List<RoleInfo>? = null
     val roles: StateFlow<List<RoleInfo>> = _roles.asStateFlow()
 
     /** 缺文件的角色 → 缺什么。要读清单、核对好几个文件，所以跟角色列表同一趟后台扫描、同一刻发布；界面只查表。 */
@@ -889,9 +892,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         return viewModelScope.launch(Dispatchers.IO) {
             // 旧版缓存的内置封面，现在音色不配图，用不上了。
             File(getApplication<Application>().cacheDir, "model-covers").deleteRecursively()
-            val list: List<RoleInfo> = runCatching<List<RoleInfo>> {
-                RoleManager.scanRoles(core.filesDir)
-            }.getOrElse { if (adopt) emptyList() else _roles.value }
+            val scan = runCatching<List<RoleInfo>> { RoleManager.scanRoles(core.filesDir) }
+            val list: List<RoleInfo> = scan.getOrElse { if (adopt) emptyList() else _roles.value }
             val saved = RoleManager.currentRoleId(core.prefs)
             val pick = ImportDesk.current(saved, list.map { it.modelId }, adopt)
             if (pick != null && pick != saved) RoleManager.setCurrentRole(core.prefs, pick)
@@ -899,9 +901,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             val links = list.mapNotNull { r -> BuiltinVoiceLink.read(r.dir)?.let { it.catalogId to r.modelId } }.toMap()
             val rackNotes = rackMemory.load()
             val issues = list.mapNotNull { r -> ModelIntegrity.reason(r.dir)?.let { r.modelId to it } }.toMap()
-            // T-219：这次才装进来的，缺参考音高就排队测。头一次读列表时全都是「刚出现」，不算。
-            val seen = _roles.value
-            val arrived = if (seen.isEmpty()) emptyList() else list.filter { r -> seen.none { it.modelId == r.modelId && it.weights == r.weights } && r.modelId !in issues }
+            // T-219：这次才装进来的，缺参考音高就排队测。和上一次读成的列表比；头一次读时全都是「刚出现」，不算。
+            val seen = lastScan
+            val arrived = if (seen == null) emptyList() else list.filter { r -> seen.none { it.modelId == r.modelId && it.weights == r.weights } && r.modelId !in issues }
             // P0：本版修正 32k / 40k 角色的输出采样率。装有这类角色的老用户只提示一次：移调自定义值原样保留。
             val outputRateNotice = if (core.prefs.getBoolean(com.rvc.app.nativeengine.OutputRateUpgradeNotice.PREF_KEY, false)) {
                 null
@@ -914,6 +916,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 outputRateNotice?.let { _notice.value = it }
                 _roleIssues.value = issues
                 _roles.value = list
+                if (scan.isSuccess) lastScan = list
                 _roleMeta.value = meta
                 _builtinLinks.value = links
                 rack.load(rackNotes)
@@ -4085,13 +4088,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         override val voice get() = _currentRoleId.value?.let { rackVoice(it) }
         override fun now() = currentTuning()
         override val own get() = rack.own?.let { com.rvc.app.audio.OwnRack(it.before) }
-        override val lasting get() = rack.view.value.remember
+        override val lasting get() = rack.view.value.let { it.remember && it.known }
         override fun save(rack: com.rvc.app.audio.RackMove) = persistParams(rack)
 
         override fun wear(t: com.rvc.app.audio.Tuning, rack: com.rvc.app.audio.RackMove) {
             _vitalityPlain.value = false
             show(t)
-            persistParams(rack)
+            // 只放在内存里的机架不写进手机，也就不欠账。
+            persistParams(if (lasting) rack else com.rvc.app.audio.RackMove.Keep)
             onVoiceParamsChanged()
             moveRack(rack)
         }
@@ -4103,7 +4107,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         override val reach get() = _roles.value.firstOrNull { it.modelId == _currentRoleId.value }.let { role ->
             com.rvc.app.audio.RecipeReach(
                 pitched = role?.pitched != false, indexed = role?.indexed != false, profiled = _voiceProfile.value != null,
-                autoFormant = core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FORMANT_SHIFT, false),
+                autoFormant = autoFormant,
             )
         }
 
@@ -4424,13 +4428,17 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** 用户看过了，就用手机测出来的那个。 */
     internal fun useMeasuredReference() {
         val role = _roles.value.firstOrNull { it.modelId == _currentRoleId.value } ?: return
-        changeReference(role) { RoleReferenceStore.confirmProbe(role.dir, role.weights) }
+        changeReference(role) { check(RoleReferenceStore.confirmProbe(role.dir, role.weights)) { "没有能用的结果" } }
     }
 
-    /** 参考音高在后台写，写完让界面和引擎一起换上。 */
-    private fun changeReference(role: RoleInfo, change: () -> Boolean) {
-        viewModelScope.launch {
-            val done = withContext(Dispatchers.IO) { runCatching(change).onFailure { RvcDiagnostics.record("reference write failed: ${it.javaClass.simpleName}") } }
+    private val referenceSaves = kotlinx.coroutines.sync.Mutex()
+
+    /** 参考音高在后台写，写完让界面和引擎一起换上。按点的次序一个一个写，最后点的算数。 */
+    private fun changeReference(role: RoleInfo, change: () -> Unit) {
+        viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            val done = referenceSaves.withLock {
+                withContext(Dispatchers.IO) { runCatching(change).onFailure { RvcDiagnostics.record("reference write failed: ${it.javaClass.simpleName}") } }
+            }
             if (done.isFailure) _notice.value = "参考音高没存上，请再试一次"
             if (role.modelId == _currentRoleId.value) updateRangeSession()
         }
@@ -4531,7 +4539,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _roles.value.firstOrNull { it.modelId == mid }?.let { role ->
             changeReference(role) {
                 RoleReferenceStore.saveHint(
-                    role.dir, targetHz, RoleReferenceStore.Source.TARGET, RoleReferenceProfiler.TARGET_ESTIMATE_LABEL, RoleManager.mainDigest(role.dir),
+                    role.dir, targetHz, RoleReferenceStore.Source.TARGET, RoleReferenceProfiler.TARGET_ESTIMATE_LABEL, RoleManager.modelDigests(role.dir),
                 )
             }
         }
@@ -4560,6 +4568,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         onVoiceParamsChanged()
         _notice.value = "已用上建议：音调 ${BusHomeCopy.signed(advice.pitch)} 半音，共振峰 ${BusHomeCopy.signedHundredths(advice.formant)}"
     }
+
+    /** 开发者选项里的「共振峰自动补偿」。 */
+    internal val autoFormant: Boolean get() = core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FORMANT_SHIFT, false)
 
     /** 点「采用建议」会把活力档自己的共振峰换掉。 */
     internal fun adviceTakesOver(): Boolean {

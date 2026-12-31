@@ -105,7 +105,7 @@ object RoleReferenceProfiler {
     /** 目录标注的，或者用户点的目标音高。已经有更可信的就不动，见 [RoleReferenceStore]。 */
     fun writeCatalogReference(roleDir: File, refF0Hz: Float, sourceLabel: String = CATALOG_LABEL) {
         val source = if (sourceLabel == TARGET_ESTIMATE_LABEL) RoleReferenceStore.Source.TARGET else RoleReferenceStore.Source.CATALOG
-        RoleReferenceStore.saveHint(roleDir, refF0Hz, source, sourceLabel, RoleManager.mainDigest(roleDir))
+        RoleReferenceStore.saveHint(roleDir, refF0Hz, source, sourceLabel, RoleManager.modelDigests(roleDir))
     }
 
     /** 用户导入的参考音。更新的版本写过的档案不去动它，直接说没存上。 */

@@ -166,6 +166,16 @@ class ReferenceProbeTest {
         assertEquals("第二组不必再费电", POINTS, voice.asked.size)
     }
 
+    /** 光是打开模型就把时间用光：每次也往前走几格，点几下就能量完。 */
+    @Test fun aPhoneThatIsAlwaysLateStillFinishes() {
+        val voice = singer(200f)
+        val sweep = ReferenceSweep()
+        var tries = 0
+        while (sweep.go(voice, { true }, { true }) == ReferenceSweep.End.Late) assertTrue("$tries", ++tries < 10)
+        assertEquals(POINTS * 2, voice.asked.size)
+        assertEquals(5, tries)
+    }
+
     @Test fun anInterruptedSweepGoesOnWhereItStopped() {
         val voice = singer(200f)
         val sweep = ReferenceSweep()

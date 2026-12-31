@@ -4,6 +4,7 @@
  */
 package com.rvc.app
 
+import com.rvc.app.audio.ReferenceBlocked
 import com.rvc.app.audio.ReferenceProbe
 import java.io.File
 import java.io.FileOutputStream
@@ -115,27 +116,39 @@ internal object RoleReferenceStore {
         }
     }
 
-    /** 目录里标着的，或者用户点的目标。盖不过更可信的，返回 false。 */
-    fun saveHint(roleDir: File, hz: Float, source: Source, label: String, digest: String?): Boolean {
+    /** 目录里标着的，或者用户点的目标。[weights] 是现在这个音色的几档模型，主的在前。盖不过更可信的，返回 false。 */
+    fun saveHint(roleDir: File, hz: Float, source: Source, label: String, weights: List<String>): Boolean {
         require(source == Source.CATALOG || source == Source.TARGET)
         require(roleDir.isDirectory && hz.isFinite() && hz in HZ)
         return change(roleDir) { json, now ->
-            if (!yields(now, source, digest)) return@change null
+            if (!yields(now, source, weights.toSet())) return@change null
             put(json, hz, label, System.currentTimeMillis(), null)
-            now.copy(hz = hz, source = source, confirmed = false, digest = digest)
+            now.copy(hz = hz, source = source, confirmed = false, digest = weights.firstOrNull())
         }
     }
 
     /**
      * 测完了。结果总要记一笔，免得下次又测；只有 [adopt] 开着、把握大、又没有更可信的，才拿来用。
-     * [seen] = 开始测的时候是第几版，中间有人改过就不用；音色目录没了、模型换了（[weights] 是现在的）一概不写。
+     * [seen] = 开始测的时候是第几版，中间有人改过就不用；音色目录没了、模型换了（[weights] 是现在的）一概不写，返回 false。
+     * 原来那份读不懂、不能动它，就抛 [ReferenceBlocked] 说清楚。
      */
-    fun saveProbe(roleDir: File, probe: Probe, adopt: Boolean, seen: Long, weights: () -> Set<String>): Boolean = change(roleDir, repair = false) { json, now ->
-        if (probe.digest !in weights()) return@change null
-        val take = adopt && probe.confidence == Confidence.HIGH && now.revision == seen && yields(now, Source.MEASURED, probe.digest)
-        if (!take) return@change now.copy(probe = probe)
-        put(json, probe.hz, Source.MEASURED.title, System.currentTimeMillis(), null)
-        now.copy(hz = probe.hz, source = Source.MEASURED, confirmed = false, digest = probe.digest, probe = probe)
+    fun saveProbe(roleDir: File, probe: Probe, adopt: Boolean, seen: Long, weights: () -> Set<String>): Boolean {
+        var stale = false
+        val saved = change(roleDir, repair = false) { json, now ->
+            val current = weights()
+            if (probe.digest !in current) {
+                stale = true
+                return@change null
+            }
+            val take = adopt && probe.confidence == Confidence.HIGH && now.revision == seen && yields(now, Source.MEASURED, current)
+            if (!take) return@change now.copy(probe = probe)
+            put(json, probe.hz, Source.MEASURED.title, System.currentTimeMillis(), null)
+            now.copy(hz = probe.hz, source = Source.MEASURED, confirmed = false, digest = probe.digest, probe = probe)
+        }
+        if (saved || stale) return saved
+        throw ReferenceBlocked(
+            if (load(File(roleDir, FILE)) == null) "参考音高的记录坏了，测出来也存不下；导入一次参考音就会重建" else "参考音高是更新的版本写的，先升级鲸变",
+        )
     }
 
     /** 用户看过，说就用测出来的这个。什么来源都换得掉。 */
@@ -145,9 +158,9 @@ internal object RoleReferenceStore {
         now.copy(hz = probe.hz, source = Source.MEASURED, confirmed = true, digest = probe.digest)
     }
 
-    /** 给 [digest] 这个模型定的 [by]，能不能换掉现在这个。现在这个要是给别的模型定的，谁来都能换。 */
-    private fun yields(now: Reference, by: Source, digest: String?): Boolean =
-        !now.known || digest != null && now.digest != null && now.digest != digest || !now.held && by.ordinal <= now.source.ordinal
+    /** [by] 能不能换掉现在这个。现在这个要是给别的模型定的（现在的几档 [weights] 里都没有它），谁来都能换。 */
+    private fun yields(now: Reference, by: Source, weights: Set<String>): Boolean =
+        !now.known || !now.fits(weights) || !now.held && by.ordinal <= now.source.ordinal
 
     private fun put(json: JSONObject, hz: Float, label: String, at: Long, bands: List<Float>?) {
         json.put("refF0Hz", hz.toDouble()).put("sourceLabel", label.take(512)).put("updatedAt", at)

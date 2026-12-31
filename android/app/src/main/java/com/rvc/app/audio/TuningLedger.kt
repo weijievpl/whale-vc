@@ -155,13 +155,20 @@ internal class TuningLedger(private val prefs: SharedPreferences) {
 
     fun mark(id: String): Mark = aside[id].let { if (it != null) Mark(id, it.worn, it.kept, it.all) else Mark(id, noted(id), null, null) }
 
-    fun back(to: Mark) {
+    /**
+     * 回到 [to] 那一刻，[was] 是那时的整套。[written] = 换的时候写进手机了，[lasting] = 现在还开着「为此音色记住」。
+     * 中间拨过这个开关的话，参数和机架也得一起进退：要么都写回去，要么手机里都留着换过的，撤只撤到关掉应用。
+     */
+    fun back(to: Mark, was: Tuning, lasting: Boolean, written: Boolean) {
         revision++
-        if (to.kept == null) {
+        val own = when {
+            lasting -> null
+            written -> Aside(to.worn, Kept(was), was)
+            else -> to.kept?.let { Aside(to.worn, it, to.all) }
+        }
+        if (own != null) aside[to.id] = own else {
             aside.remove(to.id)
             seen[to.id] = to.worn
-        } else {
-            aside[to.id] = Aside(to.worn, to.kept, to.all)
         }
     }
 
