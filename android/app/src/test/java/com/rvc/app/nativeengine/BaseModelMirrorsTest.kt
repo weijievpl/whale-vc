@@ -26,12 +26,26 @@ class BaseModelMirrorsTest {
             assertTrue("$kind 至少两个自己能管的地址", mirrors.own.size >= 2)
             assertEquals("$kind 地址不重复", mirrors.all.size, mirrors.all.map { it.url }.toSet().size)
             assertTrue("$kind 自己的地址都落在同一个发布文件上",
-                mirrors.own.all { it.url.endsWith("github.com/weijievpl/whale-vc-models/releases/download/base-v1/${kind.assetName}") })
+                mirrors.own.all { it.url.endsWith("github.com/weijievpl/whale-vc-models/releases/download/${if (kind == NativeBaseModels.Kind.ASTRAF0) "base-v2" else "base-v1"}/${kind.assetName}") })
             assertFalse("$kind 原始地址不混进自己的地址", mirrors.own.any { "Taocrypt" in it.url })
             // 原始地址没了：其余都能下，照样成功。
             val used = BaseModelMirrors.run(mirrors, BaseModelMirrors.order(mirrors, null), { 0L }, noProgress) { s, _ -> s != mirrors.lastResort }
             assertTrue("$kind", used in mirrors.own)
         }
+    }
+
+    /** T-218：AstraF0 是我们自己导出发布的，没有别人的原始地址可退；一个都探不通时照样挨个试，不会一个不试就算失败。 */
+    @Test fun aModelWeMadeHasNoOriginalToFallBackOn() {
+        val mirrors = NativeBaseModels.Kind.ASTRAF0.mirrors
+        assertNull(mirrors.lastResort)
+        assertEquals(mirrors.own, BaseModelMirrors.order(mirrors, fastestOwn = null))
+        assertEquals(mirrors.own.reversed().take(1), BaseModelMirrors.order(mirrors, fastestOwn = mirrors.own.last()).take(1))
+        var now = 0L
+        val used = BaseModelMirrors.run(mirrors, mirrors.own, { now }, noProgress) { _, progress ->
+            for (i in 0..120) { progress(i * 10_240L, null); now += 1_000 }
+            true
+        }
+        assertEquals("最后一个再慢也让它下完", mirrors.own.last(), used)
     }
 
     @Test fun ownAddressesGoFirstAndTheOriginalOnlyBacksThemUp() {
@@ -103,7 +117,7 @@ class BaseModelMirrorsTest {
                 meta.writeText(SharedDownloader.resumeBindingKey(source.url, kind.size, kind.sha256))
                 assertEquals(source, NativeBaseModels.resumable(kind, dest))
             }
-            meta.writeText(SharedDownloader.resumeBindingKey(kind.mirrors.lastResort.url, kind.size, "a".repeat(64)))
+            meta.writeText(SharedDownloader.resumeBindingKey(kind.mirrors.lastResort!!.url, kind.size, "a".repeat(64)))
             assertNull("文件换了版本就不接", NativeBaseModels.resumable(kind, dest))
         } finally { dir.deleteRecursively() }
     }

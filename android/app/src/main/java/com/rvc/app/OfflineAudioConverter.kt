@@ -185,7 +185,6 @@ object OfflineAudioConverter {
                 roleDir = roleDir,
                 tier = tier,
                 modelStore = NativeModelStore(),
-                f0Kind = com.rvc.app.nativeengine.F0Choice.engineKind(prefs, context.filesDir),
                 backend = NativeEngineConfig.BackendPreference.ORT,
                 splice = splice,
                 // T-107 F3：离线用途；混合 FP16 附图只在这里传入，绝不写进全局偏好（实时永远读不到）。
@@ -194,7 +193,7 @@ object OfflineAudioConverter {
                 variant = variant,
                 // T-116 P2-A1：音域映射在开始时冻结，转换途中界面换角色不影响这次转换。
                 roleRange = com.rvc.app.audio.PitchRangeSession.forRole(roleDir),
-            ).with(voice)
+            ).with(voice).withPitch(com.rvc.app.nativeengine.F0Choice.plan(prefs, context.filesDir))
             val sourceName = displayName(context, sourceUri)
             val stamp = System.currentTimeMillis()
             val outFile = File(dir, "whale_$stamp.wav")

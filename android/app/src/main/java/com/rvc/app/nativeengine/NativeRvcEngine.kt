@@ -560,6 +560,8 @@ class NativeRvcEngine(
     private val onVoice: ((String) -> Unit)? = null,
     /** T-215：接下来交给 [onOutput] 的这一段是停顿块，没有推理，送得比说话的早。同一条线程、紧挨着叫。 */
     private val onIdleBlock: (() -> Unit)? = null,
+    /** T-218：识别音高的模型一个能用的都不剩了，变声没法继续。后台线程上叫，最多一次。 */
+    private val onPitchLost: ((Throwable) -> Unit)? = null,
 ) {
     private class GeneratorSession(
         val role: StreamQdqRole,
@@ -651,13 +653,6 @@ class NativeRvcEngine(
         }
     }
 
-    private class PendingF0(val session: OrtSession) {
-        private val closed = AtomicBoolean(false)
-        fun close() {
-            if (closed.compareAndSet(false, true)) runCatching { session.closeOwned() }
-        }
-    }
-
     /** Keeps a generator session alive from feature capture until its queued synth frame exits. */
     private inner class GeneratorLease(private val session: GeneratorSession) {
         private val lock = Any()
@@ -709,6 +704,8 @@ class NativeRvcEngine(
         const val FIT_ROUNDS = 2
         /** 停止变声会把排着的试跑清掉，等的这一头不能跟着永远等下去。 */
         const val FIT_LIMIT_S = 20L
+        /** T-218：换音高模型时最多等排着的块这么久。 */
+        private const val SWAP_LIMIT_S = 10L
         /** T-216：再慢也按这么多记，免得算平均时溢出。 */
         private const val MAX_LAG_MS = 60_000L
         /** RMVPE 解码阈值（与 F0FrontEnds 的默认 thred 同值）：C3 清浊双阈按它标定。 */
@@ -1131,7 +1128,8 @@ class NativeRvcEngine(
     private lateinit var role: StreamQdqRole
     private lateinit var env: OrtEnvironment
     private var hubert: OrtSession? = null
-    private var f0Session: OrtSession? = null
+    /** 正在用的音高模型连同它的前端、解码、门槛。启动时和特征线程上换，别处只读。 */
+    @Volatile private var pitchCore: PitchCore? = null
     /** 冷启动刚建好、还没交给 [activeGenerator] 的基础图；启动半途失败由 [closeSessions] 关。 */
     private var startingBase: OwnedGenerator<OrtSession>? = null
     /** 冷启动冻结的角色声音快照，随初始生成器会话生效。 */
@@ -1141,11 +1139,19 @@ class NativeRvcEngine(
     private var index: FaissIvfIndex? = null
     /** T-141：诊断报告里检索那一段。单独存着，停机放掉映射之后还说得出刚才用的是什么；空 = 这个音色没有索引。 */
     @Volatile private var indexNote = ""
-    /** 手上这个音高会话到底是哪一种；要的是 FCPE、退回了 RMVPE 时记的是 RMVPE。 */
-    @Volatile private var f0KindInUse = 0
+    /** 手上这个音高会话到底是哪一种（[F0Core.id]）；点名的没用上时，记的是真正在用的。停机以后还说得出来。 */
+    @Volatile private var f0KindInUse = config.f0Kind
+    private val pitches = PitchLadder(F0Choice.chain(F0Core.of(config.f0Kind), config.f0Plan))
+    /** 跟不上时可以试着换过去的：手机里有、比现在这个小、还没试过。启动和换核时算好，合成线程只看空不空。 */
+    @Volatile private var f0Lighter: List<F0Core> = emptyList()
+    /** 现在这个核算一窗大约多少微秒（平滑过）；0 = 还没算过。音高线程写。 */
+    @Volatile private var f0CostUs = 0f
+    /** 已经在换掉的那个，接着几块还是它算不出来，不用再喊一遍。 */
+    @Volatile private var pitchLeaving: PitchCore? = null
+    private val f0Moves = Any()
     private val f0SwapLock = Any()
     private val generatorLeaseLock = Any()
-    private val pendingF0Sessions = ConcurrentHashMap.newKeySet<PendingF0>()
+    private val pendingF0Sessions = ConcurrentHashMap.newKeySet<PitchCore>()
     @Volatile private var activeGenerator: GeneratorSession? = null
 
     /** 已经出过声的那一个。只归合成线程。 */
@@ -1194,8 +1200,6 @@ class NativeRvcEngine(
 
     /** T-107 A1：所有 D1 驱动共用的诊断计数（换角色不清零）。 */
     private val driverCounters = AdaptiveFrameDriver.Counters()
-    private val f0Peak = FloatArray(512)
-    @Volatile private var f0PeakCount = 0
     /** T-217：这一块音高核的原话（精修前的音高、逐帧置信度、门槛）；D1、清浊判定和活力都从这里取。 */
     private val pitchTrack = F0Track(T)
     private val vitality = VitalityShaper(T)
@@ -1215,7 +1219,6 @@ class NativeRvcEngine(
     @Volatile private var acoustic = com.rvc.app.audio.AcousticTuning.EngineSwitches()
     private val decimator = LiveDecimator()
     private val floatResampler = FloatResampler()
-    private val streamMel = NativeMel.Sliding()
     private val speechGate = NativeSpeechGate(SR / 200, GATE_HOLD)
     /** T-140：停顿里只剩平稳底噪时也不推理。转换文件时不用：那里要的是原样，不是省电。 */
     private val roomGate = if (config.purpose == GeneratorPurpose.LIVE) RoomToneGate(config.tier.block, config.tier.ahead) else null
@@ -1223,13 +1226,11 @@ class NativeRvcEngine(
     private val thermal = if (config.purpose == GeneratorPurpose.LIVE) {
         ThermalGovernor(config.tier.blockMs, listOfNotNull(longHubert?.health, com.rvc.app.AiDenoiseHeatLever))
     } else null
-    /** 手机里有没有 FCPE；启动时看一次，合成线程不翻文件。 */
-    @Volatile private var fcpeOnHand = false
     /** T-187：跟不上时一步一步让（合成线程独占）。 */
     private val relief = if (strain == null) null else OverloadRelief(config.tier.blockMs, reliefLog, ask = { giveWay(it) }) { step ->
         when (step) {
             Relief.LIGHT_DENOISE -> com.rvc.app.AiDenoiseHeatLever.applies() && !com.rvc.app.AudioMixBus.aiDenoiserRest.resting
-            Relief.FCPE -> f0KindInUse == 0 && fcpeOnHand
+            Relief.FCPE -> f0Lighter.isNotEmpty()
             Relief.POWER_SAVE -> config.tier != NativeEngineConfig.Tier.POWER_SAVE
             Relief.PAUSE -> true
         }
@@ -1419,8 +1420,8 @@ class NativeRvcEngine(
 
     /** 合成线程：这一块是在什么条件下算的。哪一样变了，前后的用时都不能放在一起比。 */
     private fun steadyConditions(generator: GeneratorSession): Long =
-        generator.serial * 1024 + precisionInUse.ordinal * 64 + (if (backendInUse == "CPU") 0 else 32) +
-            (thermal?.easing ?: 0) * 4 + (if (synthReport.inUse) 2 else 0) + f0KindInUse
+        (generator.serial * 1024 + precisionInUse.ordinal * 64 + (if (backendInUse == "CPU") 0 else 32) +
+            (thermal?.easing ?: 0) * 4 + (if (synthReport.inUse) 2 else 0)) * 2 + f0KindInUse
 
     /** 摆法换了：音高那一样特征线程下一块自己会看；工作线程的核要翻线程表，另开线程去改，总是改成最新要的那样。 */
     private fun moveWorkers(picker: SteadySchedule) {
@@ -1463,13 +1464,18 @@ class NativeRvcEngine(
 
     /** 合成线程：让出一步。降噪只改标志，音高在后台线程换好、在块与块之间接上；换档和暂停交给外面，外面可能说现在不行。 */
     private fun giveWay(step: Relief): ReliefReply {
+        // 换不换得成要试算过才知道，换成了再告诉外面。
+        if (step == Relief.FCPE) {
+            Log.w(TAG, "跟不上，试试更省力的音高算法")
+            tryLighterPitch()
+            return ReliefReply.TAKEN
+        }
         val reply = strain?.take(step) ?: ReliefReply.TAKEN
         if (reply != ReliefReply.TAKEN) return reply
         Log.w(TAG, "跟不上，退让：${step.label}")
         when (step) {
             Relief.LIGHT_DENOISE -> com.rvc.app.AudioMixBus.abandonAiDenoiser()
-            Relief.FCPE -> swapF0Async(1)
-            Relief.POWER_SAVE, Relief.PAUSE -> Unit
+            Relief.FCPE, Relief.POWER_SAVE, Relief.PAUSE -> Unit
         }
         return reply
     }
@@ -1611,7 +1617,10 @@ class NativeRvcEngine(
     fun effFeatThreadsSnapshot(): Int = effF
     fun effSynThreadsSnapshot(): Int = effS
     fun serialModeSnapshot(): Boolean = serial
-    fun f0BackendName(): String = if (f0KindInUse == 1) "FCPE" else "RMVPE"
+    fun f0BackendName(): String = F0Core.of(f0KindInUse).label
+    /** 换一台引擎接着变声时，音高模型从现在这个接着用。 */
+    fun pitchPlanNow(): F0Plan =
+        (config.f0Plan ?: F0Choice.plan(F0Core.of(config.f0Kind), 0, emptySet())).carriedOn(F0Core.of(f0KindInUse), pitches.broken)
     fun tierBlockMsSnapshot(): Int = config.tier.blockMs
 
     private fun pct(a: List<Long>, p: Double): Long {
@@ -1761,13 +1770,9 @@ class NativeRvcEngine(
         val store = config.modelStore
         val hubertFile = store.resolveHubert(filesDir)
             ?: throw NativeEngineException(NativeModelStore.missingBaseModelMessage("HuBERT 特征模型（hubert.onnx）"))
-        // 两个音高模型有一个就能变声：要 FCPE 时没有它才非要 RMVPE 不可。
-        val rmvpeFile = store.resolveRmvpe(filesDir)
-        val fcpeFile = store.resolveFcpe(filesDir)
-        val f0File = (if (config.f0Kind == 1) fcpeFile ?: rmvpeFile else rmvpeFile)
-            ?: throw NativeEngineException(NativeModelStore.missingBaseModelMessage("RMVPE 音高模型（rmvpe.onnx）"))
-        fcpeOnHand = fcpeFile != null
-        baseModels = listOf(hubertFile, rmvpeFile, fcpeFile).joinToString("/") { "${it?.name}:${it?.length()}" }
+        // 识别音高的模型有一个能用就能变声，按排好的顺序找。
+        val f0File = pitches.order.firstNotNullOfOrNull { store.resolve(it, filesDir) } ?: throw NativeEngineException(noPitchModel())
+        baseModels = (listOf(hubertFile) + F0Core.entries.map { store.resolve(it, filesDir) }).joinToString("/") { "${it?.name}:${it?.length()}" }
         val baseGen = role.generatorFor(config.tier)
         // T-107 F3：冷启动的唯一选图口径——基础 QDQ 永远是默认与回退；附图逐项核对（用途 / 精度 / 后端 / L / 维度 /
         // 输出率 / 相位接口 / 绑定的基础图摘要），任何不合直接退基础图。附图帧数取描述符，不按文件名猜。
@@ -1779,17 +1784,17 @@ class NativeRvcEngine(
         if (config.precision != com.rvc.app.pthimport.Precision.QDQ) Log.i(TAG, "生成器选择：${selection.reason}")
         val candidate = selection.candidate
         val genFile = selection.graph
-        val openings = ArrayList<EarlyOpen<OrtSession>>(2)
+        val openings = ArrayList<EarlyOpen<*>>(2)
         try {
             env = timeline.step("推理环境") { OrtEnvironment.getEnvironment() }
             // T-130：HuBERT、音高、生成器三个会话互不依赖，同时开，总用时取决于最慢的一个而不是三个相加。
             // 只在两个基础模型都有现成 .ort 缓存时才同时开：从 .onnx 头一次优化很吃内存，还是一个一个来。
             val together = NativeOrtLoad.isCached(hubertFile) && NativeOrtLoad.isCached(f0File)
-            val hubertOpening = earlySession(together, "特征模型", "whale-open-feat") {
+            val hubertOpening = earlySession(together, "特征模型", "whale-open-feat", { s: OrtSession -> s.closeOwned() }) {
                 inferenceThreads.creating(InferenceStage.FEATURE) { NativeOrtLoad.create(env, hubertFile) { sessionOptions(effF) } }
             }.also { openings += it }
-            // 音高会话：要 FCPE 但文件缺失或加载失败时退回 RMVPE 并记警告（MicMask LiveRvc.kt:2201-2228 openF0 同款）。
-            val f0Opening = earlySession(together, "音高模型", "whale-open-f0") { openF0(config.f0Kind, rmvpeFile, store) { f0KindInUse = it } }
+            // 音高会话：排在前面的文件缺失或加载失败时，换后面的并说一声。
+            val f0Opening = earlySession(together, "音高模型", "whale-open-f0", { core: PitchCore -> core.close() }) { openF0() }
                 .also { openings += it }
             // Load the generator first: its phone input dimension determines RVC v1/v2 feature selection.
             // 附图不经相位改写（它的相位接口由描述符声明）。
@@ -1840,7 +1845,7 @@ class NativeRvcEngine(
                 // v1 can reuse hubert_dyn8's native feat9[1,T,256] output when no separate head exists.
                 hubert = hubertSession
             }
-            f0Session = f0Opening.take()
+            holdPitch(f0Opening.take())
             // 检索索引：失败只记警告并跳过（MicMask LiveRvc.kt:486-489 同款：无索引降级，不阻断变声）。
             index = role.indexBin?.let { file ->
                 runCatching { timeline.step("检索索引") { FaissIvfIndex.load(file, netGEmb) } }.onFailure {
@@ -1877,6 +1882,7 @@ class NativeRvcEngine(
                     append("请求 ").append(config.backend.name).append(" · 生效 ").append(backendInUse)
                     append(" · SoC ").append(QnnPack.deviceSoc() ?: "未知").append(" · 精度 ").append(LivePrecisionPolicy.describe(config.precision, precisionInUse, tail19Note))
                     if (synthReport.inUse) append(" · 声码器 FAST_CONV_FP16")
+                    append(" · 音高 ").append(pitchNote())
                     if (placement != null) append(" · 放置 ").append(placement.summary())
                     if (qnnOpenInfo.isNotBlank()) append(" · 建会话 ").append(qnnOpenInfo)
                     routes.summary()?.let { append(" · ").append(it) }
@@ -1897,6 +1903,7 @@ class NativeRvcEngine(
             _hotSwapState.value = NativeHotSwapState.Applied(role.vid)
             // 预热一次（弱噪声跑 hubert + f0，不输出；与 MicMask LiveRvc.kt:2128-2144 warmFeat 的首跑同构）。
             runCatching { timeline.step("首次推理") { warmFeat() } }.onFailure { Log.w(TAG, "引擎预热失败（继续启动，首块可能较慢）", it) }
+            settlePitch()
             val listener = strain.takeIf { tryOut }
             if (listener != null) runCatching { timeline.step("真模型试跑") { measureFit(listener, initialGenerator) } }
                 .onFailure {
@@ -2148,83 +2155,155 @@ class NativeRvcEngine(
     }
 
     /** 新线程的优先级不会跟着调用线程走，而 ORT 工作线程继承的正是建会话那条线程的优先级，所以先照抄过去。 */
-    private fun earlySession(early: Boolean, label: String, threadName: String, open: () -> OrtSession): EarlyOpen<OrtSession> {
+    private fun <S : Any> earlySession(early: Boolean, label: String, threadName: String, discard: (S) -> Unit, open: () -> S): EarlyOpen<S> {
         val nice = runCatching { Process.getThreadPriority(Process.myTid()) }.getOrNull()
-        return EarlyOpen(early, threadName, discard = { it.closeOwned() }) {
+        return EarlyOpen(early, threadName, discard = discard) {
             if (nice != null) runCatching { Process.setThreadPriority(nice) }
             timeline.step(label, open)
         }
     }
 
-    /**
-     * 加载音高会话：要 FCPE 但文件缺失或加载失败时退回 RMVPE。[opened] 报的是真正开成的那一种：
-     * 两种模型吃的梅尔谱不一样，退回了还按 FCPE 喂，每一段都会算错。
-     */
-    private fun openF0(want: Int, rmvpeFile: File?, store: NativeModelStore, opened: (Int) -> Unit): OrtSession {
-        if (want == 1) {
-            val r = runCatching {
-                val fcpeFile = store.resolveFcpe(filesDir)
-                    ?: throw IllegalStateException("没有 fcpe.onnx（未下载，或下载后还没重新开始变声）")
-                inferenceThreads.creating(InferenceStage.PITCH) { NativeOrtLoad.create(env, fcpeFile) { sessionOptions(effF) } }
-            }
-            r.getOrNull()?.let { opened(1); return it }
-            if (rmvpeFile == null) throw r.exceptionOrNull() ?: NativeEngineException("FCPE 音高模型没能打开")
-            Log.w(TAG, "live FCPE 不可用（${r.exceptionOrNull()?.message}），用 RMVPE")
-            onStatus("FCPE 不可用，已回退 RMVPE")
-        }
-        if (rmvpeFile == null) throw NativeEngineException(NativeModelStore.missingBaseModelMessage("RMVPE 音高模型（rmvpe.onnx）"))
-        return inferenceThreads.creating(InferenceStage.PITCH) { NativeOrtLoad.create(env, rmvpeFile) { sessionOptions(effF) } }.also { opened(0) }
+    /** 诊断报告用：点名要的是哪个、真正在用哪个、算一窗多久。 */
+    private fun pitchNote(): String = buildString {
+        append(config.f0Plan?.requested?.label ?: "自动").append(" → ").append(f0BackendName())
+        if (f0CostUs > 0f) append("，一窗约 ").append((f0CostUs / 1_000f).toInt()).append(" ms")
+        if (pitches.broken.isNotEmpty()) append("，用不了：").append(pitches.broken.joinToString("、") { it.label })
     }
 
-    /** 变声中切换音高算法：后台线程建新会话，再到特征线程上换掉旧的并测速（不停流、不重载 HuBERT / 合成器）。 */
-    fun swapF0Async(want: Int) {
-        if (!running || want !in 0..1 || want == f0KindInUse) return
-        Thread({
-            var made: OrtSession? = null
-            var pendingF0: PendingF0? = null
+    private fun noPitchModel(): String = NativeModelStore.missingBaseModelMessage(F0Core.of(config.f0Kind).let { "${it.label} 音高模型（${it.kind.targetName}）" })
+
+    /** 第一个开得起来的音高模型。换了别的就说一声；一个都没有就说清原因。 */
+    private fun openF0(among: List<F0Core> = pitches.order): PitchCore {
+        val opened = pitches.open(
+            among,
+            find = { config.modelStore.resolve(it, filesDir) },
+            none = { why -> NativeEngineException(if (why == null) noPitchModel() else "音高模型都用不了：${why.message}", why) },
+        ) { core, model ->
+            val session = inferenceThreads.creating(InferenceStage.PITCH) { NativeOrtLoad.create(env, model) { sessionOptions(effF) } }
             try {
-                var kind = want
-                val nf = openF0(want, config.modelStore.resolveRmvpe(filesDir), config.modelStore) { kind = it }
-                if (kind == f0KindInUse) {
-                    // 没换成，退回来的就是正在用的那一种：多开的这份关掉，原来的接着用。
-                    nf.closeOwned()
-                    return@Thread
-                }
-                val pending = PendingF0(nf)
-                pendingF0 = pending
-                pendingF0Sessions.add(pending)
-                made = nf
-                featExec.execute {
-                    synchronized(f0SwapLock) {
-                        if (!running) {
-                            pendingF0Sessions.remove(pending)
-                            pending.close()
-                            return@execute
-                        }
-                        pendingF0Sessions.remove(pending)
-                        val old = f0Session
-                        f0Session = nf
-                        f0KindInUse = kind
-                        runCatching { old?.closeOwned() }
-                    }
-                    runCatching {
-                        val z = java.util.Random(7).let { r -> FloatArray(HUBERT_IN) { (r.nextFloat() - 0.5f) * 0.01f } }
-                        runF0(z)
-                        Log.i(TAG, "live 音高算法热切换 → ${if (kind == 1) "FCPE" else "RMVPE"}")
-                    }.onFailure { Log.e(TAG, "live 音高算法热切换后测速失败", it) }
-                }
+                PitchCore(core, env, session)
             } catch (t: Throwable) {
-                made?.let { m ->
-                    if (f0Session !== m) {
-                        pendingF0?.let {
-                            pendingF0Sessions.remove(it)
-                            it.close()
-                        } ?: runCatching { m.closeOwned() }
-                    }
-                }
-                Log.e(TAG, "live 音高算法热切换失败（保留 ${if (f0KindInUse == 1) "FCPE" else "RMVPE"}）", t)
+                runCatching { session.closeOwned() }
+                throw t
+            }
+        }
+        opened.skipped?.let { onStatus(F0Choice.switched(opened.value.core, "${it.label} 打不开")) }
+        return opened.value
+    }
+
+    /** 启动时接上，或在特征线程上（两块之间）换上。换下来的那个由调用方关。 */
+    private fun holdPitch(next: PitchCore) {
+        pitchCore = next
+        f0KindInUse = next.core.id
+        f0CostUs = 0f
+    }
+
+    /** 打开了却算不出来的，趁还没开始就换下一个；都算不出来就不开始。跑一窗弱噪声就知道。 */
+    private fun settlePitch() {
+        while (true) {
+            val core = pitchCore ?: throw NativeEngineException("音高会话未建立")
+            if (core.core !in pitches.broken) break
+            pitchCore = null
+            core.close()
+            val next = openF0()
+            holdPitch(next)
+            onStatus(F0Choice.switched(next.core, "${core.core.label} 算不出来"))
+            runCatching { runF0(faintNoise()) }
+        }
+        findLighter()
+    }
+
+    private fun faintNoise() = java.util.Random(7).let { r -> FloatArray(HUBERT_IN) { (r.nextFloat() - 0.5f) * 0.01f } }
+
+    /** 要翻文件，不在实时线程上调。 */
+    private fun findLighter() {
+        f0Lighter = pitches.lighter(F0Core.of(f0KindInUse)) { config.modelStore.resolve(it, filesDir)?.length() }
+    }
+
+    /** 音高算不出来：这一块由外面补静音，不在这里等；另开线程换下一个能用的，一个都没有就停下来说明原因。 */
+    private fun pitchBroke(core: PitchCore, why: Throwable) {
+        pitches.broke(core.core)
+        if (!running || pitchLeaving === core) return
+        pitchLeaving = core
+        Log.e(TAG, "live 音高模型 ${core.core.label} 算不出来，换下一个", why)
+        onPitchThread {
+            if (pitchCore !== core) return@onPitchThread
+            val next = try {
+                openF0()
+            } catch (t: Throwable) {
+                if (running) onPitchLost?.invoke(t)
+                return@onPitchThread
+            }
+            if (adoptPitch(next)) onStatus(F0Choice.switched(next.core, "${core.core.label} 算不出来"))
+        }
+    }
+
+    /** T-187：跟不上时换个省力的音高算法。先在旁边试算两遍，真的快出两成才换；都不快就照旧，报告里写「没做成」。 */
+    private fun tryLighterPitch() = onPitchThread {
+        val trying = f0Lighter
+        f0Lighter = emptyList()
+        for (kind in trying) {
+            val now = f0CostUs
+            if (!running) break
+            val next = runCatching { openF0(listOf(kind)) }.getOrNull() ?: continue
+            val noise = faintNoise()
+            val cost = runCatching {
+                next.run(noise, 0, confidence = true, fcpeThreshold = acoustic.fcpeThreshold)
+                (0 until 2).minOf { val from = System.nanoTime(); next.run(noise, 0, confidence = true, fcpeThreshold = acoustic.fcpeThreshold); (System.nanoTime() - from) / 1_000f }
+            }.getOrElse { pitches.broke(kind); Float.MAX_VALUE }
+            Log.i(TAG, "live 音高试算：${next.core.label} ${cost.toLong()} us，现在的 ${F0Core.of(f0KindInUse).label} ${now.toLong()} us")
+            if (!PitchLadder.worthIt(cost, now)) {
+                next.close()
+                continue
+            }
+            if (!adoptPitch(next)) break
+            strain?.take(Relief.FCPE)
+            return@onPitchThread
+        }
+        reliefLog.undone(Relief.FCPE)
+    }
+
+    /** 换音高模型的事一件一件来，都不在实时线程上。 */
+    private fun onPitchThread(work: () -> Unit) {
+        Thread({
+            synchronized(f0Moves) {
+                if (running) runCatching(work).onFailure { Log.e(TAG, "live 换音高模型失败（保留 ${f0BackendName()}）", it) }
             }
         }, "whale-f0swap").apply { isDaemon = true; start() }
+    }
+
+    /**
+     * 在特征线程上、两块之间整套换过去（不停流、不重载 HuBERT 和合成器），等它换完。换成了返回 true；引擎停了就关掉新的那个。
+     * 旧的谱缓存跟着旧模型一起没了；音高承接在这里清，追踪器和活力看 [F0Track.epoch] 自己清。
+     */
+    private fun adoptPitch(next: PitchCore): Boolean {
+        pendingF0Sessions.add(next)
+        val swapped = try {
+            featExec.submit(java.util.concurrent.Callable {
+                synchronized(f0SwapLock) {
+                    pendingF0Sessions.remove(next)
+                    if (!running) {
+                        next.close()
+                        return@Callable false
+                    }
+                    val old = pitchCore
+                    holdPitch(next)
+                    f0Refiner.invalidate()
+                    old?.close()
+                    true
+                }
+            }).get(SWAP_LIMIT_S, TimeUnit.SECONDS)
+        } catch (t: Throwable) {
+            // 还排着没轮到的，轮到时照样会换；引擎停了的，closeSessions 会关。
+            if (t is java.util.concurrent.RejectedExecutionException && pendingF0Sessions.remove(next)) next.close()
+            Log.w(TAG, "live 音高模型没换上", t)
+            return false
+        }
+        if (swapped) {
+            Log.i(TAG, "live 音高算法热切换 → ${next.core.label}")
+            findLighter()
+        }
+        return swapped
     }
 
     /** 特征线程调用：同一 HuBERT 会话复用同一个特征包装；会话换了（热切换 / 重启）才新建。 */
@@ -2235,7 +2314,7 @@ class NativeRvcEngine(
 
     /** 特征模型预热：弱噪声跑 hubert + rmvpe（不输出）一次，逼出 ORT 内核初始化与 .ort 缓存生成。 */
     private fun warmFeat() {
-        val z = java.util.Random(7).let { r -> FloatArray(HUBERT_IN) { (r.nextFloat() - 0.5f) * 0.01f } }
+        val z = faintNoise()
         val hub = HubertFeature(env, hubert ?: throw NativeEngineException("HuBERT 会话未就绪，无法预热"), effF)
         val a16 = decimator.process(FloatArray(WIN48) { 0f }, 0)
         if (longHubert?.accepted { hub.runHubert(it, null, 0f, hubertEmb) } != true) hub.runHubert(a16, null, 0f, hubertEmb)
@@ -2412,6 +2491,7 @@ class NativeRvcEngine(
                         val f0Start = System.nanoTime()
                         val out = runF0(a16, f0Advance, confidence = needPeaks)
                         val f0End = System.nanoTime()
+                        f0CostUs = ((f0End - f0Start) / 1_000f).let { if (f0CostUs == 0f) it else f0CostUs + (it - f0CostUs) * 0.1f }
                         if (pitchApart) reportInferenceAdpf(f0AdpfSession, f0Start, f0End)
                         out to (f0End - f0Start)
                     },
@@ -2433,11 +2513,10 @@ class NativeRvcEngine(
                 val indexUs = hubOut.indexUs
                 val f0All = f0Result.first
                 val tAfterF0 = tE + f0Result.second
-                check(f0All.isNotEmpty() && f0All.all { it.isFinite() && it >= 0f }) { "基频输出无效" }
                 // phone 第 i 帧与 f0[i]（= f0All[i+1]）对应；清音帧按 protect 混回未检索的原特征（与文件变声同口径）。
                 val f0 = f0Scratch
-                val core = f0KindInUse
-                pitchTrack.fill(f0All, f0Peak, if (needPeaks) f0PeakCount else 0, if (core == 1) acoustic.fcpeThreshold else RMVPE_THRESHOLD, core)
+                val core = pitchCore ?: throw NativeEngineException("音高会话未建立")
+                pitchTrack.fill(f0All, core.peak, if (needPeaks) core.peaks else 0, core.threshold, core.core.id)
                 System.arraycopy(pitchTrack.hz, 0, f0, 0, T)
                 // 【声学 A2】F0 后处理 + 跨块连续（上一块已播出的帧原样承接）；protect、f0ToPitch 与相位累进都用这份结果。
                 if (acoustic.f0Refine) f0Refiner.refine(f0, id, config.tier.block, config.tier.emittedStart, if (acoustic.octaveEar) a16 else null)
@@ -2447,6 +2526,7 @@ class NativeRvcEngine(
                     driver.step(
                         id, config.tier.block, config.tier.emittedStart, config.tier.block,
                         f0, pitchTrack.peak, frameEnergy, params.pitchShift, params.indexRate, params.protect, params.rmsMix,
+                        pitchTrack.epoch,
                     )
                 }
                 // T-116 P2-A3：耳语 / 瞬态掩码不看有没有检索；保护权重（有原特征时）、C3 清浊判定和活力都用这一份。
@@ -2711,45 +2791,17 @@ class NativeRvcEngine(
         }
     }
 
-    /** 音高：按当前音高会话走 RMVPE 或 FCPE，输出同为 100 帧/秒的 f0（Hz，0 = 清音），1.02 s 窗口 103 帧。
-     *  [confidence]：这一块要不要逐帧峰值置信度（D1 追踪器、共振峰的清浊判定才用）。 */
+    /** 音高：用手上那个模型，输出都是 100 帧/秒（Hz，0 = 清音），1.02 s 窗口 103 帧，见 [PitchCore.run]。
+     *  [confidence]：这一块要不要逐帧峰值置信度（D1 追踪器、共振峰的清浊判定、活力才用）。 */
     private fun runF0(x16: FloatArray, advance: Int = 0, confidence: Boolean = false): FloatArray {
-        val s = f0Session ?: throw NativeEngineException("音高会话未建立")
-        return if (f0KindInUse == 1) runFcpe(s, x16, confidence) else runRmvpe(s, x16, advance, confidence)
-    }
-
-    /** FCPE：Slaney log-mel [1,T,128] → salience [1,T,360] → local_argmax（阈值见声学开关：严格 0.02 / 旧 0.006）。 */
-    private fun runFcpe(s: OrtSession, x16: FloatArray, confidence: Boolean): FloatArray {
-        val mel = FcpeMel.logMel(x16)
-        val t = FcpeMel.frames(x16.size)
-        OnnxTensor.createTensor(env, NativeFeatureInput.fill(mel), longArrayOf(1, t.toLong(), FcpeMel.N_MELS.toLong())).use { tin ->
-            s.run(mapOf(s.inputNames.first() to tin)).use { res ->
-                val o = res.get(0) as OnnxTensor
-                val sh = (o.info as TensorInfo).shape
-                val tt = sh[1].toInt(); val d = sh[2].toInt()
-                val all = FloatArray(tt * d); o.floatBuffer.get(all)
-                return Fcpe.decode(all, tt, acoustic.fcpeThreshold)
-                    .also { if (confidence) f0PeakCount = F0Confidence.peaks(all, tt, d, f0Peak) }
+        val core = pitchCore ?: throw NativeEngineException("音高会话未建立")
+        return try {
+            core.run(x16, advance, confidence, acoustic.fcpeThreshold).also { hz ->
+                check(hz.isNotEmpty() && hz.all { it.isFinite() && it >= 0f }) { "基频输出无效" }
             }
-        }
-    }
-
-    /** RMVPE：HTK log-mel [1,128,T] → salience [1,T,360] → decode（阈值 0.03）；advance>0 时用 Sliding 复用。 */
-    private fun runRmvpe(s: OrtSession, x16: FloatArray, advance: Int, confidence: Boolean): FloatArray {
-        val mel = if (advance > 0) streamMel.logMel(x16, advance) else NativeMel.logMel(x16)
-        val nMels = mel.size
-        val frames = mel[0].size
-        val (flat, total) = Rmvpe.padMel(mel)
-        val name = s.inputNames.first()
-        OnnxTensor.createTensor(env, NativeFeatureInput.fill(flat), longArrayOf(1, nMels.toLong(), total.toLong())).use { tin ->
-            s.run(mapOf(name to tin)).use { res ->
-                val o = res.get(0) as OnnxTensor
-                val d = (o.info as TensorInfo).shape[2].toInt()
-                val all = o.floatBuffer.takeCopiedFloats()
-                require(all.size.toLong() >= total.toLong() * d) { "RMVPE 输出长度不足" }
-                return Rmvpe.decode(all, frames, d)
-                    .also { if (confidence) f0PeakCount = F0Confidence.peaks(all, frames, d, f0Peak) }
-            }
+        } catch (t: Throwable) {
+            pitchBroke(core, t)
+            throw t
         }
     }
 
@@ -3141,11 +3193,11 @@ class NativeRvcEngine(
             }
         }
         runCatching { hubert?.closeOwned() }
-        runCatching { f0Session?.closeOwned() }
+        pitchCore?.close()
         activeGenerator?.closeWhenIdle()
         // 冷启动半途失败：基础图还没移交，由这里关（只关一次，额度随之归还）。
         runCatching { startingBase?.close() }
-        hubert = null; f0Session = null; startingBase = null
+        hubert = null; pitchCore = null; pitchLeaving = null; startingBase = null
         activeGenerator = null
         index = null
         closeInferenceAdpf(featAdpfSession); featAdpfSession = null

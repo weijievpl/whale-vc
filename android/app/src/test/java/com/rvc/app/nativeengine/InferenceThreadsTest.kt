@@ -222,7 +222,7 @@ class InferenceThreadsTest {
     fun everySessionGoesThroughCreatingAndNothingReliesOnTheIgnoredOrtOption() {
         val engine = source("nativeengine/NativeRvcEngine.kt")
         val sessions = Regex("NativeOrtLoad\\.create\\(env, |NativeQnn\\.openSession\\(").findAll(engine).count()
-        assertEquals("基础图 / 热切换 / 末级 FP32 / 快速声码器的前半张 / NPU / HuBERT / v1 头 / FCPE / RMVPE", 9, sessions)
+        assertEquals("基础图 / 热切换 / 末级 FP32 / 快速声码器的前半张 / NPU / HuBERT / v1 头 / 音高", 8, sessions)
         val wrapped = Regex("inferenceThreads\\.creating\\(InferenceStage\\.\\w+\\) \\{ (NativeOrtLoad\\.create\\(env, |NativeQnn\\.openSession\\()")
         assertEquals("每一张图都在 creating 里建", sessions, wrapped.findAll(engine).count())
         assertFalse("安卓版 ORT 不执行这个选项，设了只会让人误以为绑上了", engine.contains("\"session.intra_op_thread_affinities\""))

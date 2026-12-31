@@ -7,6 +7,7 @@ package com.rvc.app.nativeengine
 import com.rvc.app.audio.AcousticTuning
 import com.rvc.app.audio.AdaptiveVocalTracker
 import java.io.File
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -107,7 +108,22 @@ class AdaptiveFrameDriverTest {
         assertTrue(feature.contains("driver.weights(f0, if (frameWeighting) frameLowEnergy else null, params.protect >= 0.5f, frameProtectWeight)"))
         assertTrue("关闭时用户 rmsMix 原样", feature.contains("val rmsMixEff = driver?.blockRmsMix ?: params.rmsMix"))
         // T-107 A3：needConfidence = tracker || formantShift。
-        assertTrue(engine.contains("val needPeaks = acoustic.tracker || formantShift || lively\n") && engine.contains("confidence = needPeaks)") && engine.contains(".also { if (confidence) f0PeakCount = F0Confidence.peaks(all, frames, d, f0Peak) }"))
+        assertTrue(engine.contains("val needPeaks = acoustic.tracker || formantShift || lively\n") && engine.contains("confidence = needPeaks)"))
         assertTrue(File("src/main/java/com/rvc/app/GlassSettingsScreen.kt").readText().contains("AcousticTuning.KEY_TRACKER, on"))
+    }
+
+    /** T-218：中途换了音高模型，两边的置信度不是同一把尺子：从头学，结果和一台刚开的一样。 */
+    @Test fun aNewPitchModelStartsTheTrackerOver() {
+        fun driver() = AdaptiveFrameDriver.forRole(100, 200f, "role", AdaptiveFrameDriver.Counters())
+        fun feed(d: AdaptiveFrameDriver, seq: Long, epoch: Long) =
+            d.step(seq, 30, 65, 30, FloatArray(100) { 700f }, FloatArray(100) { 0.9f }, FloatArray(100) { 0.1f }, 0f, 0.7f, 0.33f, 1f, epoch)
+        // 先高声说 6 秒，追踪器已经认定这人就这么高、不再压。
+        fun warmed() = driver().also { d -> for (seq in 1L..20L) feed(d, seq, epoch = 1L) }
+        val same = warmed().also { feed(it, 21L, epoch = 1L) }
+        val swapped = warmed().also { feed(it, 21L, epoch = 2L) }
+        val fresh = driver().also { feed(it, 21L, epoch = 2L) }
+        assertArrayEquals(fresh.pitchCorr, swapped.pitchCorr, 0f)
+        assertArrayEquals(fresh.indexScale, swapped.indexScale, 0f)
+        assertTrue("没换核的照常接着算", (65 until 95).any { kotlin.math.abs(same.pitchCorr[it] - swapped.pitchCorr[it]) > 0.5f })
     }
 }

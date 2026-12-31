@@ -14,9 +14,9 @@ import java.io.IOException
  * 自己托管的排前面，别人仓库里的原始地址只兜底：对方哪天删了文件，新用户照样装得上。
  */
 object BaseModelMirrors {
-    /** 一个文件的全部地址：[own] 是我们自己的发布页和它的国内加速，[lastResort] 是别人那里的原始地址。 */
-    data class Plan(val own: List<Source>, val lastResort: Source) {
-        val all: List<Source> get() = own + lastResort
+    /** 一个文件的全部地址：[own] 是我们自己的发布页和它的国内加速，[lastResort] 是别人那里的原始地址，没有就是 null。 */
+    data class Plan(val own: List<Source>, val lastResort: Source?) {
+        val all: List<Source> get() = own + listOfNotNull(lastResort)
     }
 
     /**
@@ -27,7 +27,8 @@ object BaseModelMirrors {
      */
     fun order(plan: Plan, fastestOwn: Source?, resumable: Source? = null): List<Source> {
         val own = plan.own.sortedBy { if (it.url == fastestOwn?.url) 0 else 1 }
-        val normal = if (fastestOwn != null) own + plan.lastResort else listOf(plan.lastResort) + own
+        val spare = listOfNotNull(plan.lastResort)
+        val normal = if (fastestOwn != null) own + spare else spare + own
         return normal.sortedBy { if (it.url == resumable?.url) 0 else 1 }
     }
 
@@ -43,7 +44,7 @@ object BaseModelMirrors {
         fetch: (Source, (Long, Long?) -> Unit) -> Boolean,
     ): Source? {
         sources.forEachIndexed { index, source ->
-            val gate = SpeedGate(clockMs).takeIf { index < sources.lastIndex && source.url != plan.lastResort.url }
+            val gate = SpeedGate(clockMs).takeIf { index < sources.lastIndex && source.url != plan.lastResort?.url }
             val ok = try {
                 fetch(source) { done, total -> gate?.check(done); onProgress(done, total) }
             } catch (_: TooSlow) {

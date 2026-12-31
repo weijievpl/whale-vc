@@ -137,7 +137,7 @@ class BufferOwnershipTest {
 
     @Test fun engineOwnsItsBuffersAndNeverRetainsTheCallersHop() {
         val engine = src("nativeengine/NativeRvcEngine.kt")
-        val submit = engine.substringAfter("fun submitHop(pcm48: FloatArray, tAvail: Long) {").substringBefore("/** 音高：按当前音高会话")
+        val submit = engine.substringAfter("fun submitHop(pcm48: FloatArray, tAvail: Long) {").substringBefore("/** 音高：用手上那个模型")
         val closure = submit.substringAfter("featExec.execute {")
         assertFalse("异步闭包不得引用调用方的 hop", closure.contains("pcm48"))
         assertTrue(engine.contains("private val sola = NativeSola(reuseBuffers = true)"))

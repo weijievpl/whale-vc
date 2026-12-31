@@ -17,22 +17,27 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
  * 自己托管用的文件清单见 docs/BASE_MODELS_V1.md。
  */
 object NativeBaseModels {
-    private const val OWN_RELEASE = "https://github.com/weijievpl/whale-vc-models/releases/download/base-v1/"
+    private const val OWN_RELEASES = "https://github.com/weijievpl/whale-vc-models/releases/download/"
     /** 国内加速：把 GitHub 地址原样接在后面，和应用内更新用的是同两家。 */
     private val ACCELERATORS = listOf("https://gh-proxy.com/", "https://ghfast.top/")
     private const val MICMASK = "https://www.modelscope.ai/models/Taocrypt/MicMask/resolve/master/base/"
 
     /**
-     * [assetName] 是自己发布页上的文件名，和原始地址里的同名同内容；[origin] 是最初的下载地址，只兜底。
+     * [assetName] 是自己发布页（标签 [release]）上的文件名，和原始地址里的同名同内容；
+     * [origin] 是最初的下载地址，只兜底，本来就是我们自己发布的没有这一项。
+     * [exact]：只认这一份，手动导入也要核对 SHA-256。[tried]：装上之前还要在这部手机上真的算一遍，过了才替换旧的。
      */
     enum class Kind(
         val targetName: String,
         val size: Long,
         val sha256: String,
         val assetName: String,
-        private val origin: String,
+        private val origin: String?,
         val licenseLabel: String,
         val title: String,
+        private val release: String = "base-v1",
+        val exact: Boolean = false,
+        val tried: Boolean = false,
     ) {
         HUBERT(
             "hubert.onnx", 123_262_434L,
@@ -57,15 +62,21 @@ object NativeBaseModels {
             "59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b",
             "silero_vad_16k_op15.onnx",
             "https://github.com/snakers4/silero-vad/raw/refs/heads/master/src/silero_vad/data/silero_vad_16k_op15.onnx",
-            "MIT（snakers4/silero-vad）", "Silero VAD",
+            "MIT（snakers4/silero-vad）", "Silero VAD", exact = true,
+        ),
+        ASTRAF0(
+            "astraf0.onnx", 4_388_234L,
+            "914c3765b8bea770a9b4ea6ea5536b9f30f6e01a4d10ce45334211263b7566db",
+            "astraf0.onnx", null,
+            "MIT（KdaiP/AstraF0）", "AstraF0", release = "base-v2", exact = true, tried = true,
         );
 
         /** 自己的发布页、它的国内加速，最后才是原始地址。 */
         val mirrors: BaseModelMirrors.Plan by lazy {
-            val own = OWN_RELEASE + assetName
+            val own = "$OWN_RELEASES$release/$assetName"
             BaseModelMirrors.Plan(
                 own = listOf(source("鲸变发布页", own)) + ACCELERATORS.mapIndexed { i, prefix -> source("鲸变发布页加速 ${i + 1}", prefix + own) },
-                lastResort = source("原始地址", origin),
+                lastResort = origin?.let { source("原始地址", it) },
             )
         }
 
@@ -73,12 +84,14 @@ object NativeBaseModels {
             requireNotNull(SharedDownloader.validateHttpsSource(name, url)) { "基础模型地址不合规：$url" }
     }
 
+    /** 从手机里选的文件装进来。[trial] 是装前试算，返回 null 表示能用。 */
     fun installFromStream(
         filesDir: File,
         kind: Kind,
         input: InputStream,
         maxBytes: Long = 512L * 1024 * 1024,
-    ): File {
+        trial: (File) -> String? = { trialProblem(kind, it) },
+    ): File = synchronized(kind) {
         require(maxBytes >= 0) { "基础模型导入上限无效" }
         val dir = NativeModelStore.nativeModelsDir(filesDir)
         if (!dir.isDirectory && !dir.mkdirs()) {
@@ -87,7 +100,6 @@ object NativeBaseModels {
         }
         val target = File(dir, kind.targetName)
         val part = File(dir, kind.targetName + ".part")
-        val backup = File(dir, kind.targetName + ".backup")
         part.delete()
         try {
             input.use { source ->
@@ -107,25 +119,50 @@ object NativeBaseModels {
             // 选错文件：几个基础模型大小各不相同，正好等于另一个的，就不装进这个位置（否则要到开始变声才报错）。
             val other = Kind.entries.firstOrNull { it != kind && it.size == part.length() }
             require(other == null) { "选的是 ${other?.targetName}，请在它自己那一行导入" }
-            val problem = ModelCheck.onnxProblem(part)
-            require(problem == null) { "ONNX 模型校验失败：$problem" }
-            if (kind == Kind.SILERO_VAD) require(sha256(part).equals(kind.sha256, ignoreCase = true)) { "Silero VAD SHA-256 校验失败" }
-            try {
-                Files.move(part.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-            } catch (_: IOException) {
-                replaceWithRollback(part, target, backup)
-            } catch (_: UnsupportedOperationException) {
-                replaceWithRollback(part, target, backup)
-            }
-            return target
-        } catch (t: Throwable) {
-            part.delete()
-            if (backup.exists() && !target.exists()) backup.renameTo(target)
-            throw t
+            val wrong = if (kind.exact) contentProblem(part, kind.title, kind.size, kind.sha256) else modelProblem(part)
+            wrong?.let { throw IllegalArgumentException(it) }
+            trial(part)?.let { throw IllegalArgumentException("${kind.title} 在这部手机上算不了：$it") }
+            publish(part, target)
+            target
         } finally {
+            part.delete()
+        }
+    }
+
+    private fun modelProblem(file: File): String? = ModelCheck.onnxProblem(file)?.let { "ONNX 模型校验失败：$it" }
+
+    /** 是不是大小 [size]、SHA-256 为 [digest] 的那一份。null = 是。 */
+    private fun contentProblem(file: File, title: String, size: Long, digest: String): String? = when {
+        file.length() != size -> "$title 大小不对，应为 $size 字节"
+        !sha256(file).equals(digest, ignoreCase = true) -> "$title SHA-256 校验失败"
+        else -> modelProblem(file)
+    }
+
+    /** 只有要求试算的才真的建会话，别的不花这个时间。 */
+    private fun trialProblem(kind: Kind, file: File): String? =
+        if (kind.tried) runCatching { AstraOrt.fileProblem(file) }.getOrElse { it.message ?: "打不开" } else null
+
+    /** 过了检查的 [ready] 顶替 [target]；顶替不成，旧的那份原样留着。 */
+    private fun publish(ready: File, target: File) {
+        val backup = File(target.parentFile, target.name + ".backup")
+        try {
+            Files.move(ready.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        } catch (_: IOException) {
+            replaceWithRollback(ready, target, backup)
+        } catch (_: UnsupportedOperationException) {
+            replaceWithRollback(ready, target, backup)
+        } finally {
+            if (backup.exists() && !target.exists()) backup.renameTo(target)
             backup.delete()
         }
     }
+
+    /** 算过的先记着，文件动过才重算，见 [DigestMemo]。 */
+    private val digests = DigestMemo(hash = ::sha256)
+
+    /** 手机里的这份是不是 [kind] 的官方原件。 */
+    internal fun isGenuine(file: File, kind: Kind): Boolean = file.isFile && file.length() == kind.size &&
+        runCatching { digests.digest(file).equals(kind.sha256, ignoreCase = true) }.getOrDefault(false)
 
     private fun sha256(file: File): String {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -144,21 +181,55 @@ object NativeBaseModels {
         backup.delete()
     }
 
-    fun download(filesDir: File, kind: Kind, onProgress: (Long, Long?) -> Unit): Boolean {
+    /** [UNUSABLE]：文件是对的，但在这部手机上算不了，没有装上。 */
+    enum class Fetched { READY, FAILED, UNUSABLE }
+
+    /**
+     * 下载 [kind]。下载器自己写 `.part`、核对大小和 SHA-256。要试算的先落在候选文件上，过了才顶替正式的那份，
+     * 所以坏包、断网、算不了都碰不到手机里原来能用的。[pick] 选最快的地址，[get] 去取。
+     */
+    internal fun fetch(
+        filesDir: File, kind: Kind, onProgress: (Long, Long?) -> Unit,
+        pick: (List<SharedDownloader.Source>) -> SharedDownloader.Source? = SharedDownloader::probeAndPick,
+        get: (SharedDownloader.Source, File, (Long, Long?) -> Unit) -> Boolean = { source, into, progress ->
+            SharedDownloader.download(source, into, kind.size, kind.sha256, progress)
+        },
+        trial: (File) -> String? = { trialProblem(kind, it) },
+    ): Fetched {
         val dir = NativeModelStore.nativeModelsDir(filesDir)
-        if (!dir.isDirectory && !dir.mkdirs()) return false
-        val dest = File(dir, kind.targetName)
+        if (!dir.isDirectory && !dir.mkdirs()) return Fetched.FAILED
+        val target = File(dir, kind.targetName)
+        val dest = if (kind.tried) File(dir, kind.targetName + ".candidate") else target
         val plan = kind.mirrors
-        val order = BaseModelMirrors.order(plan, SharedDownloader.probeAndPick(plan.own), resumable(kind, dest))
-        BaseModelMirrors.run(plan, order, { System.nanoTime() / 1_000_000 }, onProgress) { source, progress ->
-            SharedDownloader.download(source, dest, kind.size, kind.sha256, progress)
-        } ?: return false
-        val problem = ModelCheck.onnxProblem(dest)
-        if (problem != null) {
-            dest.delete()
-            return false
+        val order = BaseModelMirrors.order(plan, pick(plan.own), resumable(kind, dest))
+        BaseModelMirrors.run(plan, order, { System.nanoTime() / 1_000_000 }, onProgress, get) ?: return Fetched.FAILED
+        if (kind.tried) return synchronized(kind) { settle(dest, target, kind.title, kind.size, kind.sha256, trial) }
+        if (ModelCheck.onnxProblem(dest) == null) return Fetched.READY
+        dest.delete()
+        return Fetched.FAILED
+    }
+
+    /**
+     * 下载好的候选 [dest] 怎么才算装上：先把落在盘上的这一份再核对一遍（下载器说成了不算），再在这部手机上试算 [trial]，
+     * 都过了才一步顶替 [target]。哪一步不过，[target] 都原样留着；候选无论如何不留下。
+     */
+    internal fun settle(dest: File, target: File, title: String, size: Long, digest: String, trial: (File) -> String?): Fetched = try {
+        val wrong = contentProblem(dest, title, size, digest)
+        val stuck = if (wrong == null) trial(dest) else null
+        (wrong ?: stuck)?.let { android.util.Log.w("WhaleBaseModel", "$title 没有装上：$it") }
+        when {
+            wrong != null -> Fetched.FAILED
+            stuck != null -> Fetched.UNUSABLE
+            else -> {
+                publish(dest, target)
+                Fetched.READY
+            }
         }
-        return true
+    } catch (e: Exception) {
+        android.util.Log.w("WhaleBaseModel", "$title 没有装上", e)
+        Fetched.FAILED
+    } finally {
+        dest.delete()
     }
 
     /** 上次断在哪个地址上：下载器把地址、大小和 SHA-256 记在 `.part-source` 里，对得上才接着下。 */

@@ -179,7 +179,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         // preserving only the old default/experimental tier intent.
         migrateNativeTierPreference()
         // 存着的音高算法认不出来就当没选过，交给这部手机的默认。
-        if (com.rvc.app.nativeengine.F0Choice.chosen(core.prefs.getString(com.rvc.app.nativeengine.F0Choice.KEY, null)) == null) {
+        if (com.rvc.app.nativeengine.F0Choice.requested(core.prefs) == null) {
             core.prefs.edit().remove(com.rvc.app.nativeengine.F0Choice.KEY).apply()
         }
         core.prefs.edit().putBoolean("engine_onnx", true).apply()
@@ -469,7 +469,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val importResult: StateFlow<String?> = _importResult.asStateFlow()
 
     /** R3：默认 CPU，只有 R1 运行时对拍通过后才允许改 HTP。 */
-    private val _f0BackendSetting = MutableStateFlow(com.rvc.app.nativeengine.F0Choice.preferred(core.prefs))
+    private val _f0BackendSetting =
+        MutableStateFlow(com.rvc.app.nativeengine.F0Choice.requested(core.prefs)?.key ?: com.rvc.app.nativeengine.F0Choice.AUTO)
     val f0BackendSetting: StateFlow<String> = _f0BackendSetting.asStateFlow()
 
     /** M3 block tier: STANDARD 300ms / POWER_SAVE 500ms / ADVANCED 250ms / LONG_CONTEXT 400ms. */
@@ -849,11 +850,25 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setF0Backend(value: String) {
-        if (value !in setOf("rmvpe", "fcpe")) return
+        val picked = com.rvc.app.nativeengine.F0Core.named(value)
+        if (picked == null && value != com.rvc.app.nativeengine.F0Choice.AUTO) return
         if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再换音高算法"; return }
         _f0BackendSetting.value = value
-        core.prefs.edit().putString(com.rvc.app.nativeengine.F0Choice.KEY, value).apply()
+        // 「自动」就是没点过名：把存着的删掉。
+        core.prefs.edit().apply {
+            if (picked == null) remove(com.rvc.app.nativeengine.F0Choice.KEY) else putString(com.rvc.app.nativeengine.F0Choice.KEY, picked.key)
+        }.apply()
         // 必备的是哪个音高模型跟着变。
+        refreshBaseModelStatus()
+    }
+
+    private val _astraFirst = MutableStateFlow(core.prefs.getBoolean(com.rvc.app.nativeengine.F0Choice.KEY_ASTRA_FIRST, false))
+    /** 开发者开关：「自动」要不要先用 AstraF0。 */
+    val astraFirst: StateFlow<Boolean> = _astraFirst.asStateFlow()
+
+    fun setAstraFirst(on: Boolean) {
+        _astraFirst.value = on
+        core.prefs.edit().putBoolean(com.rvc.app.nativeengine.F0Choice.KEY_ASTRA_FIRST, on).apply()
         refreshBaseModelStatus()
     }
 
@@ -2017,22 +2032,27 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val pthImportCancellable: StateFlow<Boolean> = _pthImportCancellable.asStateFlow()
     private var pthImportJob: kotlinx.coroutines.Job? = null
     data class BaseModelStatus(
-        val hubertReady: Boolean, val rmvpeReady: Boolean, val fcpeReady: Boolean, val vadReady: Boolean,
-        /** 这部手机现在该用的音高算法，见 [com.rvc.app.nativeengine.F0Choice]。 */
-        val pitch: String = com.rvc.app.nativeengine.F0Choice.RMVPE,
+        val hubertReady: Boolean, val vadReady: Boolean,
+        /** 手机里有哪几个音高模型。 */
+        val pitchReady: Set<com.rvc.app.nativeengine.F0Core>,
+        /** 这次开始变声会用哪个，见 [com.rvc.app.nativeengine.F0Choice]。 */
+        val pitch: com.rvc.app.nativeengine.F0Plan,
     )
 
-    private val _baseModelStatus = MutableStateFlow(readBaseModelStatus())
+    private val _baseModelStatus = MutableStateFlow(readBaseModels(NativeModelStore::glimpse))
     val baseModelStatus: StateFlow<BaseModelStatus> = _baseModelStatus.asStateFlow()
 
-    private fun readBaseModelStatus(): BaseModelStatus {
+    private fun readBaseModelStatus(): BaseModelStatus = readBaseModels(NativeModelStore::resolve)
+
+    /** [locate] 在主线程上第一次看时只对大小，后面在后台看的都核对内容。 */
+    private fun readBaseModels(locate: NativeModelStore.(com.rvc.app.nativeengine.F0Core, File) -> File?): BaseModelStatus {
         val store = NativeModelStore()
+        val ready = com.rvc.app.nativeengine.F0Core.entries.filterTo(LinkedHashSet()) { store.locate(it, core.filesDir) != null }
         return BaseModelStatus(
             hubertReady = store.resolveHubert(core.filesDir) != null,
-            rmvpeReady = store.resolveRmvpe(core.filesDir) != null,
-            fcpeReady = store.resolveFcpe(core.filesDir) != null,
             vadReady = store.resolveSileroVad(core.filesDir) != null,
-            pitch = com.rvc.app.nativeengine.F0Choice.preferred(core.prefs),
+            pitchReady = ready,
+            pitch = com.rvc.app.nativeengine.F0Choice.plan(core.prefs, ready),
         )
     }
 
@@ -2092,17 +2112,21 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _downloadState.value = "正在下载 ${kind.title}…"
         _importResult.value = null
         viewModelScope.launch {
-            val success = withContext(Dispatchers.IO) {
-                NativeBaseModels.download(core.filesDir, kind) { done, total ->
+            val got = withContext(Dispatchers.IO) {
+                NativeBaseModels.fetch(core.filesDir, kind, { done, total ->
                     val pct = if (total != null && total > 0) ((done * 100) / total).toInt().coerceIn(0, 100) else 0
                     _downloadProgress.value = pct
                     _downloadState.value = "${kind.title}：${done / 1048576} MB / ${(total ?: kind.size) / 1048576} MB"
-                }
+                })
             }
-            val message = if (success) "${kind.title} 已下载" else "${kind.title} 下载失败，请检查网络后再试，或从手机里导入"
+            val message = when (got) {
+                NativeBaseModels.Fetched.READY -> "${kind.title} 已下载"
+                NativeBaseModels.Fetched.FAILED -> "${kind.title} 下载失败，请检查网络后再试，或从手机里导入"
+                NativeBaseModels.Fetched.UNUSABLE -> "${kind.title} 在这部手机上用不了，没有装上"
+            }
             _downloadState.value = message
             _importResult.value = message
-            _downloadProgress.value = if (success) 100 else 0
+            _downloadProgress.value = if (got == NativeBaseModels.Fetched.READY) 100 else 0
             refreshBaseModelStatus().join()
             _downloading.value = false
         }
@@ -2115,12 +2139,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _downloadProgress.value = 0
         _importResult.value = null
         viewModelScope.launch {
+            var unusable: String? = null
             val success = withContext(Dispatchers.IO) {
                 val kinds = MissingModels.missing(readBaseModelStatus())
                 val tally = DownloadTally(kinds.map { it.size })
                 kinds.withIndex().all { (index, kind) ->
                     showProgress(tally.text(index, 0L), tally.percent(index, 0L))
-                    NativeBaseModels.download(core.filesDir, kind) { got, _ -> showProgress(tally.text(index, got), tally.percent(index, got)) }
+                    val got = NativeBaseModels.fetch(core.filesDir, kind, { done, _ -> showProgress(tally.text(index, done), tally.percent(index, done)) })
+                    if (got == NativeBaseModels.Fetched.UNUSABLE) unusable = kind.title
+                    got == NativeBaseModels.Fetched.READY
                 }
             }
             _downloadProgress.value = if (success) 100 else _downloadProgress.value
@@ -2128,6 +2155,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             if (success) _downloadState.value = "正在下载 AI 降噪…"
             val denoiseReady = !success || denoise.fetch()
             _downloadState.value = when {
+                unusable != null -> "$unusable 在这部手机上用不了，没有装上；请到设置里换一种音高算法"
                 !success -> "必备资源下载失败，请检查网络后再试"
                 denoiseReady -> "必备资源已就绪"
                 else -> "必备资源已就绪；AI 降噪没下载成功，先用轻度降噪"
@@ -5787,7 +5815,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         _indexLoaded.value = null
                         _protEffective.value = null
                         _engineMode.value = rawInfo.substringAfter("backend:", "ORT").substringBefore(';')
-                        _f0Backend.value = com.rvc.app.nativeengine.F0Choice.preferred(core.prefs)
+                        _f0Backend.value = AppAudioPreview.pitchInUse()
                         _f0BackendReason.value = null
                         _engineCtxOk.value = null
                         _engineFailReason.value = BusStatusProjection.npuTrouble(rawInfo)

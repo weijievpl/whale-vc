@@ -138,7 +138,7 @@ class LongContextTierTest {
 
     @Test fun theEngineFeedsTheLongWindowToHubertAndNothingElse() {
         val engine = src("nativeengine/NativeRvcEngine.kt")
-        val submit = engine.substringAfter("fun submitHop(").substringBefore("/** 音高：按当前音高会话")
+        val submit = engine.substringAfter("fun submitHop(").substringBefore("/** 音高：用手上那个模型")
         val order = listOf(
             "history.append(pcm48)", "val long48 = longHubert?.append(pcm48)", "featExec.execute {",
             "val a16 = decimator.process(win48, adv)", "val hubertIn = long48?.let { longHubert?.input(it, adv) } ?: a16",

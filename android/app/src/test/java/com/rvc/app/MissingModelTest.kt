@@ -5,6 +5,7 @@
 package com.rvc.app
 
 import com.rvc.app.nativeengine.F0Choice
+import com.rvc.app.nativeengine.F0Core
 import com.rvc.app.nativeengine.NativeBaseModels
 import com.rvc.app.nativeengine.NativeModelStore
 import java.io.ByteArrayInputStream
@@ -19,8 +20,10 @@ import org.junit.Test
 class MissingModelTest {
 
     private fun src(rel: String) = File("src/main/java/com/rvc/app/$rel").readText().replace("\r\n", "\n")
-    private fun status(hubert: Boolean, rmvpe: Boolean, fcpe: Boolean = false, pitch: String = F0Choice.RMVPE) =
-        RvcViewModel.BaseModelStatus(hubert, rmvpe, fcpeReady = fcpe, vadReady = false, pitch = pitch)
+    private fun status(hubert: Boolean, rmvpe: Boolean, fcpe: Boolean = false, astra: Boolean = false, bigCores: Int = 6, asked: F0Core? = null): RvcViewModel.BaseModelStatus {
+        val ready = setOfNotNull(F0Core.RMVPE.takeIf { rmvpe }, F0Core.FCPE.takeIf { fcpe }, F0Core.ASTRA.takeIf { astra })
+        return RvcViewModel.BaseModelStatus(hubert, vadReady = false, pitchReady = ready, pitch = F0Choice.plan(asked, bigCores, ready))
+    }
     private val required = MissingModels.required(status(hubert = false, rmvpe = false))
 
     @Test fun onlyWhatIsReallyMissingIsListed() {
@@ -33,15 +36,17 @@ class MissingModelTest {
 
     /** T-187：两个大核的手机，识别音高的那个换成 15 MB 的 FCPE；已经有 RMVPE 的老用户不会突然又「缺文件」。 */
     @Test fun aTwoCorePhoneNeedsTheSmallPitchFileInstead() {
-        val fresh = status(hubert = false, rmvpe = false, pitch = F0Choice.FCPE)
+        val fresh = status(hubert = false, rmvpe = false, bigCores = 2)
         assertEquals(listOf(NativeBaseModels.Kind.HUBERT, NativeBaseModels.Kind.FCPE), MissingModels.missing(fresh))
         assertTrue(MissingModels.message(MissingModels.required(fresh)).contains("约 132 MB"))
-        assertEquals("RMVPE 挪到可选里，随时能下", listOf(NativeBaseModels.Kind.RMVPE, NativeBaseModels.Kind.SILERO_VAD), MissingModels.optional(fresh))
-        assertTrue("老用户升级上来：不用再下", MissingModels.missing(status(hubert = true, rmvpe = true, pitch = F0Choice.FCPE)).isEmpty())
-        assertTrue(MissingModels.missing(status(hubert = true, rmvpe = false, fcpe = true, pitch = F0Choice.FCPE)).isEmpty())
-        assertEquals("用 RMVPE 的手机，有 FCPE 也顶替不了", listOf(NativeBaseModels.Kind.RMVPE), MissingModels.missing(status(hubert = true, rmvpe = false, fcpe = true)))
-        for (pitch in listOf(F0Choice.RMVPE, F0Choice.FCPE)) for (rmvpe in listOf(true, false)) for (fcpe in listOf(true, false)) {
-            val now = status(hubert = true, rmvpe = rmvpe, fcpe = fcpe, pitch = pitch)
+        assertEquals("RMVPE 挪到可选里，随时能下", listOf(NativeBaseModels.Kind.RMVPE, NativeBaseModels.Kind.SILERO_VAD, NativeBaseModels.Kind.ASTRAF0), MissingModels.optional(fresh))
+        assertTrue("老用户升级上来：不用再下", MissingModels.missing(status(hubert = true, rmvpe = true, bigCores = 2)).isEmpty())
+        assertTrue(MissingModels.missing(status(hubert = true, rmvpe = false, fcpe = true, bigCores = 2)).isEmpty())
+        assertTrue("T-218：有一个能用的就能开始", MissingModels.missing(status(hubert = true, rmvpe = false, fcpe = true)).isEmpty())
+        assertTrue("点名要 AstraF0 却没装：先用手里的，不拦着", MissingModels.missing(status(hubert = true, rmvpe = true, asked = F0Core.ASTRA)).isEmpty())
+        assertEquals("一个都没有，才要点名的那个", listOf(NativeBaseModels.Kind.ASTRAF0), MissingModels.missing(status(hubert = true, rmvpe = false, asked = F0Core.ASTRA)))
+        for (asked in listOf(null) + F0Core.entries) for (rmvpe in listOf(true, false)) for (fcpe in listOf(true, false)) for (astra in listOf(true, false)) {
+            val now = status(hubert = true, rmvpe = rmvpe, fcpe = fcpe, astra = astra, asked = asked)
             assertEquals("每个文件在设置里都有一处、只有一处", NativeBaseModels.Kind.entries.toSet(), (MissingModels.required(now) + MissingModels.optional(now)).toSet())
             assertEquals(NativeBaseModels.Kind.entries.size, MissingModels.required(now).size + MissingModels.optional(now).size)
         }
@@ -82,7 +87,7 @@ class MissingModelTest {
     /** 两个文件都是合法的 ONNX，装反了要到开始变声才报错；大小各不相同，选的时候就能认出来。 */
     @Test fun aFileMeantForAnotherSlotIsTurnedAway() {
         val sizes = NativeBaseModels.Kind.entries.map { it.size }
-        assertEquals("四个大小各不相同，才认得出来", sizes.size, sizes.toSet().size)
+        assertEquals("大小各不相同，才认得出来", sizes.size, sizes.toSet().size)
         val root = File(System.getProperty("java.io.tmpdir"), "wrong-slot-${System.nanoTime()}").apply { mkdirs() }
         try {
             val vad = ByteArray(NativeBaseModels.Kind.SILERO_VAD.size.toInt())

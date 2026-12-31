@@ -772,11 +772,31 @@ fun GlassSettingsScreen(
                                 onCheckedChange = { vm.setNativeTier(EngineSettingsCopy.qualityPref(it)) },
                             )
                             SettingsSection("音高算法") {
-                                Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    val bigCores = com.rvc.app.nativeengine.F0Choice.bigCores
-                                    M3EngineChoice("rmvpe", "RMVPE", EngineSettingsCopy.pitchNote("rmvpe", bigCores), nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
-                                    M3EngineChoice("fcpe", "FCPE", EngineSettingsCopy.pitchNote("fcpe", bigCores), nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
+                                val astraFirst by vm.astraFirst.collectAsStateWithLifecycle()
+                                val pitchInUse by vm.f0Backend.collectAsStateWithLifecycle()
+                                val bigCores = com.rvc.app.nativeengine.F0Choice.bigCores
+                                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    for (pair in EngineSettingsCopy.pitches.chunked(2)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            for ((key, label) in pair) {
+                                                M3EngineChoice(key, label, EngineSettingsCopy.pitchNote(key, bigCores, astraFirst), nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
                                 }
+                                Text(EngineSettingsCopy.pitchLine(baseModelStatus.pitch, pitchInUse), fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+                                EngineSettingsCopy.pitchToFetch(baseModelStatus.pitch, baseModelStatus.pitchReady)?.let { kind ->
+                                    GlassSmallActionButton(
+                                        if (downloading) "处理中" else "下载 ${kind.title}（${MissingModels.megabytes(listOf(kind))} MB）",
+                                        onClick = { vm.downloadBaseModel(kind) },
+                                    )
+                                }
+                                SettingsSwitchRow(
+                                    title = "自动时先用新算法",
+                                    subtitle = if (astraFirst) "「自动」先用 ${com.rvc.app.nativeengine.F0Core.ASTRA.label}，没有它再照旧；下次开启变声生效" else "默认：「自动」照旧，不碰 ${com.rvc.app.nativeengine.F0Core.ASTRA.label}",
+                                    checked = astraFirst,
+                                    onCheckedChange = vm::setAstraFirst,
+                                )
                             }
                             SettingsSection("接缝处理") {
                                 Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

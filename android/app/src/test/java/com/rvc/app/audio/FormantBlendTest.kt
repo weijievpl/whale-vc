@@ -119,10 +119,9 @@ class FormantBlendTest {
     @Test fun engineComputesConfidenceForC3AndAlignsTheMaskWithSola() {
         val engine = File("src/main/java/com/rvc/app/nativeengine/NativeRvcEngine.kt").readText().replace("\r\n", "\n")
         assertTrue("这一块真的用得上才算", engine.contains("val needPeaks = acoustic.tracker || formantShift || lively\n") && engine.contains("val out = runF0(a16, f0Advance, confidence = needPeaks)"))
-        assertEquals("两种 F0 都按它决定", 2, Regex(Regex.escape("if (confidence) f0PeakCount = F0Confidence.peaks(")).findAll(engine).count())
         assertTrue("精修前留原始 F0", engine.indexOf("System.arraycopy(pitchTrack.hz, 0, f0, 0, T)") in 0 until engine.indexOf("if (acoustic.f0Refine) f0Refiner.refine("))
         assertTrue("无索引且 D1 关也算能量", engine.contains("if (frameWeighting || driver != null || prosody || transientGuard || formantShift || lively) FrameWeights.frameEnergies("))
-        assertTrue("双阈按各自解码阈值", engine.contains("if (needPeaks) f0PeakCount else 0, if (core == 1) acoustic.fcpeThreshold else RMVPE_THRESHOLD, core)"))
+        assertTrue("双阈按各自解码阈值", engine.contains("pitchTrack.fill(f0All, core.peak, if (needPeaks) core.peaks else 0, core.threshold, core.core.id)"))
         assertTrue("掩码按 SOLA 位移对齐", engine.contains("formantShifter.processBlend(output, output.size, spliced.nextTail, formantSt, voicing, config.tier.block, spliced.shift)"))
         assertFalse("自动补偿默认关", AcousticTuning.EngineSwitches().formantShift)
     }

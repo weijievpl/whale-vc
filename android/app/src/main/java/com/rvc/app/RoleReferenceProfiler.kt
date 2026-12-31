@@ -33,7 +33,8 @@ object RoleReferenceProfiler {
         require(roleDir.isDirectory) { "当前角色目录不可用" }
         val pcm = decodeTo16k(context, uri)
         require(hasMinimumReferenceDuration(pcm.size)) { "参考音频不足 $MIN_REFERENCE_SECONDS 秒" }
-        val f0Frames = VoiceCalibrationF0.estimate(filesDir, pcm).frames
+        val pitch = com.rvc.app.nativeengine.F0Choice.plan(AppPrefs.main(context), filesDir)
+        val f0Frames = VoiceCalibrationF0.estimate(filesDir, pcm, pitch.candidates).frames
         val profile = analyzePcm16k(pcm, f0Frames, sourceLabel, System.currentTimeMillis())
         write(roleDir, profile)
         return profile

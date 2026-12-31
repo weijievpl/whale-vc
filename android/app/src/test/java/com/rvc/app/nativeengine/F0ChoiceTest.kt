@@ -5,47 +5,171 @@
 package com.rvc.app.nativeengine
 
 import com.rvc.app.nativeengine.DeviceTierAutoTuner.Fit
-import com.rvc.app.nativeengine.NativeBaseModels.Kind
+import com.rvc.app.nativeengine.F0Core.ASTRA
+import com.rvc.app.nativeengine.F0Core.FCPE
+import com.rvc.app.nativeengine.F0Core.RMVPE
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** T-187：双大核手机默认用 FCPE；用户选过的一律照用户的；手机里只有 RMVPE 时不逼人再下一个。 */
+/** T-187 / T-218：用哪个音高模型只在这里算一次；点了名的优先，手机里有一个能用的就能开始，「自动」照旧。 */
 class F0ChoiceTest {
-    @Test fun onlyPhonesWithOneOrTwoBigCoresDefaultToFcpe() {
-        val got = (0..8).associateWith { F0Choice.default(it) }
-        assertEquals(setOf(1, 2), got.filterValues { it == F0Choice.FCPE }.keys)
-        assertEquals("核数没读出来时不猜", F0Choice.RMVPE, got[0])
-    }
+    private val few = listOf(1, 2)
+    private val many = listOf(3, 4, 6, 8)
+    private val unknown = listOf(0)
 
-    @Test fun whatTheUserPickedAlwaysWins() {
-        for (cores in 0..8) {
-            assertEquals(F0Choice.RMVPE, F0Choice.preferred("rmvpe", cores))
-            assertEquals(F0Choice.FCPE, F0Choice.preferred("FCPE", cores))
-            for (ready in listOf(true, false)) {
-                assertEquals("点名要 RMVPE，手机里有 FCPE 也不偷换", 0, F0Choice.engineKind("rmvpe", cores, rmvpeReady = ready, fcpeReady = true))
-                assertEquals("点名要 FCPE，缺不缺文件由引擎去说", 1, F0Choice.engineKind("fcpe", cores, rmvpeReady = true, fcpeReady = ready))
-            }
+    /** 手机里有哪几个，八种：- R F RF A RA FA RFA。 */
+    private val shelves = listOf(
+        emptySet(), setOf(RMVPE), setOf(FCPE), setOf(RMVPE, FCPE), setOf(ASTRA), setOf(RMVPE, ASTRA), setOf(FCPE, ASTRA), setOf(RMVPE, FCPE, ASTRA),
+    )
+
+    /** 照着规格写的答案：每格是真正会用的那个，`-` = 没有能用的。4 种选法 × 8 种文件 × 3 种核数 = 96 格。 */
+    @Test fun allNinetySixCombinationsFollowTheTable() {
+        val table = listOf(
+            Triple(null, few, "- R F F - R F F"),
+            Triple(null, many, "- R F R - R F R"),
+            Triple(null, unknown, "- R F R - R F R"),
+            Triple(ASTRA, few, "- R F F A A A A"),
+            Triple(ASTRA, many, "- R F F A A A A"),
+            Triple(ASTRA, unknown, "- R F F A A A A"),
+            Triple(FCPE, few, "- R F F A R F F"),
+            Triple(FCPE, many, "- R F F A R F F"),
+            Triple(FCPE, unknown, "- R F F A R F F"),
+            Triple(RMVPE, few, "- R F R A R F R"),
+            Triple(RMVPE, many, "- R F R A R F R"),
+            Triple(RMVPE, unknown, "- R F R A R F R"),
+        )
+        var seen = 0
+        for ((asked, cores, answers) in table) for ((shelf, answer) in shelves.zip(answers.split(" "))) {
+            seen++
+            for (n in cores) assertEquals("点名 $asked，$n 个大核，有 $shelf", answer, letter(F0Choice.plan(asked, n, shelf).effective))
         }
-        for (odd in listOf(null, "", "crepe")) assertNull("认不出来的旧值当没选过", F0Choice.chosen(odd))
+        assertEquals(96, seen)
     }
 
-    /** 没选过的双大核手机：四种文件情况各走一遍。 */
-    @Test fun aTwoCorePhoneUsesWhatItAlreadyHas() {
-        fun on(rmvpe: Boolean, fcpe: Boolean) =
-            F0Choice.needed(F0Choice.FCPE, rmvpe, fcpe) to F0Choice.engineKind(null, 2, rmvpe, fcpe)
-        assertEquals("新装：只要 15 MB 的那个", Kind.FCPE to 1, on(rmvpe = false, fcpe = false))
-        assertEquals("老用户手里只有 RMVPE：照用，不再叫人下载", Kind.RMVPE to 0, on(rmvpe = true, fcpe = false))
-        assertEquals(Kind.FCPE to 1, on(rmvpe = false, fcpe = true))
-        assertEquals("两个都有：用省力的", Kind.FCPE to 1, on(rmvpe = true, fcpe = true))
-    }
-
-    @Test fun otherPhonesStayOnRmvpe() {
-        for (fcpe in listOf(true, false)) for (rmvpe in listOf(true, false)) {
-            assertEquals(Kind.RMVPE, F0Choice.needed(F0Choice.RMVPE, rmvpe, fcpe))
-            assertEquals(0, F0Choice.engineKind(null, 4, rmvpe, fcpe))
+    /** 开发者开关打开以后，只有「自动」变，点了名的一律不变；没装 AstraF0 的人也还是原来那个。 */
+    @Test fun theSwitchOnlyChangesAutomatic() {
+        val open = listOf(few to "- R F F A A A A", many to "- R F R A A A A", unknown to "- R F R A A A A")
+        for ((cores, answers) in open) for (n in cores) for ((shelf, answer) in shelves.zip(answers.split(" "))) {
+            assertEquals("$n 个大核，有 $shelf", answer, letter(F0Choice.plan(null, n, shelf, astraFirst = true).effective))
+        }
+        for (asked in F0Core.entries) for (n in 0..8) for (shelf in shelves) {
+            assertEquals(F0Choice.plan(asked, n, shelf), F0Choice.plan(asked, n, shelf, astraFirst = true))
         }
     }
+
+    private fun letter(core: F0Core?) = core?.name?.take(1) ?: "-"
+
+    @Test fun nothingOnThePhoneAsksForTheFirstChoice() {
+        fun needed(asked: F0Core?, cores: Int, astra: Boolean = false) = F0Choice.plan(asked, cores, emptySet(), astra).needed
+        assertEquals("两个大核：只要 15 MB 的那个", FCPE, needed(null, 2))
+        assertEquals(RMVPE, needed(null, 6))
+        assertEquals("核数没读出来时不猜", RMVPE, needed(null, 0))
+        assertEquals("开关打开了才要新的", ASTRA, needed(null, 6, astra = true))
+        for (core in F0Core.entries) assertEquals(core, needed(core, 6))
+        assertEquals("有一个能用的就不再叫人下载", RMVPE, F0Choice.plan(ASTRA, 6, setOf(RMVPE)).needed)
+    }
+
+    @Test fun theReasonIsSaidOnlyWhenSomethingElseIsUsed() {
+        val missing = F0Choice.plan(ASTRA, 6, setOf(FCPE))
+        assertEquals("本次使用 FCPE · AstraF0 未安装", missing.reason)
+        assertEquals("点名要的没用上要说一声", missing.reason, missing.notice)
+        assertEquals("", F0Choice.plan(ASTRA, 6, setOf(ASTRA)).reason)
+        assertNull(F0Choice.plan(ASTRA, 6, setOf(ASTRA)).notice)
+        val auto = F0Choice.plan(null, 6, setOf(FCPE))
+        assertEquals("本次使用 FCPE · RMVPE 未安装", auto.reason)
+        assertNull("没点过名的不打扰", auto.notice)
+        assertEquals("本次使用 FCPE · AstraF0 打不开", F0Choice.plan(ASTRA, 6, setOf(ASTRA, FCPE), failed = setOf(ASTRA)).reason)
+        assertEquals("RMVPE 未安装", F0Choice.plan(null, 6, emptySet()).reason)
+    }
+
+    @Test fun oldPreferencesAreReadAsBefore() {
+        assertEquals(RMVPE, F0Core.named("rmvpe"))
+        assertEquals(FCPE, F0Core.named("FCPE"))
+        assertEquals(ASTRA, F0Core.named("astraf0"))
+        for (odd in listOf(null, "", "crepe", F0Choice.AUTO)) assertNull("认不出来的旧值当没选过", F0Core.named(odd))
+        assertEquals("编号进了配置和试跑记录，不能动", listOf("RMVPE", "FCPE", "ASTRA"), (0..2).map { F0Core.of(it).name })
+    }
+
+    // ===== 中途坏掉 =====
+
+    private val shelf = mapOf(RMVPE to File("rmvpe.onnx"), FCPE to File("fcpe.onnx"), ASTRA to File("astraf0.onnx"))
+
+    private class Gone(cause: Throwable?) : IllegalStateException(cause?.message ?: "没有文件", cause)
+
+    @Test fun aModelThatWillNotOpenIsSkippedForTheRestOfTheSession() {
+        val ladder = PitchLadder(listOf(ASTRA, FCPE, RMVPE))
+        val tried = ArrayList<F0Core>()
+        fun open(bad: Set<F0Core>, have: Set<F0Core> = shelf.keys) = ladder.open(
+            find = { core -> shelf[core].takeIf { core in have } }, none = { Gone(it) },
+        ) { core, file ->
+            tried += core
+            assertSame(shelf[core], file)
+            if (core in bad) throw IllegalStateException("${core.label} 坏了")
+            core
+        }
+        val first = open(bad = setOf(ASTRA))
+        assertEquals(FCPE to ASTRA, first.value to first.skipped)
+        assertEquals(listOf(ASTRA, FCPE), tried)
+        // 用着用着 FCPE 也算不出来了：不回头试 AstraF0。
+        ladder.broke(FCPE)
+        tried.clear()
+        assertEquals(RMVPE, open(bad = emptySet()).value)
+        assertEquals(listOf(RMVPE), tried)
+        ladder.broke(RMVPE)
+        tried.clear()
+        assertThrows(Gone::class.java) { open(bad = emptySet()) }
+        assertTrue("都坏了就停下来，不死循环", tried.isEmpty())
+        assertEquals("重新开始变声：从头再试", ASTRA, PitchLadder(ladder.order).open(find = shelf::get, none = { Gone(it) }) { core, _ -> core }.value)
+    }
+
+    @Test fun theLastReasonIsKeptWhenNothingOpens() {
+        val ladder = PitchLadder(listOf(FCPE, RMVPE, ASTRA))
+        val broken = assertThrows(Gone::class.java) {
+            ladder.open<F0Core>(find = { core -> shelf[core].takeIf { core != ASTRA } }, none = { Gone(it) }) { core, _ -> throw IllegalStateException("${core.label} 坏了") }
+        }
+        assertEquals("RMVPE 坏了", broken.message)
+        assertEquals("没有文件的不算坏", setOf(FCPE, RMVPE), ladder.broken)
+        assertEquals("一个文件都没有", "没有文件", assertThrows(Gone::class.java) {
+            PitchLadder(listOf(RMVPE)).open<F0Core>(find = { null }, none = { Gone(it) }) { core, _ -> core }
+        }.message)
+    }
+
+    /** 跟不上时：只考虑手机里有、更小、没坏的；真换不换要看在这部手机上量出来的，不看编号。 */
+    @Test fun reliefNeedsASmallerFileAndAMeasuredGain() {
+        val sizes = mapOf(RMVPE to 98_579_742L, FCPE to 14_787_314L, ASTRA to 4_388_234L)
+        val ladder = PitchLadder(listOf(RMVPE, FCPE, ASTRA))
+        assertEquals(listOf(FCPE, ASTRA), ladder.lighter(RMVPE, sizes::get))
+        assertEquals(listOf(ASTRA), ladder.lighter(FCPE, sizes::get))
+        assertEquals(emptyList<F0Core>(), ladder.lighter(ASTRA, sizes::get))
+        assertEquals("没装的不算", listOf(ASTRA), ladder.lighter(RMVPE) { sizes[it].takeIf { _ -> it != FCPE } })
+        assertEquals("「自动」的名单里没有 AstraF0，吃紧时也不碰", listOf(FCPE), PitchLadder(F0Choice.order(null, 6)).lighter(RMVPE, sizes::get))
+        ladder.broke(FCPE)
+        assertEquals(listOf(ASTRA), ladder.lighter(RMVPE, sizes::get))
+        assertTrue(PitchLadder.worthIt(costUs = 8_000f, nowUs = 10_000f))
+        for ((cost, now) in listOf(8_001f to 10_000f, 20_000f to 10_000f, Float.MAX_VALUE to 10_000f, 1f to 0f)) {
+            assertEquals("$cost / $now", false, PitchLadder.worthIt(cost, now))
+        }
+    }
+
+    /** 换省电档要重开一台引擎：接着用现在这个，坏了的不带过去。 */
+    @Test fun aNewEngineCarriesOnWithTheOneInUse() {
+        val plan = F0Choice.plan(ASTRA, 6, setOf(ASTRA, FCPE, RMVPE))
+        assertEquals(listOf(FCPE, RMVPE), plan.carriedOn(FCPE, setOf(ASTRA)).order)
+        assertEquals(listOf(RMVPE, ASTRA, FCPE), plan.carriedOn(RMVPE, emptySet()).order)
+        val next = NativeEngineConfig(File("role")).withPitch(plan.carriedOn(FCPE, setOf(ASTRA)))
+        assertEquals(FCPE.id, next.f0Kind)
+        assertEquals(listOf(FCPE, RMVPE), F0Choice.chain(F0Core.of(next.f0Kind), next.f0Plan))
+        assertEquals("全坏了也不给空名单", listOf(FCPE), plan.carriedOn(FCPE, F0Core.entries.toSet()).order)
+        assertEquals("旧调用只给编号", listOf(FCPE, RMVPE, ASTRA), F0Choice.chain(FCPE, null))
+        assertThrows(IllegalArgumentException::class.java) { NativeEngineConfig(File("role"), f0Kind = 3) }
+    }
+
+    // ===== 试跑 =====
 
     /** 试跑出来的用时占一段多少，才算吃紧、算不完。 */
     @Test fun aTrialRunIsJudgedByItsShareOfOneBlock() {
