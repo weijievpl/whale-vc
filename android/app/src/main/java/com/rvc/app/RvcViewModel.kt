@@ -4352,7 +4352,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** 当前音色的音域映射，[updateRangeSession] 算好留着；重算要读角色目录。 */
     private var zone = com.rvc.app.audio.ComfortZone(com.rvc.app.audio.ComfortZone.Gate.OPTIONAL)
 
-    /** 标定卡看的：参考音高是多少、音域用没用上、建议移多少。都是当前这个音色的。 */
+    /** 「我的声音」看的：参考音高是多少、音域用没用上、建议移多少。都是当前这个音色的。 */
     internal class VoiceFit(
         val voice: String?,
         val reference: RoleReferenceStore.Reference,
@@ -4375,7 +4375,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         updateRangeSession()
     }
 
-    /** 开发者选项里拨了「音域软映射」。 */
+    /** 开发者选项里拨了「音域映射总开关」。 */
     internal fun zoneSwitched() = updateRangeSession()
 
     /** 某个音色的音域映射；实时变声和试衣间都从这里取，听到的才一样。 */
@@ -4414,7 +4414,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         withContext(Dispatchers.Main) { for (job in jobs) references.want(job, byUser = false) }
     }
 
-    /** 打开标定卡时，当前音色真缺参考音高就补测一次。 */
+    /** 打开机架时，当前音色真缺参考音高就补测一次。 */
     internal fun measureCurrentIfMissing() {
         val role = _roles.value.firstOrNull { it.modelId == _currentRoleId.value } ?: return
         viewModelScope.launch(Dispatchers.IO) { measureMissing(listOf(role)) }
@@ -4536,7 +4536,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
             _notice.value = "已移调 $signed 半音，对准 ${"%.0f".format(targetHz)} Hz"
         } else {
-            _notice.value = "请先标定声纹，才能按你的音高移调"
+            _notice.value = "先到「机架 → 我的声音」录一次音高，才能按它移调"
         }
         // 已经有更可信的参考音高就只移调，不动它；盖不盖得过由 [RoleReferenceStore] 说了算。
         _roles.value.firstOrNull { it.modelId == mid }?.let { role ->
@@ -4561,7 +4561,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     fun applyProfileFitToCurrentModel() {
         if (refusePitchless()) return
         val id = _currentRoleId.value ?: return
-        if (_voiceProfile.value == null) { _notice.value = "请先录一次声纹"; return }
+        if (_voiceProfile.value == null) { _notice.value = "先录一次我的音高"; return }
         val advice = _fit.value.advice ?: run { _notice.value = "这个音色还没有参考音高，先测一下或导入参考音"; return }
         if (!advice.reachable) { _notice.value = advice.note; return }
         _vitalityPlain.value = false

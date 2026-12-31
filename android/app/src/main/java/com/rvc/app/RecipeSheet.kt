@@ -51,22 +51,6 @@ internal fun RecipeCard(vm: RvcViewModel) {
     }
 }
 
-/** 同样两个入口，标定卡里用。 */
-@Composable
-internal fun RecipeButtons(vm: RvcViewModel, enabled: Boolean) {
-    val look by vm.recipes.look.collectAsStateWithLifecycle()
-    look.undo?.let {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(it.text, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
-            WhaleButton("撤销", onClick = vm.recipes::undo, tier = WhaleButtonTier.SMALL, style = WhaleButtonStyle.TONAL)
-        }
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        WhaleButton("分享调音", onClick = vm.recipes::share, Modifier.weight(1f), enabled = enabled)
-        WhaleButton("粘贴配方", onClick = vm.recipes::paste, Modifier.weight(1f), enabled = enabled)
-    }
-}
-
 /** 配方的弹层：分享、粘贴、对照，三页共用一个。 */
 @Composable
 internal fun RecipeSheet(vm: RvcViewModel) {

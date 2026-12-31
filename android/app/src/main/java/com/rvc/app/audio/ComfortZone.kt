@@ -90,12 +90,12 @@ internal data class ZoneLine(val text: String, val action: Action? = null) {
     companion object {
         /** [sent] 是最近发出去的那一份，[got] 是引擎的回执。 */
         fun of(zone: ComfortZone, live: Boolean, sent: RoleRange?, got: ZoneReceipt?): ZoneLine = when (zone.gate) {
-            ComfortZone.Gate.OFF -> ZoneLine("音域软映射在开发者选项里关着")
+            ComfortZone.Gate.OFF -> ZoneLine("开发者选项里的「音域映射总开关」关着")
             ComfortZone.Gate.DECLINED -> ZoneLine("自由发挥，不限制高低", Action.FOLLOW)
             ComfortZone.Gate.NO_PITCH -> ZoneLine("这个音色不能移调，用不上")
             ComfortZone.Gate.ROAMING -> ZoneLine("全音域 · 自由发挥", Action.FOLLOW)
             ComfortZone.Gate.OPTIONAL -> ZoneLine("没有限制，喊得太高可能破音", Action.FOLLOW)
-            ComfortZone.Gate.NO_PROFILE -> ZoneLine("先录一次声纹")
+            ComfortZone.Gate.NO_PROFILE -> ZoneLine("先录一次我的音高")
             ComfortZone.Gate.NO_REFERENCE -> ZoneLine("还缺这个音色的参考音高")
             ComfortZone.Gate.MISMATCH -> ZoneLine("参考音高是给换掉的那个模型定的", Action.MEASURE)
             ComfortZone.Gate.READY -> ZoneLine(ready(zone, live, sent, got), Action.RELEASE)

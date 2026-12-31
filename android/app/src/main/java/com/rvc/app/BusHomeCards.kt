@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -331,8 +332,8 @@ internal fun BusVoiceDeck(vm: RvcViewModel, voice: RoleInfo?, onOpenAll: () -> U
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("更多润色", Modifier.weight(1f), fontSize = WhaleType.Body, color = GlassPalette.Ink)
-                    Text("六套预设、空气感", fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+                    Text("更多润色", fontSize = WhaleType.Body, color = GlassPalette.Ink)
+                    Text("预设、免夹嗓、防串麦", Modifier.weight(1f), fontSize = WhaleType.Caption, color = GlassPalette.Ink2, textAlign = TextAlign.End)
                     WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
                 }
             }

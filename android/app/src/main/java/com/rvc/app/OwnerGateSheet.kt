@@ -58,6 +58,8 @@ internal object OwnerGateCopy {
     const val TITLE = "防串麦"
     const val CONSENT = "只在这台手机比对。只存声纹特征，录音提取后立即丢弃。可能放过开头或重叠说话，不能保证隐私隔离。"
     const val LIMITS = "刚开口的两秒、很短的插话、和你同时说话的，可能压不住；压低旁人时，夹在里面的你也会变小声。要完全静音，请关麦克风。"
+    /** 卡片上常驻的一句：它和「我的音高」是两回事，也有管不到的时候。 */
+    const val BOUNDARY = "要单独录 7 秒，和「我的音高」分开存。刚开口的两秒、很短的插话、同时说话可能压不住；要完全静音，请关麦克风。"
     const val LEAN = "敏感度"
     const val NATURAL = "今天说话很放松，想到什么就说什么，等一下我再轻轻说一遍"
     const val SOFT = "（轻声）今天说话很放松，轻轻说一遍"
@@ -76,7 +78,7 @@ internal object OwnerGateCopy {
         else -> "戴好平时用的耳机，关掉电视，照着念 7 秒"
     }
 
-    /** 声纹标定卡片上那一行。 */
+    /** 机架页「防串麦」卡片上那一行。 */
     fun line(view: OwnerGateDesk.View): String = when {
         view.on -> "已打开，旁人说话时把他们压低"
         view.enrolled == OwnerGateDesk.Enrolled.READY -> "已录好声纹，没打开"
@@ -89,7 +91,7 @@ internal object OwnerGateCopy {
 private enum class EnrollStage { IDLE, ROOM, TALK, ANALYZING }
 
 /**
- * T-220「声纹标定 → 防串麦」：总开关、敏感度、重录、删除、清除全部个人声学资料。
+ * T-220「机架 → 我的声音 → 防串麦」：总开关、敏感度、重录、删除、清除全部个人声学资料。
  * 第一次打开先说明再问同意；没同意、没下载、没录好之前开关打不开，也不碰麦克风。
  * 录音只在这一页开着、在前台、没在变声的时候进行，离开就停、停了就擦。
  */
@@ -285,7 +287,7 @@ internal fun OwnerGateSheet(vm: RvcViewModel, live: Boolean, onDismiss: () -> Un
             }
         }
         WhaleGroup {
-            WhaleRow("清除全部个人声学资料", note = "防串麦的声纹、标定过的音高声纹一起删", onClick = { clearing = true }, last = true)
+            WhaleRow("清除全部个人声学资料", note = "防串麦的声纹和「我的音高」一起删", onClick = { clearing = true }, last = true)
         }
     }
     fun decline() {
@@ -312,7 +314,7 @@ internal fun OwnerGateSheet(vm: RvcViewModel, live: Boolean, onDismiss: () -> Un
     )
     if (clearing) WhaleDialog(
         title = "清除全部个人声学资料？",
-        message = "会删掉防串麦的声纹和标定过的音高声纹，删了找不回来。音色自己的参考音高不受影响。",
+        message = "会删掉防串麦的声纹和「我的音高」，删了找不回来。音色自己的参考音高不受影响。",
         onDismissRequest = { clearing = false },
         secondary = WhaleDialogAction("取消") { clearing = false },
         primary = WhaleDialogAction("全部清除", danger = true) { clearing = false; remove(everything = true) },

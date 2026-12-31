@@ -33,6 +33,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -94,6 +96,7 @@ import com.rvc.app.ui.design.rememberWhaleHaptics
 import com.rvc.app.ui.design.whaleSegmentTrack
 import com.rvc.app.vinyl.LocalTrackStreamer
 import com.rvc.app.vinyl.VinylMediaBridge
+import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -103,7 +106,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
- * 机架页下半部分的音频卡片（T-120 瘦身版）：人声处理段是「降噪与环境音」「声纹标定」，
+ * 机架页的音频卡片：人声处理段是「降噪与环境音」，我的声音段是「我的音高」「免夹嗓」「防串麦」「更多」，
  * 音效与伴奏段是「音效板」「伴奏」「系统播放器联动」。每张卡只重组自己；播放线程不发布任何状态，界面低频去看。
  *
  * [live] = 变声正在进行：此时不能录声纹，声垫与伴奏由变声的播放线程混进成品里。
@@ -118,6 +121,7 @@ internal fun AudioExperiencePanel(
     // 导入与解析都挂在面板上而不是某张卡上：切到另一段时卡片会被移走，做到一半的事不能跟着断。
     val scope = rememberCoroutineScope()
     val notify: (String) -> Unit = { vm?.postNotice(it) }
+    val mine = vm?.let { rememberMyVoice(it, scope, notify) }
     Column(
         // 横向 0 让子卡与机架页其它卡片左右边缘严格对齐；上下也不再另加留白，
         // 与上一张机架卡之间就是页面统一的卡片间距。
@@ -126,10 +130,14 @@ internal fun AudioExperiencePanel(
     ) {
         if (AudioCardKey.SOUNDBOARD in cards) SoundboardCard(scope, notify)
         if (AudioCardKey.DENOISE in cards) vm?.let { DenoiseCard(it.denoise, scope, notify) }
-        if (AudioCardKey.CALIBRATION in cards) CalibrationCard(live, vm, scope, notify)
+        if (AudioCardKey.MY_PITCH in cards) mine?.let { MyPitchCard(it, live) }
+        if (AudioCardKey.VITALITY in cards) mine?.let { VitalityCard(it, live) }
+        if (AudioCardKey.OWNER_GATE in cards) mine?.let { OwnerGateCard(it) }
+        if (AudioCardKey.MINE_MORE in cards) mine?.let { MineMoreCard(it, live) }
         if (AudioCardKey.VINYL in cards) BackingTrackCard(live, scope)
         if (AudioCardKey.SYSTEM_PLAYER in cards) SystemPlayerCard()
     }
+    mine?.let { MyVoiceSheets(it, live) }
 }
 
 // ===== 音效板 =====
@@ -401,58 +409,109 @@ private fun DenoiseCard(control: DenoiseControl, scope: CoroutineScope, onMessag
 
 private const val DENOISE_POLL_MS = 1_000L
 
-// ===== 声纹标定 =====
+// ===== 我的声音 =====
 
-/** 平时只留摘要：我的声纹、两颗主按钮、一行目标音高。录音在沉浸式录音机 Sheet 里进行。 */
-@Composable
-private fun CalibrationCard(
-    live: Boolean,
-    vm: RvcViewModel?,
-    scope: CoroutineScope,
-    onMessage: (String) -> Unit,
+/**
+ * 「我的声音」四张卡共用的东西。挂在面板上，不挂在任何一张卡上：切段、收起「更多」都不会打断录音、
+ * 丢掉选文件的结果，也不会把参考音高重新测一次（T-224）。
+ */
+@Stable
+private class MyVoice(
+    val vm: RvcViewModel,
+    val roleId: String?,
+    val roleDir: File?,
+    /** 在目标音高里点过的那一格；换了音色就不算数。没有参考音高、也没点过时一格都不亮，不假装已经选了「女声」。 */
+    picked: MutableState<Int?>,
+    recorder: MutableState<Boolean>,
+    owner: MutableState<Boolean>,
+    more: MutableState<Boolean>,
+    val importReference: () -> Unit,
 ) {
+    var picked by picked
+    var recorderOpen by recorder
+    var ownerOpen by owner
+    var moreOpen by more
+
+    /** 参考音高、音域和建议；刚换音色、还没算到它的时候是 null。 */
+    @Composable
+    fun fit(): RvcViewModel.VoiceFit? = vm.fit.collectAsStateWithLifecycle().value.takeIf { it.voice == roleId }
+}
+
+@Composable
+private fun rememberMyVoice(vm: RvcViewModel, scope: CoroutineScope, onMessage: (String) -> Unit): MyVoice {
     val context = LocalContext.current
-    val roles = vm?.roles?.collectAsStateWithLifecycle()?.value.orEmpty()
-    val currentRoleId = vm?.currentRoleId?.collectAsStateWithLifecycle()?.value
-    val roleDir = roles.firstOrNull { it.modelId == currentRoleId }?.dir
-    // 【声学 C1】个人声纹档案：只存统计量，录音不落盘；删除在录音机里。
-    val voiceProfile = vm?.voiceProfile?.collectAsStateWithLifecycle()?.value
-    val fit = vm?.fit?.collectAsStateWithLifecycle()?.value?.takeIf { it.voice == currentRoleId }
-    val reference = fit?.reference?.usable(fit.weights)
-    // 没有参考音高、也没点过快捷档时不高亮任何一格，不假装已经选了「女声」。
-    var picked by remember(roleDir) { mutableStateOf<Int?>(null) }
-    val targetHz = picked ?: reference?.roundToInt()
-    var recorderOpen by remember { mutableStateOf(false) }
-    var ownerOpen by remember { mutableStateOf(false) }
-    // 打开这张卡时，真缺参考音高的音色补测一次；在变声、在下载的话先排着。
-    LaunchedEffect(vm, roleDir) { if (roleDir != null) vm?.measureCurrentIfMissing() }
-    val referencePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && roleDir != null) {
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            scope.launch(Dispatchers.IO) {
-                val result = runCatching { RoleReferenceProfiler.analyzeAndSave(context, uri, context.filesDir, roleDir, uri.lastPathSegment ?: "参考素材") }
-                withContext(Dispatchers.Main) {
-                    result.onSuccess { profile ->
-                        picked = null
-                        vm?.referenceImported()
-                        onMessage("参考音已保存：${"%.0f".format(profile.refF0Hz)} Hz")
-                    }.onFailure { onMessage("参考音提取失败：${PlainWords.why(it)}") }
+    val roles by vm.roles.collectAsStateWithLifecycle()
+    val roleId by vm.currentRoleId.collectAsStateWithLifecycle()
+    val roleDir = roles.firstOrNull { it.modelId == roleId }?.dir
+    val picked = remember(roleDir) { mutableStateOf<Int?>(null) }
+    val recorder = remember { mutableStateOf(false) }
+    val owner = remember { mutableStateOf(false) }
+    val more = rememberSaveable { mutableStateOf(false) }
+    // 打开机架时，真缺参考音高的音色补测一次；在变声、在下载的话先排着。切段和折叠都不算「打开」。
+    LaunchedEffect(vm, roleDir) { if (roleDir != null) vm.measureCurrentIfMissing() }
+    // 选文件时应用可能被系统收走再拉起来：记住是替哪个音色选的。
+    var askedFor by rememberSaveable { mutableStateOf<String?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val asked = askedFor
+        askedFor = null
+        if (uri != null) {
+            val target = MyVoiceRules.importsTo(asked, roleDir?.path)
+            if (target == null) onMessage("中途换了音色，这段参考音没有导入，请再选一次")
+            else {
+                runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                scope.launch(Dispatchers.IO) {
+                    val result = runCatching { RoleReferenceProfiler.analyzeAndSave(context, uri, context.filesDir, File(target), uri.lastPathSegment ?: "参考素材") }
+                    withContext(Dispatchers.Main) {
+                        result.onSuccess { profile ->
+                            picked.value = null
+                            vm.referenceImported()
+                            onMessage("参考音已保存：${"%.0f".format(profile.refF0Hz)} Hz")
+                        }.onFailure { onMessage("参考音提取失败：${PlainWords.why(it)}") }
+                    }
                 }
             }
         }
     }
-    AudioGlassCard(AudioCardKey.CALIBRATION) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("我的个人声纹", fontSize = WhaleType.Body, color = GlassPalette.Ink, maxLines = 1)
-            Text(VoiceprintCard.rangeLine(voiceProfile), fontSize = WhaleType.Caption, color = GlassPalette.Ink2, style = WhaleType.Tabular)
+    return remember(vm, roleId, roleDir, picker) {
+        MyVoice(vm, roleId, roleDir, picked, recorder, owner, more) {
+            askedFor = roleDir?.path
+            picker.launch(arrayOf("audio/*", "video/*"))
         }
-        if (vm != null) fit?.advice?.let { AdviceLines(vm, it) }
+    }
+}
+
+/** 录音机和防串麦那两页。不跟着卡片走：录到一半，卡片怎么变都不会把它带走。 */
+@Composable
+private fun MyVoiceSheets(mine: MyVoice, live: Boolean) {
+    if (mine.recorderOpen) {
+        val fit = mine.fit()
+        CalibrationRecorderSheet(
+            vm = mine.vm,
+            canCalibrate = !live,
+            targetCenterHz = mine.picked ?: fit?.reference?.usable(fit.weights)?.roundToInt(),
+            onDismiss = { mine.recorderOpen = false },
+        )
+    }
+    if (mine.ownerOpen) OwnerGateSheet(mine.vm, live, onDismiss = { mine.ownerOpen = false })
+}
+
+/** 第一步：录一次自己的音高，看一句建议，点一下用上。录音在录音机那一页里进行。 */
+@Composable
+private fun MyPitchCard(mine: MyVoice, live: Boolean) {
+    val vm = mine.vm
+    // 【声学 C1】只存统计量，录音不落盘；删除在录音机里。
+    val voiceProfile by vm.voiceProfile.collectAsStateWithLifecycle()
+    val fit = mine.fit()
+    val reference = fit?.reference?.usable(fit.weights)
+    AudioGlassCard(AudioCardKey.MY_PITCH) {
+        Text(VoiceprintCard.rangeLine(voiceProfile), fontSize = WhaleType.Body, color = GlassPalette.Ink, style = WhaleType.Tabular)
+        fit?.advice?.let { AdviceLines(vm, it) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // T-219：按个人声纹和参考音高，把音调、共振峰一起换成建议的。没有声纹时先只给「开始录制」。
+            // T-219：按我的音高和参考音高，把音调、共振峰一起换成建议的。还没录过时先只给「开始录制」。
             if (voiceProfile != null) {
                 WhaleButton(
                     "采用建议",
-                    onClick = { vm?.applyProfileFitToCurrentModel() },
+                    onClick = { vm.applyProfileFitToCurrentModel() },
                     Modifier.weight(1f),
                     style = WhaleButtonStyle.PRIMARY,
                     enabled = fit?.advice?.reachable == true,
@@ -460,58 +519,85 @@ private fun CalibrationCard(
             }
             WhaleButton(
                 VoiceprintCard.primaryLabel(voiceProfile),
-                onClick = { recorderOpen = true },
+                onClick = { mine.recorderOpen = true },
                 Modifier.weight(1f),
                 style = if (voiceProfile == null) WhaleButtonStyle.PRIMARY else WhaleButtonStyle.SECONDARY,
                 enabled = !live,
             )
         }
-        val blocked = when {
-            live -> "正在变声，停止后才能录声纹"
-            voiceProfile != null && fit?.pitched != false && reference == null -> "有了参考音高才能算建议：先测一下，或选下面的目标音高、导入参考音"
-            else -> null
-        }
-        blocked?.let { Text(it, fontSize = WhaleType.Caption, color = GlassPalette.Ink2) }
-        if (vm != null && fit != null && roleDir != null) {
+        MyVoiceRules.blocked(live, mine.roleId != null, voiceProfile != null, fit?.pitched != false, reference)
+            ?.let { Text(it, fontSize = WhaleType.Caption, color = GlassPalette.Ink2) }
+        if (fit != null && mine.roleDir != null && MyVoiceRules.referenceUpFront(fit.pitched, reference)) {
             WhaleHairline()
             ReferenceLines(vm, fit)
-            ZoneLines(vm, fit, live)
-        }
-        vm?.let {
-            WhaleHairline()
-            VitalitySection(it, live, chosen = roleDir != null)
-            WhaleHairline()
-            val gate by remember(context) { com.rvc.app.ownvoice.OwnerGate.desk(context).view }.collectAsStateWithLifecycle()
-            StatusLine(OwnerGateCopy.TITLE, OwnerGateCopy.line(gate), "设置") { ownerOpen = true }
-        }
-        WhaleHairline()
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PanelLabel("目标音高", "想变成多高的声音，点一格就移过去", Modifier.weight(1f))
-            WhaleButton(
-                if (roleDir != null) "导入参考音" else "先选音色",
-                onClick = { referencePicker.launch(arrayOf("audio/*", "video/*")) },
-                tier = WhaleButtonTier.SMALL,
-                style = WhaleButtonStyle.PLAIN,
-                enabled = roleDir != null,
-            )
-        }
-        TargetPitchRow(
-            selectedHz = targetHz,
-            // 点了就真的生效：按个人声纹写入移调；还没有参考音高时，就把它记成「手选目标」。
-            onPick = { hz -> picked = hz; vm?.applyTargetRange(hz.toFloat()) },
-        )
-        vm?.let {
-            WhaleHairline()
-            RecipeButtons(it, enabled = roleDir != null)
         }
     }
-    if (recorderOpen) CalibrationRecorderSheet(
-        vm = vm,
-        canCalibrate = !live,
-        targetCenterHz = targetHz,
-        onDismiss = { recorderOpen = false },
-    )
-    if (ownerOpen && vm != null) OwnerGateSheet(vm, live, onDismiss = { ownerOpen = false })
+}
+
+/** 第二步：免夹嗓。 */
+@Composable
+private fun VitalityCard(mine: MyVoice, live: Boolean) {
+    AudioGlassCard(AudioCardKey.VITALITY) { VitalitySection(mine.vm, live, chosen = mine.roleDir != null) }
+}
+
+/** 第三步：防串麦。这里只说现在怎么样、管不到什么；说明、同意、下载和录 7 秒都在点开的那一页。 */
+@Composable
+private fun OwnerGateCard(mine: MyVoice) {
+    val context = LocalContext.current
+    val gate by remember(context) { com.rvc.app.ownvoice.OwnerGate.desk(context).view }.collectAsStateWithLifecycle()
+    AudioGlassCard(
+        AudioCardKey.OWNER_GATE,
+        action = {
+            WhaleButton("设置", onClick = { mine.ownerOpen = true }, tier = WhaleButtonTier.SMALL, style = WhaleButtonStyle.TONAL, onClickLabel = "设置防串麦")
+        },
+        hint = OwnerGateCopy.line(gate),
+    ) {
+        Text(OwnerGateCopy.BOUNDARY, fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+    }
+}
+
+/** 第四步：想自己细调的才用得上，默认收着。 */
+@Composable
+private fun MineMoreCard(mine: MyVoice, live: Boolean) {
+    val vm = mine.vm
+    val card = AudioPanelTokens.card(AudioCardKey.MINE_MORE)
+    val open = mine.moreOpen
+    WhaleGroup {
+        WhaleRow(
+            card.title,
+            note = card.hint,
+            onClick = { mine.moreOpen = !open },
+            onClickLabel = if (open) "收起" else "展开",
+            last = !open,
+            expanded = open,
+        )
+        if (open) WhaleGroupBlock(last = true) {
+            val fit = mine.fit()
+            val reference = fit?.reference?.usable(fit.weights)
+            if (fit != null && mine.roleDir != null) {
+                if (!MyVoiceRules.referenceUpFront(fit.pitched, reference)) ReferenceLines(vm, fit)
+                ZoneLines(vm, fit, live)
+                WhaleHairline()
+            }
+            PanelLabel("手选目标音高", "点选即移调：按你的音高算好半音数，马上换上", Modifier.fillMaxWidth())
+            TargetPitchRow(
+                selectedHz = mine.picked ?: reference?.roundToInt(),
+                // 点了就真的生效：按我的音高写入移调；还没有参考音高时，就把它记成「手选目标」。
+                onPick = { hz -> mine.picked = hz; vm.applyTargetRange(hz.toFloat()) },
+            )
+            WhaleHairline()
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PanelLabel("参考音", "选一段音频或视频，算出这个音色该有多高", Modifier.weight(1f))
+                WhaleButton(
+                    if (mine.roleDir != null) "导入参考音" else "先选音色",
+                    onClick = mine.importReference,
+                    tier = WhaleButtonTier.SMALL,
+                    style = WhaleButtonStyle.TONAL,
+                    enabled = mine.roleDir != null,
+                )
+            }
+        }
+    }
 }
 
 /** T-219：「我 103 Hz → 模型 206 Hz · 建议 +12 半音 / 共振峰 +0.60」，和点了会换掉什么。 */
@@ -560,7 +646,7 @@ private fun ZoneLines(vm: RvcViewModel, fit: RvcViewModel.VoiceFit, live: Boolea
         }
     }
     val line = ZoneLine.of(fit.zone, live, fit.sent, receipt)
-    StatusLine("跟随音色的音域", line.text, line.action?.label) {
+    StatusLine("跟随音色音域", line.text, line.action?.label) {
         when (line.action) {
             ZoneLine.Action.FOLLOW -> vm.followZone(true)
             ZoneLine.Action.RELEASE -> vm.followZone(false)
@@ -589,16 +675,13 @@ private fun VitalitySection(vm: RvcViewModel, live: Boolean, chosen: Boolean) {
     val look by vm.vitalityLook.collectAsStateWithLifecycle()
     var dragging by remember { mutableStateOf(false) }
     val usable = chosen && look.pitched
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("免夹嗓 · 语调活力", fontSize = WhaleType.Body, color = GlassPalette.Ink, maxLines = 1)
-        Text("用平常的声音说话，保留原来的停顿和轻重", fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
-    }
     WhaleSegmentedControl(
         labels = VITALITY_TABS,
         selectedIndex = look.tab,
         onSelect = { vm.pickVitality(VitalityPreset.entries.getOrNull(it - 1)) },
         enabled = usable,
         role = Role.RadioButton,
+        folds = true,
         onClickLabel = { "选择$it" },
     )
     WhaleParamLine("活力强度", look.value, note = look.title)

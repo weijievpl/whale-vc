@@ -14,13 +14,13 @@ import org.junit.Test
  */
 class UiTokenAndPresetTest {
 
-    // ---------- 音频面板五子卡 ----------
+    // ---------- 音频面板子卡 ----------
 
-    @Test fun fiveAudioSubcardsAndNoMissingKey() {
+    @Test fun everyAudioSubcardHasItsOwnNameAndNoMissingKey() {
         val cards = AudioPanelTokens.cards
-        assertEquals("T-120：两种降噪并成一张", 5, cards.size)
+        assertEquals("T-224：声纹标定拆成四张", 8, cards.size)
         assertEquals(AudioCardKey.values().toList(), cards.map { it.key })
-        assertEquals(5, cards.map { it.title }.distinct().size)
+        assertEquals(8, cards.map { it.title }.distinct().size)
         assertTrue(cards.all { it.title.isNotBlank() && it.hint.isNotBlank() })
     }
 

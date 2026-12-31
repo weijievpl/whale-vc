@@ -15,7 +15,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 声纹标定：「我的声纹」与「模型参考音」分区 + 跟读提词器与分段倒计时。 */
+/** 录我的音高：机架卡片只留摘要 + 跟读提词器与分段倒计时。 */
 class CalibrationPrompterTest {
 
     private fun src(rel: String) = File("src/main/java/com/rvc/app/$rel").readText().replace("\r\n", "\n")
@@ -62,21 +62,23 @@ class CalibrationPrompterTest {
 
     @Test
     fun theRackCardIsASlimSummaryThatOpensTheRecorder() {
-        assertEquals("声纹标定", AudioPanelTokens.card(AudioCardKey.CALIBRATION).title)
+        assertEquals("我的音高", AudioPanelTokens.card(AudioCardKey.MY_PITCH).title)
         val panel = src("AudioExperiencePanel.kt")
-        val card = panel.substringAfter("private fun CalibrationCard(").substringBefore("\n}\n")
-        val mine = card.indexOf("Text(\"我的个人声纹\"")
+        val card = panel.substringAfter("private fun MyPitchCard(").substringBefore("\n}\n")
+        val more = panel.substringAfter("private fun MineMoreCard(").substringBefore("\n}\n")
+        val mine = card.indexOf("VoiceprintCard.rangeLine(voiceProfile)")
         val reference = card.indexOf("ReferenceLines(vm, fit)")
-        assertTrue("先我的声纹，再极简一行参考音", mine in 0 until reference)
-        assertTrue("主按钮打开录音机", card.indexOf("onClick = { recorderOpen = true }") in mine until reference)
+        assertTrue("先我的音高，再极简一行参考音", mine in 0 until reference)
+        assertTrue("主按钮打开录音机", card.indexOf("onClick = { mine.recorderOpen = true }") in mine until reference)
         assertTrue(card.contains("VoiceprintCard.primaryLabel(voiceProfile)"))
-        assertTrue("导入只在参考音那一行", card.indexOf("referencePicker.launch(arrayOf(\"audio/*\", \"video/*\"))") > reference)
+        assertTrue("导入收在「更多」里", !card.contains("importReference") && more.contains("onClick = mine.importReference,"))
         val row = panel.substringAfter("private fun TargetPitchRow(").substringBefore("\n}\n")
-        assertTrue("目标音高一行四格等分，不和导入挤在一起", card.contains("TargetPitchRow(") && row.contains("targets.forEachIndexed") && row.contains("Modifier.weight(1f)"))
+        assertTrue("目标音高一行四格等分，不和导入挤在一起", more.contains("TargetPitchRow(") && row.contains("targets.forEachIndexed") && row.contains("Modifier.weight(1f)"))
         assertEquals(listOf("萝莉" to 245, "女声" to 210, "少年" to 160, "磁性男" to 115), VoiceprintCard.TARGETS)
-        assertFalse("卡片不再录音、不再横向滚动裁字", card.contains("VoiceCalibrationCapture.recordSeconds(") || card.contains("horizontalScroll"))
+        assertFalse("卡片不再录音、不再横向滚动裁字", (card + more).contains("VoiceCalibrationCapture.recordSeconds(") || (card + more).contains("horizontalScroll"))
         assertFalse("旧的含混文案与提词框不再出现", panel.contains("提取参考视频/音频") || panel.contains("无参考角色档案") || panel.contains("CalibrationPrompterBox"))
-        assertTrue("录音机从卡片里打开", card.contains("if (recorderOpen) CalibrationRecorderSheet("))
+        val host = panel.substringAfter("internal fun AudioExperiencePanel(").substringBefore("\n}\n")
+        assertTrue("录音机和防串麦那两页挂在面板上，不跟着任何一张卡被收走", host.trimEnd().endsWith("mine?.let { MyVoiceSheets(it, live) }"))
     }
 
     @Test

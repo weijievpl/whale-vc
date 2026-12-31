@@ -75,7 +75,7 @@ object CalibrationPrompter {
 
     fun analyzing(mode: Mode): Cue = Cue(
         mode = mode, phase = Phase.ANALYZING, index = 0, total = 1,
-        title = if (mode == Mode.TUNE) "正在算参数" else "正在分析你的声纹",
+        title = if (mode == Mode.TUNE) "正在算参数" else "正在分析你的音高",
         text = if (mode == Mode.TUNE) "录音只在内存里分析，算完即丢。" else "录音只在内存里分析，算完即丢，只保存统计数字。",
         seconds = 0,
     )
