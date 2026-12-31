@@ -575,6 +575,8 @@ class NativeRvcEngine(
         val voice: RoleVoiceCell,
         /** T-116 P2-A2：会话序号，合成线程据此认出换了角色。 */
         val serial: Long,
+        /** T-216：这张图的身份（摘要）；认不出来时为 null，试出来的摆法就不存。 */
+        val graph: String?,
         /** T-108 N2：QNN 候选的放置证据（只有 npuEvidence 才会留下 qnn 会话、才标 NPU）。 */
         initialPlacement: ProviderProfile.Result? = null,
     ) {
@@ -707,6 +709,8 @@ class NativeRvcEngine(
         const val FIT_ROUNDS = 2
         /** 停止变声会把排着的试跑清掉，等的这一头不能跟着永远等下去。 */
         const val FIT_LIMIT_S = 20L
+        /** T-216：再慢也按这么多记，免得算平均时溢出。 */
+        private const val MAX_LAG_MS = 60_000L
         /** RMVPE 解码阈值（与 F0FrontEnds 的默认 thred 同值）：C3 清浊双阈按它标定。 */
         const val RMVPE_THRESHOLD = 0.03f
         const val WIN48 = (T * UPP) + 960 // 1.02 s @48k（让 HuBERT 正好出 50 帧）
@@ -1155,6 +1159,23 @@ class NativeRvcEngine(
     /** 【性能 P3】特征线程独占：HuBERT 特征包装与 f0 对齐缓冲按会话复用，不再每块新建。 */
     private var hubertFeatureCache: Pair<OrtSession, HubertFeature>? = null
     private val f0Scratch = FloatArray(T)
+    /** T-216：特征线程写、合成线程还的固定槽；null = 每块新分配（对照）。 */
+    @Volatile private var featureSlots: FeatureSlots? = null
+    /** T-216：同一行特征不重查索引（特征线程独占）；null = 每行都查（对照）。 */
+    @Volatile private var neighbourMemo: NeighbourMemo? = null
+    /** T-216：说话时按实测换线程的摆法（合成线程写）；null = 一直用开启时定的那种。 */
+    @Volatile private var steady: SteadySchedule? = null
+    /** 工作线程不收紧、收紧各待在哪些核上，以及全部的核；开启时排好。 */
+    private var workersLoose: Map<InferenceStage, List<Int>> = emptyMap()
+    private var workersTight: Map<InferenceStage, List<Int>> = emptyMap()
+    private var everyCore: List<Int> = emptyList()
+    /** 工作线程现在是不是收紧的；只在 [workerMoves] 锁里读写。 */
+    private var workersAreTight = false
+    private val workerMoves = Any()
+    /** 刚算完的这一块用的是哪张图（合成线程独占）：换音色时旧的块还在排队，不能把它的结果记到新音色头上。 */
+    private var steadyGraph: String? = null
+    /** 底模的身份：换过底模，以前试出来的摆法不作数。 */
+    @Volatile private var baseModels = ""
     /** 【声学 A2】F0 后处理（特征线程单写者）与本次会话的声学开关。 */
     private val f0Refiner = F0Refiner(T)
     /** 【声学 A5】按帧检索 / 保护的缓冲（特征线程独占）。 */
@@ -1337,7 +1358,79 @@ class NativeRvcEngine(
             synthAvoidPrime = prefs.getBoolean(InferenceSchedulePolicy.KEY_SYNTH_AVOID_PRIME, false),
             workersInCluster = prefs.getBoolean(InferenceSchedulePolicy.KEY_WORKERS_IN_CLUSTER, false),
             thermalEase = prefs.getBoolean(InferenceSchedulePolicy.KEY_THERMAL_EASE, true),
+            steadyTuning = prefs.getBoolean(InferenceSchedulePolicy.KEY_STEADY_TUNING, true),
+            featureSlots = prefs.getBoolean(InferenceSchedulePolicy.KEY_FEATURE_SLOTS, true),
+            neighbourMemo = prefs.getBoolean(InferenceSchedulePolicy.KEY_NEIGHBOUR_MEMO, true),
         )
+    }
+
+    /**
+     * T-216：按开关备好固定槽、近邻缓存和边用边选。摆法只在实时变声里选：转换文件不赶时间，也没有播放环可看。
+     * 报告只拿着这三个小东西，不拿着引擎。
+     */
+    private fun prepareSteady() {
+        val slots = if (schedule.featureSlots) FeatureSlots(MAX_IN_FLIGHT, T) else null
+        val memo = if (schedule.neighbourMemo) NeighbourMemo() else null
+        val choices = InferenceSchedulePolicy.steadyChoices(schedule, f0StageCores, workersLoose, workersTight, everyCore)
+        val picker = if (config.purpose != GeneratorPurpose.LIVE || ringProbe == null || choices.isEmpty()) null
+        else SteadySchedule(StageLayout(parallelF0Active, schedule.workersInCluster), choices, config.tier.blockMs, steadyMemory)
+        featureSlots = slots
+        neighbourMemo = memo
+        steady = picker
+        telemetry?.updateSteadySummary {
+            listOfNotNull(
+                picker?.let { "摆法 ${it.describe()}" },
+                slots?.let { "特征槽 ${it.describe()}" },
+                memo?.let { "近邻缓存 ${it.describe()}" },
+            ).joinToString(" · ")
+        }
+    }
+
+    /** 合成线程上只算个摘要、查内存里的那份设置；写盘交给后台线程。 */
+    private val steadyMemory = object : SteadySchedule.Memory {
+        override fun recall(conditions: Long, heat: SteadySchedule.Heat): SteadySchedule.Verdict? {
+            val setup = steadySetup() ?: return null
+            return SteadyNotes.recall(steadyPrefs()?.getString(SteadyNotes.KEY, null), setup, heat)
+        }
+
+        override fun keep(conditions: Long, heat: SteadySchedule.Heat, verdict: SteadySchedule.Verdict) {
+            val setup = steadySetup() ?: return
+            Log.i(TAG, "线程摆法：${steady?.describe()}")
+            Thread({
+                synchronized(SteadyNotes) {
+                    val prefs = steadyPrefs() ?: return@synchronized
+                    prefs.edit().putString(SteadyNotes.KEY, SteadyNotes.remember(prefs.getString(SteadyNotes.KEY, null), setup, heat, verdict)).apply()
+                }
+            }, "whale-steady-save").apply { isDaemon = true }.start()
+        }
+    }
+
+    private fun steadyPrefs() = appContext?.let { ctx -> runCatching { com.rvc.app.AppPrefs.main(ctx) }.getOrNull() }
+
+    private fun steadySetup(): String? {
+        val graph = steadyGraph ?: return null
+        return SteadyNotes.setupOf(
+            android.os.Build.MODEL, android.os.Build.FINGERPRINT, graph, baseModels, f0KindInUse, featStageCores, f0StageCores, synStageCores,
+            workersLoose, workersTight, config.tier.name, effF, effS, serial, precisionInUse.name, backendInUse, synthReport.inUse, thermal?.easing,
+        )
+    }
+
+    /** 合成线程：这一块是在什么条件下算的。哪一样变了，前后的用时都不能放在一起比。 */
+    private fun steadyConditions(generator: GeneratorSession): Long =
+        generator.serial * 1024 + precisionInUse.ordinal * 64 + (if (backendInUse == "CPU") 0 else 32) +
+            (thermal?.easing ?: 0) * 4 + (if (synthReport.inUse) 2 else 0) + f0KindInUse
+
+    /** 摆法换了：音高那一样特征线程下一块自己会看；工作线程的核要翻线程表，另开线程去改，总是改成最新要的那样。 */
+    private fun moveWorkers(picker: SteadySchedule) {
+        Thread({
+            synchronized(workerMoves) {
+                val tight = picker.now.tightWorkers
+                if (running && tight != workersAreTight) {
+                    inferenceThreads.moveWorkers(if (tight) workersTight else workersLoose, everyCore)
+                    workersAreTight = tight
+                }
+            }
+        }, "whale-repin").apply { isDaemon = true }.start()
     }
 
     /** T-142：系统报的热状态变了（任意线程，只记一个数）。 */
@@ -1600,15 +1693,18 @@ class NativeRvcEngine(
         serial = config.serial
         decoderCrew = CpuTopology.decoderCrew(onlineCores, synStageCores, effS, exact = config.synThreads != 0)
         val totalThreads = effF + effS + if (parallelF0Active) effF else 0
-        inferenceThreads.allowWorkers(
-            InferenceStage.entries.associateWith { stage ->
-                if (stage == InferenceStage.DECODER) decoderCrew.cores
-                else CpuTopology.workerCores(
-                    onlineCores, stageCores(stage), stageThreads = if (stage == InferenceStage.SYNTH) effS else effF,
-                    totalThreads = totalThreads, sameCluster = schedule.workersInCluster,
-                )
-            },
-        )
+        fun workers(sameCluster: Boolean) = InferenceStage.entries.associateWith { stage ->
+            if (stage == InferenceStage.DECODER) decoderCrew.cores
+            else CpuTopology.workerCores(
+                onlineCores, stageCores(stage), stageThreads = if (stage == InferenceStage.SYNTH) effS else effF,
+                totalThreads = totalThreads, sameCluster = sameCluster,
+            )
+        }
+        workersLoose = workers(sameCluster = false)
+        workersTight = workers(sameCluster = true)
+        everyCore = onlineCores.map { it.id }
+        workersAreTight = schedule.workersInCluster
+        inferenceThreads.allowWorkers(if (schedule.workersInCluster) workersTight else workersLoose)
         val topologyCount = if (prioritizedBigCores.isEmpty()) logicalCores else prioritizedBigCores.size
         Log.i(TAG, "同簇线程规划：logical=$logicalCores feat=$featStageCores($effF) syn=$synStageCores($effS) serial=$serial")
         if ((config.featThreads != 0 || config.synThreads != 0) && effF + effS > topologyCount) {
@@ -1666,6 +1762,7 @@ class NativeRvcEngine(
         val f0File = (if (config.f0Kind == 1) fcpeFile ?: rmvpeFile else rmvpeFile)
             ?: throw NativeEngineException(NativeModelStore.missingBaseModelMessage("RMVPE 音高模型（rmvpe.onnx）"))
         fcpeOnHand = fcpeFile != null
+        baseModels = listOf(hubertFile, rmvpeFile, fcpeFile).joinToString("/") { "${it?.name}:${it?.length()}" }
         val baseGen = role.generatorFor(config.tier)
         // T-107 F3：冷启动的唯一选图口径——基础 QDQ 永远是默认与回退；附图逐项核对（用途 / 精度 / 后端 / L / 维度 /
         // 输出率 / 相位接口 / 绑定的基础图摘要），任何不合直接退基础图。附图帧数取描述符，不按文件名猜。
@@ -1750,7 +1847,7 @@ class NativeRvcEngine(
             val initialGenerator = GeneratorSession(
                 role, baseOwner, index, netGEmb, genFrames, genOutputRate,
                 voice = initialVoice ?: throw NativeEngineException("引擎没有角色声音快照"),
-                serial = generatorSerial.incrementAndGet(),
+                serial = generatorSerial.incrementAndGet(), graph = genIdentity,
             )
             // 从这里起基础图归 activeGenerator 所有，启动后半段失败由 closeSessions 统一收尾。
             activeGenerator = initialGenerator
@@ -1811,6 +1908,7 @@ class NativeRvcEngine(
             sola.reset()
             speechGate.reset()
             roomGate?.reset()
+            prepareSteady()
             // T-110 P1-3：启动途中已经停机就不再拉起来，由下面的 catch 统一收尾。
             if (routes.isStopping) throw NativeEngineException("启动已取消")
             running = true
@@ -1939,7 +2037,7 @@ class NativeRvcEngine(
             return GeneratorSession(
                 targetRole, owner, targetIndex, targetEmb,
                 frames = targetFrames, outputSampleRate = targetOutputRate,
-                voice = voice, serial = generatorSerial.incrementAndGet(),
+                voice = voice, serial = generatorSerial.incrementAndGet(), graph = targetIdentity,
             )
         } catch (t: Throwable) {
             runCatching { targetOwner?.close() }
@@ -2231,6 +2329,7 @@ class NativeRvcEngine(
             featExec.execute {
                 var synEnqueued = false
                 var generatorLease: GeneratorLease? = null
+                var slot: FeatureSlot? = null
             try {
                 inferenceThreads.keep(InferenceStage.FEATURE)
                 val serialBlock = serial
@@ -2291,16 +2390,21 @@ class NativeRvcEngine(
                 if (frameWeighting) FrameWeights.indexFactors(frameLowEnergy, T, frameIndexFactor)
                 val f0Advance = if (adv % 3 == 0) adv / 3 else 0
                 var tE = 0L
+                // T-216：这一块从头到尾用同一种摆法，算完连同用时一起交给挑摆法的看。
+                val layout = steady?.now
+                val pitchApart = layout?.parallelF0 ?: parallelF0Active
+                val lent = featureSlots?.lend(id, hubertEmb)
+                slot = lent
                 // 【性能 P6】并行音高：音高在 whale-f0 线程上与 HuBERT 同时算，在 protect 前汇合；
                 // 关闭或无同簇闲置核时按旧顺序串行（先 HuBERT 后音高）。汇合在本特征任务结束前完成。
                 val (hubOut, f0Result) = ParallelFeature.run(
-                    executor = if (parallelF0Active) f0Exec else null,
+                    executor = if (pitchApart) f0Exec else null,
                     secondary = java.util.concurrent.Callable {
-                        if (parallelF0Active) inferenceThreads.keep(InferenceStage.PITCH)
+                        if (pitchApart) inferenceThreads.keep(InferenceStage.PITCH)
                         val f0Start = System.nanoTime()
                         val out = runF0(a16, f0Advance, confidence = acoustic.tracker || formantShift)
                         val f0End = System.nanoTime()
-                        if (parallelF0Active) reportInferenceAdpf(f0AdpfSession, f0Start, f0End)
+                        if (pitchApart) reportInferenceAdpf(f0AdpfSession, f0Start, f0End)
                         out to (f0End - f0Start)
                     },
                     primary = {
@@ -2311,6 +2415,9 @@ class NativeRvcEngine(
                             dimension = hubertEmb,
                             keepRaw = keepRaw,
                             frameIndexFactors = if (frameWeighting) frameIndexFactor else null,
+                            slot = lent,
+                            memo = neighbourMemo,
+                            end = (hop + 1) * config.tier.block,
                         ).also { tE = System.nanoTime() }
                     },
                 )
@@ -2374,7 +2481,9 @@ class NativeRvcEngine(
                         start = config.tier.emittedStart, count = slot.size, out = slot,
                     )
                 } else null
-                val (pitch, pitchf) = Rmvpe.f0ToPitch(f0, params.pitchShift)
+                val pitch = lent?.pitch ?: LongArray(T)
+                val pitchf = lent?.pitchf ?: FloatArray(T)
+                Rmvpe.f0ToPitch(f0, params.pitchShift, pitch, pitchf)
                 // 输入包络取自本 hop 的快照（win48 末尾 adv 个采样）；直通时不计算。
                 // 【声学 A4】输入包络取与本块输出同一时间段的窗口帧；开关关闭时保留旧取法作对照。
                 // 【声学 D1】开启时用追踪器的本块动态 rmsMix（用户为 1 直通时它也保持 1）。
@@ -2457,6 +2566,17 @@ class NativeRvcEngine(
                         record(featMs, lastSynMs, lag, monoLag, blockMs, slow)
                         watchHeat(t3, slow)
                         noteVoiceDelay(monoLag)
+                        val picker = steady
+                        if (picker != null && layout != null && gateCode == AudioTimelineTelemetry.GATE_ACTIVE) {
+                            steadyGraph = generator.graph
+                            val moved = picker.onBlock(
+                                layout, lagMs = monoLag.coerceAtMost(MAX_LAG_MS).toInt(), workMs = slow.coerceAtMost(MAX_LAG_MS).toInt(),
+                                pitchMs = f0Us / 1_000 + 1, slackMs = levelOf(written > 0) { it.outBeforeWriteMs() },
+                                trouble = (ringProbe?.outUnderruns() ?: 0L) + dropped, status = thermal?.status ?: 0,
+                                conditions = steadyConditions(generator),
+                            )
+                            if (moved) moveWorkers(picker)
+                        }
                         telemetry?.recordBlock(
                             seq = id,
                             nowNanoTime = t3,
@@ -2542,6 +2662,8 @@ class NativeRvcEngine(
                         )
                     } finally {
                         lease.release()
+                        // 先还槽再放行名额：名额一放，特征线程就可能来借。
+                        lent?.giveBack(id)
                         blockOrder.finish()
                         done?.countDown()
                     }
@@ -2549,7 +2671,10 @@ class NativeRvcEngine(
                 synEnqueued = true
                 done?.let { runCatching { it.await() } }
             } catch (t: Throwable) {
-                if (!synEnqueued) generatorLease?.cancel()
+                if (!synEnqueued) {
+                    generatorLease?.cancel()
+                    slot?.giveBack(id)
+                }
                 if (NativeFailurePolicy.suppressFeatureFailure(running, t is java.util.concurrent.RejectedExecutionException)) {
                     Log.d(TAG, "native feature task ended during stop", t)
                     if (!synEnqueued) runCatching { blockOrder.finish() }

@@ -1423,6 +1423,15 @@ private fun InferenceScheduleSwitches() {
     var thermalEase by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_THERMAL_EASE, true))
     }
+    var steadyTuning by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_STEADY_TUNING, true))
+    }
+    var featureSlots by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_FEATURE_SLOTS, true))
+    }
+    var neighbourMemo by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_NEIGHBOUR_MEMO, true))
+    }
     var arbiterEventDriven by remember {
         mutableStateOf(prefs.getBoolean(InjectArbiterPacer.KEY_EVENT_DRIVEN, true))
     }
@@ -1469,6 +1478,33 @@ private fun InferenceScheduleSwitches() {
         onCheckedChange = { on ->
             thermalEase = on
             prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_THERMAL_EASE, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "边用边选线程摆法",
+        subtitle = if (steadyTuning) "说话时比较两种摆法，快一成以上才换，变慢就退回，下次开启变声生效" else "对照：一直用开启时定的摆法（旧行为）",
+        checked = steadyTuning,
+        onCheckedChange = { on ->
+            steadyTuning = on
+            prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_STEADY_TUNING, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "特征用固定缓冲",
+        subtitle = if (featureSlots) "特征交给合成时轮着用几份固定的内存，下次开启变声生效" else "对照：每段新分配一份（旧行为）",
+        checked = featureSlots,
+        onCheckedChange = { on ->
+            featureSlots = on
+            prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_FEATURE_SLOTS, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "重复特征不重查索引",
+        subtitle = if (neighbourMemo) "只认完全相同的特征，重复太少会自己停用，下次开启变声生效" else "对照：每一行都查（旧行为）",
+        checked = neighbourMemo,
+        onCheckedChange = { on ->
+            neighbourMemo = on
+            prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_NEIGHBOUR_MEMO, on).apply()
         },
     )
     // 【性能 P8】按需注入仲裁的节拍：事件驱动（默认）/ 旧的每秒轮询，最迟 10 秒内生效。

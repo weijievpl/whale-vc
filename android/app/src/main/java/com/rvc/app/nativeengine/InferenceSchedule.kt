@@ -28,6 +28,12 @@ data class InferenceSchedule(
     val workersInCluster: Boolean = false,
     /** T-142：手机发烫时先省算力，见 [ThermalGovernor]。 */
     val thermalEase: Boolean = true,
+    /** T-216：说话时按实测换线程的摆法，见 [SteadySchedule]。 */
+    val steadyTuning: Boolean = true,
+    /** T-216：特征交给合成用固定的槽，见 [FeatureSlots]。 */
+    val featureSlots: Boolean = true,
+    /** T-216：同一行特征不重查索引，见 [NeighbourMemo]。 */
+    val neighbourMemo: Boolean = true,
 )
 
 object InferenceSchedulePolicy {
@@ -36,6 +42,9 @@ object InferenceSchedulePolicy {
     const val KEY_SYNTH_AVOID_PRIME = "perf_synth_avoid_prime"
     const val KEY_WORKERS_IN_CLUSTER = "perf_ort_workers_in_cluster"
     const val KEY_THERMAL_EASE = "perf_thermal_ease"
+    const val KEY_STEADY_TUNING = "perf_steady_tuning"
+    const val KEY_FEATURE_SLOTS = "perf_feature_slots"
+    const val KEY_NEIGHBOUR_MEMO = "perf_neighbour_memo"
 
     /** 合成阶段实际绑的核：开关打开且有备选同簇 2 核时用备选，否则保持同簇规划给出的合成核。 */
     fun synthCores(schedule: InferenceSchedule, plannedSynCores: List<Int>, synAltCores: List<Int>): List<Int> =
@@ -44,6 +53,20 @@ object InferenceSchedulePolicy {
     /** 并行音高只在开关打开且有同簇闲置核时生效。 */
     fun parallelF0Effective(schedule: InferenceSchedule, f0Cores: List<Int>): Boolean =
         schedule.parallelF0 && f0Cores.size >= 2
+
+    /**
+     * T-216：哪几样可以边用边试。[loose] / [tight] 是收紧前后各阶段工作线程的核，空着就是 [everyCore] 都行。
+     * 用户把哪一样改离了默认值，就是要它那样，不替他换；没有同簇闲置核的芯片，音高本来就只能排队。
+     */
+    internal fun steadyChoices(
+        schedule: InferenceSchedule, f0Cores: List<Int>,
+        loose: Map<InferenceStage, List<Int>>, tight: Map<InferenceStage, List<Int>>, everyCore: List<Int>,
+    ): Set<SteadySchedule.Choice> = buildSet {
+        if (!schedule.steadyTuning) return@buildSet
+        fun masks(cores: Map<InferenceStage, List<Int>>) = cores.mapValues { CpuPin.maskOf(it.value.ifEmpty { everyCore }) }
+        if (!schedule.workersInCluster && masks(loose) != masks(tight)) add(SteadySchedule.Choice.WORKERS)
+        if (parallelF0Effective(schedule, f0Cores)) add(SteadySchedule.Choice.PITCH)
+    }
 
     /** android.os.Process.THREAD_PRIORITY_DISPLAY：高于普通后台、低于 UI 主线程（-10）与渲染线程。 */
     const val WORKER_NICE_LOW = -4
@@ -92,6 +115,9 @@ object InferenceSchedulePolicy {
         )
         append(" | 绑核 特征=").append(featCores).append(" 音高=").append(if (parallelF0Effective(schedule, f0Cores)) f0Cores.toString() else "随特征")
         append(" 合成=").append(synCores)
+        if (!schedule.steadyTuning) append(" | 边用边选摆法=关（对照）")
+        if (!schedule.featureSlots) append(" | 特征固定槽=关（对照）")
+        if (!schedule.neighbourMemo) append(" | 近邻缓存=关（对照）")
         if (schedule.workersInCluster) append(" | P9 ORT 工作线程收进同簇=开")
     }
 }

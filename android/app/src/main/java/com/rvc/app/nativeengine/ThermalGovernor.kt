@@ -52,6 +52,8 @@ internal class ThermalGovernor(private val budgetMs: Int, private val levers: Li
     private val slowOnly = BooleanArray(levers.size)
     private val settled = IntArray(levers.size)
     @Volatile private var depth = 0
+    /** 正省着几样。 */
+    val easing: Int get() = depth
 
     private var startedMs = NEVER
     private var nextLookMs = 0L

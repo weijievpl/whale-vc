@@ -286,7 +286,8 @@ import xml.etree.ElementTree as ET
 # T-215 PR 1：写进播放环之前和之后的水位分开记、被拒的一段不冒充、声卡那头还剩多少（位置绕回、读数对不上）、Oboe 四步和停在哪、拍间隔的分母和最多连着几拍
 # T-215 PR 2：拿真的播放环跑停顿里裁积压（一个字不少、不裁伴奏、长停顿后第一句不断、偶尔晚到多留、变热补回来、两次出事就停）、有线收小声卡缓冲和放回去
 # T-216 PR 1：真实通道数下半精度声码器的精度、向量运算次数和内存读写次数（不比分组相加之前多）
-DEFAULT_MIN_TESTS = 3712
+# T-216 PR 2：特征固定槽（不串块、不漏旧内容、真线程交接、少分配八成）、近邻缓存（逐位相同、换索引就作废、不划算自己停）、边用边选摆法（交替比、断音当场换回、变差退回、冷热分开记）
+DEFAULT_MIN_TESTS = 3737
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

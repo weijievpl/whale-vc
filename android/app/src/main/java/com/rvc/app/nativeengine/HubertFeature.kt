@@ -10,6 +10,7 @@ package com.rvc.app.nativeengine
  *  便于单测与预热复用）；输出维读取（embOf）为 M3 新写（MicMask 的 emb 由 load() 流程赋值，
  *  M3 的引擎在建会话后直接从会话形状读，见下文）；
  * T-141：检索改成在这一块自己的特征上原地混合，不再每行拷一份。
+ * T-216：结果可以写进借来的 [FeatureSlot]，不再每块新分配；同一行特征重复出现时可以不重查索引（[NeighbourMemo]）。
  * 其余（feat/feat9 输出名选择、packHubertPhone 的最近邻 ×2 与尾窗对齐）照搬。
  * 本项目以 GNU General Public License v3.0 发布；本文件同样遵循 GPL-3.0。
  * 完整许可证见仓库根目录 LICENSE。
@@ -25,15 +26,21 @@ internal class HubertOut(val phone: FloatArray, val indexUs: Int, val raw: Float
     val first get() = phone
 }
 
-/** Nearest-neighbour 2x, then the same trailing-window alignment and channel padding as the synth input. */
-internal fun packHubertPhone(flat: FloatArray, channels: Int, frames: Int, width: Int): FloatArray {
+/**
+ * Nearest-neighbour 2x, then the same trailing-window alignment and channel padding as the synth input.
+ * [into] 是上一块用过的数组：每一格都会重新写过。
+ */
+internal fun packHubertPhone(flat: FloatArray, channels: Int, frames: Int, width: Int, into: FloatArray? = null): FloatArray {
     require(channels > 0 && flat.isNotEmpty() && flat.size % channels == 0)
     val rows = flat.size / channels
-    val phone = FloatArray(frames * width)
+    val phone = into ?: FloatArray(frames * width)
+    require(phone.size == frames * width) { "特征槽是 ${phone.size} 个数，这一块要 ${frames * width}" }
     val start = maxOf(0, 2 * rows - frames)
+    val used = minOf(channels, width)
     for (i in 0 until frames) {
         val row = minOf((start + i) / 2, rows - 1)
-        System.arraycopy(flat, row * channels, phone, i * width, minOf(channels, width))
+        System.arraycopy(flat, row * channels, phone, i * width, used)
+        if (used < width) phone.fill(0f, i * width + used, (i + 1) * width)
     }
     return phone
 }
@@ -71,7 +78,11 @@ internal class HubertFeature(
     fun runHubert(x: FloatArray, ix: FaissIvfIndex? = null, rate: Float = 0f,
                   dimension: Int = embOf(session), keepRaw: Boolean = false,
                   /** 【声学 A5】每个窗口帧的检索系数（乘在 rate 上）；null = 全部帧同一比例（旧行为）。 */
-                  frameIndexFactors: FloatArray? = null): HubertOut {
+                  frameIndexFactors: FloatArray? = null,
+                  /** T-216：借来的槽；null = 每块新分配。 */
+                  slot: FeatureSlot? = null,
+                  /** T-216：同一行不重查；null = 每行都查。[end] 是窗口末尾在录音里的位置（10 毫秒一格）。 */
+                  memo: NeighbourMemo? = null, end: Long = 0L): HubertOut {
         val name = session.inputNames.first()
         OnnxTensor.createTensor(env, NativeFeatureInput.fill(x), longArrayOf(1, x.size.toLong())).use { tin ->
             val want = (if (dimension == 256) "feat9" else "feat").takeIf { it in session.outputNames } ?: session.outputNames.first()
@@ -85,7 +96,7 @@ internal class HubertFeature(
                 val unused = maxOf(0, t - NativeRvcEngine.T / 2)
                 val retrieving = ix != null && rate > 0.01f
                 // T-141：[flat] 是这一块自己的拷贝，检索直接改在上面；要留原特征的，先拼好再改。
-                val raw = if (keepRaw && retrieving) packHubertPhone(flat, d, NativeRvcEngine.T, dimension) else null
+                val raw = if (keepRaw && retrieving) packHubertPhone(flat, d, NativeRvcEngine.T, dimension, slot?.raw) else null
                 var indexUs = 0
                 if (ix != null && retrieving) {
                     require(ix.d == d) { "检索索引维度 ${ix.d} 与特征 $d 不符" }
@@ -96,10 +107,11 @@ internal class HubertFeature(
                         else rate * FrameWeights.rowFactor(frameIndexFactors, NativeRvcEngine.T, t, unused + r)
                     }
                     val started = System.nanoTime()
-                    ix.mixRows(flat, unused, count, rates)
+                    if (memo == null) ix.mixRows(flat, unused, count, rates) else memo.mix(ix, flat, unused, count, rates, end)
                     indexUs = ((System.nanoTime() - started) / 1_000L).toInt()
                 }
-                return HubertOut(packHubertPhone(flat, d, NativeRvcEngine.T, dimension), indexUs, raw)
+                if (ix == null) memo?.forget()
+                return HubertOut(packHubertPhone(flat, d, NativeRvcEngine.T, dimension, slot?.phone), indexUs, raw)
             }
         }
     }
