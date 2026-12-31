@@ -28,22 +28,24 @@ object VoiceCalibrationCapture {
     fun to16k(pcm:FloatArray):FloatArray = com.rvc.app.nativeengine.LiveDecimator().process(pcm)
 
     /** 没人说话的那一小会儿：房间有多吵。 */
-    fun recordRoom(context:Context,source:Int,sameMic:Boolean=false,isCancelled:()->Boolean):FloatArray =
-        record(context,ROOM_SAMPLES,source,{},isCancelled,sameMic=sameMic)
+    internal fun recordRoom(context:Context,source:Int,mic:SameMic?=null,isCancelled:()->Boolean):FloatArray =
+        record(context,ROOM_SAMPLES,source,{},isCancelled,mic=mic)
 
     /**
      * 录音机式标定：每 40ms 回调一次这一小段的 RMS（0..1），供波形逐帧滚动；
      * [isCancelled] 为真时立即停止并抛取消异常，不返回半段录音。录音只在内存里分析，不落盘。
-     * [sameMic]：中途换了麦克风（插拔耳机之类）就作废，抛错。
+     * [mic]：几段录音用同一个，中途或两段之间换了麦克风（插拔耳机之类）就作废，抛错。
      */
-    fun recordSeconds(context:Context,seconds:Int,source:Int,onLevel:(Float)->Unit,sameMic:Boolean=false,isCancelled:()->Boolean):FloatArray =
-        record(context,SAMPLE_RATE*seconds.coerceIn(1,30),source,onLevel,isCancelled,sameMic=sameMic)
+    internal fun recordSeconds(context:Context,seconds:Int,source:Int,onLevel:(Float)->Unit,mic:SameMic?=null,isCancelled:()->Boolean):FloatArray =
+        record(context,SAMPLE_RATE*seconds.coerceIn(1,30),source,onLevel,isCancelled,mic=mic)
 
     /** 录到 [done] 为真、或者录满 [maxSeconds] 秒为止，返回录到的部分。 */
     fun recordUntil(context:Context,maxSeconds:Int,source:Int,onLevel:(Float)->Unit,done:()->Boolean):FloatArray =
         record(context,SAMPLE_RATE*maxSeconds,source,onLevel,{false},done)
 
-    private fun record(context:Context,samples:Int,source:Int,onLevel:(Float)->Unit,isCancelled:()->Boolean,done:()->Boolean={false},sameMic:Boolean=false):FloatArray {
+    private fun record(context:Context,samples:Int,source:Int,onLevel:(Float)->Unit,isCancelled:()->Boolean,done:()->Boolean={false},mic:SameMic?=null):FloatArray {
+        // 还没开始就叫停了：连麦克风都不打开。
+        if(isCancelled()) throw java.util.concurrent.CancellationException("校准录音已停止")
         check(ContextCompat.checkSelfPermission(context,Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){"请先授权麦克风"}
         val min=AudioRecord.getMinBufferSize(SAMPLE_RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
         require(min>0){"这台手机录不了 48 kHz 单声道"}
@@ -52,14 +54,10 @@ object VoiceCalibrationCapture {
         val recorder=AudioRecord(source,SAMPLE_RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,maxOf(min,SAMPLE_RATE*2))
         require(recorder.state==AudioRecord.STATE_INITIALIZED){recorder.release();"无法启动麦克风校准录音"}
         try {
-            recorder.startRecording();var offset=0;var mic:Int?=null;var reads=0
+            recorder.startRecording();var offset=0;var reads=0
             while(offset<shorts.size&&!done()){
                 if(isCancelled()) throw java.util.concurrent.CancellationException("校准录音已停止")
-                if(sameMic&&reads++%MIC_CHECK_READS==0){
-                    val now=runCatching{recorder.routedDevice?.id}.getOrNull()
-                    if(mic!=null&&now!=null&&now!=mic) error("录音中途换了麦克风，请重新录一次")
-                    if(now!=null) mic=now
-                }
+                if(mic!=null&&reads++%MIC_CHECK_READS==0&&!mic.still(runCatching{recorder.routedDevice?.id}.getOrNull())) error("录音中途换了麦克风，请重新录一次")
                 val want=minOf(com.rvc.app.audio.VoiceCalibrationLevel.CHUNK_SAMPLES,shorts.size-offset)
                 val n=recorder.read(shorts,offset,want,AudioRecord.READ_BLOCKING);if(n<0)error("校准录音读取失败: $n");if(n==0)continue
                 var sum=0.0;for(i in offset until offset+n){val v=shorts[i]/32768.0;sum+=v*v}
@@ -72,5 +70,16 @@ object VoiceCalibrationCapture {
             // 半途停下、出错也一样擦掉：原始录音不留在内存里。
             shorts.fill(0)
         }
+    }
+}
+
+/** 一连几段录音是不是一直用着同一个麦克风（纯 JVM）。系统说不出是哪个时不算换过。 */
+internal class SameMic {
+    private var first:Int?=null
+
+    fun still(now:Int?):Boolean {
+        if(now==null) return true
+        val before=first ?: now.also{first=it}
+        return before==now
     }
 }

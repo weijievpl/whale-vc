@@ -183,6 +183,8 @@ internal class OwnerGateDesk(
         var room: FloatArray? = null
         var talk: FloatArray? = null
         return open(file).use { net ->
+            // 开模型要一会儿，这中间叫停了就不碰麦克风。
+            if (cancelled()) return@use Cancelled
             val print = VoicePrint(net)
             try {
                 room = recorder.room()
@@ -289,7 +291,8 @@ internal class OwnerGateDesk(
                         line.speaker = listener.speaker
                         line.late = false
                         if (end != null) {
-                            line.seat.ended = end
+                            // 已经被换下来的不许说话：接替它的那条还在过滤。
+                            synchronized(lock) { if (!line.quit) line.seat.ended = end }
                             return
                         }
                         rest()

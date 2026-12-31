@@ -4,6 +4,7 @@
  */
 package com.rvc.app.ownvoice
 
+import com.rvc.app.SameMic
 import com.rvc.app.ownvoice.GateKit.FRAME
 import com.rvc.app.rack.MemoryPrefs
 import java.io.File
@@ -136,6 +137,24 @@ class OwnerGateDeskTest {
         assertSame(OwnerGateDesk.Cancelled, desk.enroll(Mic(during = { desk.forget() })) { false })
         assertFalse(vault.exists())
         assertNull(seal.key)
+    }
+
+    /** 模型还在打开就点了停：麦克风一下都不碰。 */
+    @Test fun stoppingWhileTheModelOpensNeverTouchesTheMicrophone() {
+        val desk = desk().also { it.agree() }
+        val mic = Mic()
+        assertSame(OwnerGateDesk.Cancelled, desk.enroll(mic) { nets.isNotEmpty() })
+        assertEquals("模型是开过的", 1, nets.size)
+        assertEquals(0, mic.used)
+        assertEquals(0, alive.get())
+    }
+
+    /** 听房间用的耳机、说话时拔了：两段也算换过。系统说不出是哪个麦克风时不冤枉。 */
+    @Test fun theSameMicrophoneMustLastThroughBothRecordings() {
+        val mic = SameMic()
+        assertTrue(mic.still(null) && mic.still(7) && mic.still(null) && mic.still(7))
+        assertFalse(mic.still(9))
+        assertTrue(SameMic().still(9))
     }
 
     /** 重录没成：旧的那份还能用。 */
@@ -301,6 +320,46 @@ class OwnerGateDeskTest {
         desk.detach(seat)
         assertNull("摘掉也不用等它", seat.line)
         stuck.countDown()
+    }
+
+    /** 旧的那条卡在模型里时关了又开：它后来报的错不能算到接替它的那条头上。 */
+    @Test fun aReplacedListenerCannotEndTheNewOne() {
+        val inside = CountDownLatch(1)
+        val hold = CountDownLatch(1)
+        val opened = AtomicInteger()
+        vault.save(GateKit.owner())
+        val desk = OwnerGateDesk(
+            prefs, vault, { modelFile },
+            open = {
+                if (opened.getAndIncrement() > 0) GateKit.Net(alive) { _, e -> GateKit.like(1f, e) }
+                else GateKit.Net(alive) { n, _ -> if (n == 2) { inside.countDown(); hold.await() }; error("第三次算不动，就该收工了") }
+            },
+            launch = { body -> thread(isDaemon = true) { body() } },
+            rest = { Thread.sleep(1) },
+            centre = 0.32f,
+        )
+        desk.agree()
+        desk.refresh()
+        assertTrue(desk.turn(true))
+        val seat = GateSeat()
+        desk.attach(seat)
+        until("起来") { seat.line != null }
+        val old = seat.line!!
+        val mic = GateKit.Mic(old.tap)
+        val voice = GateKit.talk(1_200)
+        var said = 0
+        until("第三次") {
+            mic.say(voice.copyOfRange(said * FRAME, (said + 1) * FRAME))
+            said = (said + 1) % 1_200
+            inside.count == 0L
+        }
+        desk.turn(false)
+        desk.turn(true)
+        hold.countDown()
+        until("新的起来") { seat.line != null && seat.line !== old }
+        assertNull(seat.ended)
+        assertEquals(OwnerGateDesk.Look.WATCHING, desk.look())
+        desk.detach(seat)
     }
 
     @Test fun theSliderTakesEffectWithoutRestarting() {

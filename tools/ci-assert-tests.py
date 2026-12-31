@@ -291,7 +291,7 @@ import xml.etree.ElementTree as ET
 # T-218：AstraF0 的频谱和解码对 numpy 独立算的数、播出的每一帧就是模型那一刻说的（四档 × 四种走法）、整段录音切着算不错位、零分配；三个音高模型 96 种组合的路由、坏了往下换不回头、装前过检的每种失败都不碰旧文件
 # T-219：配方码三条互通向量、第 1 版字典冻结、一万组随机往返、错一个字全不认；配方整套换和撤（换音色、改过设置、关着「记住」、被杀）；参考音高谁盖得过谁、坏文件不踩、并发不丢；只会跟着走的模型量不出数；「已生效」凭引擎回执
 # T-220：防串麦——频谱对 numpy 独立算的数、每块声音对回录音时刻（真线程并发不出错）、判断的双阈值和到期、旁路堆满 / 断序 / 变慢 / 过热 / 模型坏、音量不咔哒且伴奏逐样本不变、录声纹混人和太吵、真 AES-GCM 改一个字节就打不开、删除和连点二十次不留东西
-DEFAULT_MIN_TESTS = 3942
+DEFAULT_MIN_TESTS = 3945
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

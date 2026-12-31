@@ -7,6 +7,7 @@ package com.rvc.app.ownvoice
 import android.content.Context
 import android.os.Process
 import com.rvc.app.AppPrefs
+import com.rvc.app.SameMic
 import com.rvc.app.VoiceCalibrationCapture
 import com.rvc.app.nativeengine.NativeModelStore
 import java.io.File
@@ -51,14 +52,17 @@ internal class PhoneRecorder(
 ) : OwnerGateDesk.Recorder {
     enum class Stage { ROOM, TALK, ANALYZING }
 
+    /** 听房间和说话是两次录音，要是同一个麦克风：拿这个的底噪去量那个的声音是不准的。 */
+    private val mic = SameMic()
+
     override fun room(): FloatArray {
         onStage(Stage.ROOM)
-        return VoiceCalibrationCapture.recordRoom(context, source, sameMic = true, cancelled)
+        return VoiceCalibrationCapture.recordRoom(context, source, mic, cancelled)
     }
 
     override fun talk(): FloatArray {
         onStage(Stage.TALK)
-        return VoiceCalibrationCapture.recordSeconds(context, OwnerEnroll.SECONDS, source, onLevel, sameMic = true, cancelled)
+        return VoiceCalibrationCapture.recordSeconds(context, OwnerEnroll.SECONDS, source, onLevel, mic, cancelled)
     }
 
     override fun analyzing() = onStage(Stage.ANALYZING)
