@@ -183,7 +183,7 @@ class NativeDecoderTest {
             val algorithm = reference(rounded(weights))
             val original = reference(weights)
             val pack = DecoderPack.open(packed(shape, weights, resampler(base)))!!
-            for ((kind, want, floor) in listOf(Triple(DecoderNative.FLOAT, algorithm, 90.0), Triple(DecoderNative.HALF, original, 40.0))) {
+            for ((kind, want, floor) in listOf(Triple(DecoderNative.FLOAT, algorithm, 90.0), Triple(DecoderNative.HALF, original, 50.0))) {
                 NativeDecoder.open(pack, frames, 2, kind).use { decoder ->
                     val out = FloatArray(frames * 480)
                     assertFalse(decoder.decode(direct(z), frames, 0, frames, 0, pitch, 0, phase, 0, 1, out, noise = 0f))
@@ -296,9 +296,33 @@ class NativeDecoderTest {
         assertNull(DecoderPack.open(half))
     }
 
-    // 临时
-    @Test fun compareWithTheOldKernels() {
-        HostNativeBuild.note("[T-216] 对照\n" + HostNativeBuild.compareWithBefore())
+    /**
+     * T-216：真实的通道数（512 → 256 → 128……）下，半精度比全精度差多少、解 0.1 秒做几次向量运算。
+     * 上面那些小结构通道太少，几百个数连着加攒出来的误差看不到。[before] 是分组相加之前同一套权重的数，在同一台机器上量的：
+     * 精度要明显高出来，运算和内存读写一次都不许比那时多。手机上快不快要在手机上量，这里守的是「没有偷偷多算」。
+     */
+    @Test fun realSizesKeepTheirAccuracyWithoutExtraWork() {
+        class Cost(val half: Double, val arithmetic: Long, val memory: Long)
+        val before = mapOf(
+            "v1_32k" to Cost(40.25, 106_934_582, 30_970_210),
+            "v2_32k" to Cost(44.19, 157_789_196, 42_916_016),
+            "40k" to Cost(47.03, 185_209_324, 49_142_276),
+            "v1_48k" to Cost(45.04, 138_182_344, 38_195_532),
+            "v2_48k" to Cost(49.41, 224_954_064, 59_430_368),
+        )
+        val (exit, log) = HostNativeBuild.runDecoderBench()
+        HostNativeBuild.note("[T-216] 真实通道数，解 0.1 秒：\n$log")
+        assertEquals(log, 0, exit)
+        val line = Regex("(\\S+) half=([\\d.]+) arithmetic=(\\d+) memory=(\\d+) ms=[\\d.]+")
+        val now = line.findAll(log).associate { m -> m.groupValues[1] to Cost(m.groupValues[2].toDouble(), m.groupValues[3].toLong(), m.groupValues[4].toLong()) }
+        assertEquals(before.keys, now.keys)
+        for ((name, cost) in now) {
+            val old = before.getValue(name)
+            assertTrue("$name 半精度 ${cost.half} dB", cost.half > old.half + 9)
+            assertTrue("$name 运算 ${cost.arithmetic} 次", cost.arithmetic in 1..old.arithmetic)
+            assertTrue("$name 读写 ${cost.memory} 次", cost.memory in 1..old.memory)
+        }
+        assertTrue("五种结构平均", now.values.map { it.half }.average() > 55)
     }
 
     @Test fun theDecoderPassesTheMemoryAndThreadCheckers() {

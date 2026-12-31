@@ -315,7 +315,7 @@ void matchesTheDefinition() {
         whale_decoder::close(half);
         std::printf("%s: full %.1f dB, half %.1f dB\n", c.name, exact, rough);
         require(exact > 90.0, "全精度和定义一致");
-        require(rough > 40.0, "半精度过 40 dB");
+        require(rough > 50.0, "半精度过 50 dB");
     }
 }
 
@@ -488,7 +488,7 @@ Shape real(int rate, std::initializer_list<whale_decoder::StageShape> stages) {
  * T-216：五种结构、真实的通道数，各解 0.1 秒：半精度比全精度差多少、一共几次向量运算、全精度单线程要多久。
  * 通道一多，几百个数连着加的舍入才显出来，上面那些小结构看不到。
  */
-void bench(bool timeOnly) {
+void bench() {
     struct Case { const char* name; Shape shape; };
     const Case cases[] = {
         {"v1_32k", real(32000, {{10, 16, 256}, {4, 16, 128}, {2, 4, 64}, {2, 4, 32}, {2, 4, 16}})},
@@ -509,13 +509,10 @@ void bench(bool timeOnly) {
             best = std::min(best, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count());
         }
         whale_decoder::close(full);
-        double match = 0.0;
-        if (!timeOnly) {
-            Decoder* half = voice.open(kHalf);
-            whaleArithmetic = whaleMemory = 0;
-            match = snr(want, solve(*half, song, 0, 10, 0, 0.0F, kFresh));
-            whale_decoder::close(half);
-        }
+        Decoder* half = voice.open(kHalf);
+        whaleArithmetic = whaleMemory = 0;
+        const double match = snr(want, solve(*half, song, 0, 10, 0, 0.0F, kFresh));
+        whale_decoder::close(half);
         std::printf("%s half=%.2f arithmetic=%lld memory=%lld ms=%.3f\n", c.name, match, whaleArithmetic, whaleMemory, best);
         std::fflush(stdout);
     }
@@ -597,8 +594,8 @@ int main(int argc, char** argv) {
         return 0;
     }
 #if defined(WHALE_COUNT_STEPS)
-    if (argc > 1) {
-        bench(std::strcmp(argv[1], "time") == 0);
+    if (argc > 1 && std::strcmp(argv[1], "bench") == 0) {
+        bench();
         return 0;
     }
 #endif
