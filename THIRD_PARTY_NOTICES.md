@@ -91,7 +91,34 @@ The WhaleVC liquid-glass navigation and floating-island UI are independently imp
 - `hubert_dyn8.onnx`（SHA-256 `a2e68d92b6f172c5bbffcae0c957c21e2edfd638f91bd1833ecdd6c176f65cd0`）：RVC 用的 HuBERT 特征模型，即 [ContentVec](https://github.com/auspicious3000/contentvec)（MIT）；RVC 官方权重仓 [lj1995/VoiceConversionWebUI](https://huggingface.co/lj1995/VoiceConversionWebUI) 分发的 `hubert_base.pt` 同样标 MIT。
 - `rmvpe_q8.onnx`（SHA-256 `ef3d4ffedb4da891b5535c055211d39918fd45839159191e7588c847bbb84129`）：[Dream-High/RMVPE](https://github.com/Dream-High/RMVPE)（Apache-2.0）。以前写成 MIT，那是 RVC 权重仓的标注，现按原作者仓库更正。
 - `fcpe_q8.onnx`（SHA-256 `46c0e81a0d115e068f49df8d957fb29cc19d7e101b23013ce933e190de84f7e6`）：[CNChTu/FCPE](https://github.com/CNChTu/FCPE)（MIT，Copyright (c) 2023 CN_ChiTu）。
+- `astraf0.onnx`（SHA-256 `914c3765b8bea770a9b4ea6ea5536b9f30f6e01a4d10ce45334211263b7566db`）：[KdaiP/AstraF0](https://github.com/KdaiP/AstraF0)（MIT，Copyright (c) 2026 AstraF0 contributors，commit `f1b4d62dc9e71cae825133b83aad1dfa58d81478`）。鲸变把它的 `PitchNetwork` 导出成固定大小的 ONNX，权重没有量化；`AstraF0.kt` 里的频谱和解码按上游 `mel.py`、`model.py` 改写。许可全文见下，也附在托管它的发布页上。
 - `hubert-feat9-v1.onnx`（SHA-256 `8b7b62da634853c0ece834336509aa549070ddec1f9c1a53bceb7008f47cf53c`）：目前无公开下载地址；v1 角色缺失该特征头时给出友好错误并拒绝启动，该权重不随 APK 分发。
+
+### AstraF0 许可全文
+
+```text
+MIT License
+
+Copyright (c) 2026 AstraF0 contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 本功能基于以下开源项目（均为 GPL-3.0 或 MIT，见各文件头部的来源标注）：
 

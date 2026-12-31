@@ -28,7 +28,7 @@ internal object PlainWords {
             """SHA-?256""", "manifest", "model_id", """update\.json""", "(?i:stream-qdq|onnx)", "QDQ", "(?i:FP(?:16|32))",
             """(?<![A-Za-z])(?:ORT|QNN|HTP|SAF|RTF|AEC|AGC|JSON|MIME|PCM|URL|DSP)(?![A-Za-z])""", "ModelScope",
             "SoC", "HTTP(?!S)", "(?i:binder)", "helper", "dumpsys", "app_process", "UserService", "AudioRecord", "AudioTrack", "AudioPolicy", "AudioMix",
-            "Oboe", "VMIC", "MediaCodec", "HuBERT", "RMVPE", "FCPE", "GTCRN", "RNNoise", "DPDFNet", "Silero", "SOLA",
+            "Oboe", "VMIC", "MediaCodec", "HuBERT", "RMVPE", "FCPE", "AstraF0", "GTCRN", "RNNoise", "DPDFNet", "Silero", "SOLA",
             // 工程说法
             "注入", "事务", "暂存", "代际", "句柄", "握手", "落盘", "符号链接", "清单", "生成器", "特征维", "特征头", "共享件", "端上", "直导", "热切",
             "回落", "回退", "熔断", "看门狗", "滞后", "块长", "块预算", "步进", "单块", "丢块", "补静音", "干跑", "量化", "遥测", "旁路", "直通",
@@ -95,7 +95,9 @@ internal object PlainWords {
         rule("收敛|还没释放完|调用未返回|还没有完全停下") to "上一次变声还没完全停下，请稍等几秒再开启；一直这样就重启应用",
         rule("4 倍块长") to "手机一时忙不过来，请先停止变声，再换音色",
         rule("不兼容") to "这两个音色的规格不同，不能边变边换，请先停止变声",
-        rule("缺少.*(hubert|rmvpe)|基础模型") to "缺少必备资源，请到「设置 → 引擎与资源」一键下载",
+        rule("音高模型都用不了") to "识别音高的文件都用不了，请到「设置 → 引擎与资源」重新下载",
+        rule("在这部手机上算不了") to "这个文件在这部手机上用不了，没有装上",
+        rule("缺少.*(hubert|rmvpe|fcpe|astraf0)|基础模型") to "缺少必备资源，请到「设置 → 引擎与资源」一键下载",
         rule("连着蓝牙时麦克风") to "麦克风可能被蓝牙设备占着，请断开蓝牙，或关掉它的通话音频再试",
         rule("麦克风.*全零") to "麦克风一直没有声音，可能正被别的应用占用",
         rule("零输出") to "变声一直没有出声",
@@ -168,7 +170,8 @@ internal object PlainWords {
         rule("检索索引已跳过") to "这个音色的索引没读出来，音色度暂时不起作用",
         rule("角色热切换失败") to "换音色失败，变声已停止，请重新开启",
         rule("正在后台加载角色") to "正在换音色，声音不会断",
-        rule("FCPE 不可用") to "快速音高算法这次没用上，已换成标准算法",
+        rule("^本次使用 .*未安装") to "选的音高算法还没下载，这次先用另一种；下载在设置的开发者选项里",
+        rule("^本次使用 ") to "原来的音高算法这次没用上，已换成另一种，变声继续",
         rule("本块已补静音") to "有一小段声音处理失败，已跳过",
     )
 }

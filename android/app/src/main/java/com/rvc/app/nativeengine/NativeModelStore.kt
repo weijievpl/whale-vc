@@ -21,7 +21,7 @@ import java.io.File
  *
  * 文件名口径：
  *   HuBERT/ContentVec：hubert.onnx 优先，其次 contentvec.onnx（两者特征维须与角色一致，见 §1.11）；
- *   RMVPE：rmvpe.onnx；FCPE：fcpe.onnx；v1 feat9 头：hubert-feat9-v1.onnx。
+ *   RMVPE：rmvpe.onnx；FCPE：fcpe.onnx；AstraF0：astraf0.onnx；v1 feat9 头：hubert-feat9-v1.onnx。
  */
 class NativeModelStore(
     /** 显式模型目录（可空；设置页“模型目录”用）。 */
@@ -62,6 +62,20 @@ class NativeModelStore(
 
     /** FCPE 音高模型。 */
     fun resolveFcpe(filesDir: File): File? = find(filesDir, "fcpe.onnx", "fcpe_q8.onnx")
+
+    /** AstraF0 音高模型。只认官方那一份：同名但大小或 SHA-256 不对的，当作没有。 */
+    fun resolveAstraF0(filesDir: File): File? =
+        candidates(filesDir).map { File(it, NativeBaseModels.Kind.ASTRAF0.targetName) }.firstOrNull { NativeBaseModels.isGenuine(it, NativeBaseModels.Kind.ASTRAF0) }
+
+    /** 只对大小、不算 SHA-256，给主线程上第一眼用；真要用之前还是得 [resolve]。 */
+    fun glimpse(core: F0Core, filesDir: File): File? = if (core != F0Core.ASTRA) resolve(core, filesDir) else
+        candidates(filesDir).map { File(it, core.kind.targetName) }.firstOrNull { it.isFile && it.length() == core.kind.size }
+
+    fun resolve(core: F0Core, filesDir: File): File? = when (core) {
+        F0Core.RMVPE -> resolveRmvpe(filesDir)
+        F0Core.FCPE -> resolveFcpe(filesDir)
+        F0Core.ASTRA -> resolveAstraF0(filesDir)
+    }
 
     /** AI 降噪的模型放在 filesDir/models/，只在用户点「一键下载」或「下载」时取回。 */
     fun resolveGtcrn(filesDir: File): File? = File(File(filesDir, "models"), GtcrnAssets.FILE_NAME).takeIf { GtcrnAssets.isVerified(it) }

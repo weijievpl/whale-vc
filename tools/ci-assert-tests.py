@@ -288,7 +288,8 @@ import xml.etree.ElementTree as ET
 # T-216 PR 1：真实通道数下半精度声码器的精度、向量运算次数和内存读写次数（不比分组相加之前多）
 # T-216 PR 2：特征固定槽（不串块、不漏旧内容、真线程交接、少分配八成）、近邻缓存（逐位相同、换索引就作废、不划算自己停）、边用边选摆法（交替比、断音当场换回、变差退回、冷热分开记）
 # T-217：语调活力（曲线与软膝、四档滑窗里开关一百次不跳半音以上、关着逐位等于旧路、零分配）、音高原话只对齐一次、三档整套换和撤（重启、换模型、两个文件之间被杀、关着「记住」）
-DEFAULT_MIN_TESTS = 3777
+# T-218：AstraF0 的频谱和解码对 numpy 独立算的数、播出的每一帧就是模型那一刻说的（四档 × 四种走法）、整段录音切着算不错位、零分配；三个音高模型 96 种组合的路由、坏了往下换不回头、装前过检的每种失败都不碰旧文件
+DEFAULT_MIN_TESTS = 3806
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

@@ -30,8 +30,10 @@ data class NativeEngineConfig(
     val roleDir: File,
     val tier: Tier = Tier.STANDARD,
     val modelStore: NativeModelStore = NativeModelStore(),
-    /** 音高算法：0 = RMVPE，1 = FCPE（变声中可热切换，见 NativeRvcEngine.swapF0Async）。 */
+    /** 先开哪个音高模型：0 = RMVPE，1 = FCPE，2 = AstraF0，见 [F0Core.id]。 */
     val f0Kind: Int = 0,
+    /** T-218：它不行时按什么顺序换、用户点名要的是哪个，见 [F0Choice.plan]。 */
+    val f0Plan: F0Plan? = null,
     /** 变调半音数（f0_up_key），在 f0→pitch 转换前作用。 */
     val pitchShift: Float = 0f,
     /** 静音门限 dBFS：块响度低于它跳过推理（MicMask GATE_DB = -60；上限 GATE_MAX = -40，见 §1.13）。 */
@@ -76,6 +78,9 @@ data class NativeEngineConfig(
         formantShift = voice.formantShift, vitality = voice.vitality, formantExact = voice.formantExact,
     )
 
+    /** 音高模型按 [plan] 来。 */
+    fun withPitch(plan: F0Plan): NativeEngineConfig = copy(f0Kind = plan.needed.id, f0Plan = plan)
+
     /**
      * 档位（MicMask LiveRvc.kt:82-100 同构；blockMs = block×10，blockSamples = block×480）。
      * 解码的 [len] 帧依次是：丢掉的 [cut]、播出的 [block]、和下一块淡化用的 [NativeRvcEngine.XF_FR]、丢掉的 [ahead]。
@@ -119,7 +124,7 @@ data class NativeEngineConfig(
     enum class SpliceMode { AUTO, SOLA, FIXED_FADE }
 
     init {
-        require(f0Kind in 0..1) { "f0Kind 须为 0（RMVPE）或 1（FCPE）" }
+        require(f0Kind in F0Core.entries.indices) { "f0Kind 须为 0（RMVPE）、1（FCPE）或 2（AstraF0）" }
         require(gateDb in -80f..-40f) { "gateDb 须在 -80..-40 dBFS 内" }
         require(indexRate in 0f..1f) { "indexRate 须在 0..1 内" }
         require(protect in 0f..0.5f) { "protect 须在 0..0.5 内（0.5 = 关闭）" }

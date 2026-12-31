@@ -46,10 +46,9 @@ internal class EngineWarmUp(private val context: Context, private val core: RvcC
 
     private fun plan(roleDir: File?, stillWanted: () -> Boolean): List<WarmStart.Step> {
         val store = NativeModelStore()
-        val wantsFcpe = F0Choice.engineKind(core.prefs, core.filesDir, store) == 1
         val baseModels = listOfNotNull(
             store.resolveHubert(core.filesDir),
-            store.resolveFcpe(core.filesDir)?.takeIf { wantsFcpe } ?: store.resolveRmvpe(core.filesDir),
+            F0Choice.plan(core.prefs, core.filesDir, store).effective?.let { store.resolve(it, core.filesDir) },
         )
         var role: StreamQdqRole? = null
         return listOf(

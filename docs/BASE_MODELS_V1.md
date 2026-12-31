@@ -34,3 +34,15 @@ App 按这个顺序找基础模型：鲸变自己的发布页 → 它的国内�
 | Silero VAD | [snakers4/silero-vad](https://github.com/snakers4/silero-vad) 仓库 MIT | 可再分发 |
 
 没有查到的：上游都没有给权重单独写许可，这里按仓库整体的许可理解；MicMask 也没有对 HuBERT、RMVPE 的量化文件另写许可。
+
+## base-v2（T-218 起）
+
+放在同一个仓库的另一个 Release，标签 `base-v2`。这里的文件由鲸变自己导出，没有别人的原始地址可退，只有发布页和它的国内加速。
+
+| 文件名 | 字节 | SHA-256 | 许可 | 用途 |
+| --- | ---: | --- | --- | --- |
+| `astraf0.onnx` | 4,388,234 | `914c3765b8bea770a9b4ea6ea5536b9f30f6e01a4d10ce45334211263b7566db` | MIT（`LICENSE-AstraF0-MIT.txt`、`NOTICE-AstraF0.txt` 在同一个 Release） | 识别音高，可选 |
+
+- 上游 [KdaiP/AstraF0](https://github.com/KdaiP/AstraF0)，commit `f1b4d62dc9e71cae825133b83aad1dfa58d81478`。
+- 接口固定：`mel float32[1,128,103]` 进，`logits float32[1,103,360]` 出，opset 17。频谱和解码在 App 里做（`AstraF0.kt`，前端版本 `astra-mel-v1`）。
+- 下载和手动导入都要大小、SHA-256 都对，再在手机上真的算一遍，才放进正式位置；不过关不影响已有的模型。

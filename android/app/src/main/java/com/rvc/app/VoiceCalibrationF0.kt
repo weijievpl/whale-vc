@@ -4,50 +4,47 @@
  */
 package com.rvc.app
 
-import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
-import com.rvc.app.nativeengine.Fcpe
-import com.rvc.app.nativeengine.FcpeMel
-import com.rvc.app.nativeengine.NativeFeatureInput
-import com.rvc.app.nativeengine.NativeMel
-import com.rvc.app.nativeengine.Rmvpe
-import com.rvc.app.nativeengine.takeCopiedFloats
+import com.rvc.app.nativeengine.F0Core
+import com.rvc.app.nativeengine.NativeModelStore
+import com.rvc.app.nativeengine.PitchCore
 import java.io.File
 
-/** Offline calibration F0 extraction using the app's installed RMVPE/FCPE front-end and model. */
-object VoiceCalibrationF0 {
-    enum class Backend { RMVPE, FCPE, AUTOCORR }
-    data class Estimate(val backend:Backend,val frames:FloatArray)
-    fun estimate(filesDir:File,pcm16k:FloatArray,preferred:String="auto"):Estimate {
-        val models=com.rvc.app.nativeengine.NativeModelStore()
-        val fcpe=models.resolveFcpe(filesDir)
-        val rmvpe=models.resolveRmvpe(filesDir)
-        if(preferred.equals("fcpe",true)&&fcpe!=null) return runCatching { Estimate(Backend.FCPE,runFcpe(fcpe,pcm16k)) }.getOrElse { Estimate(Backend.AUTOCORR,VoiceAutoCalibrator.estimateF0Frames(pcm16k)) }
-        if(preferred.equals("rmvpe",true)&&rmvpe!=null) return runCatching { Estimate(Backend.RMVPE,runRmvpe(rmvpe,pcm16k)) }.getOrElse { Estimate(Backend.AUTOCORR,VoiceAutoCalibrator.estimateF0Frames(pcm16k)) }
-        return when {
-            fcpe!=null -> runCatching { Estimate(Backend.FCPE,runFcpe(fcpe,pcm16k)) }.getOrElse { if(rmvpe!=null) runCatching { Estimate(Backend.RMVPE,runRmvpe(rmvpe,pcm16k)) }.getOrElse { Estimate(Backend.AUTOCORR,VoiceAutoCalibrator.estimateF0Frames(pcm16k)) } else Estimate(Backend.AUTOCORR,VoiceAutoCalibrator.estimateF0Frames(pcm16k)) }
-            rmvpe!=null -> runCatching { Estimate(Backend.RMVPE,runRmvpe(rmvpe,pcm16k)) }.getOrElse { Estimate(Backend.AUTOCORR,VoiceAutoCalibrator.estimateF0Frames(pcm16k)) }
-            else -> Estimate(Backend.AUTOCORR,VoiceAutoCalibrator.estimateF0Frames(pcm16k))
+/** 录音测音高、看参考音频的音高：和变声时用同一个模型、同一套前端，一次算完整段。 */
+internal object VoiceCalibrationF0 {
+    /** [core] 是 null 说明模型都没用上，靠自相关算的。 */
+    data class Estimate(val core: F0Core?, val frames: FloatArray)
+
+    /** 按 [candidates] 的顺序一个个试（见 [com.rvc.app.nativeengine.F0Choice.plan]），都不行才用自相关。 */
+    fun estimate(filesDir: File, pcm16k: FloatArray, candidates: List<F0Core>): Estimate {
+        val store = NativeModelStore()
+        return estimate(pcm16k, candidates) { core -> measure(core, requireNotNull(store.resolve(core, filesDir)), pcm16k) }
+    }
+
+    fun estimate(pcm16k: FloatArray, candidates: List<F0Core>, measure: (F0Core) -> FloatArray): Estimate {
+        for (core in candidates) {
+            val frames = runCatching { measure(core) }
+                .onFailure { android.util.Log.w("WhaleCalibration", "${core.label} 没算出来", it) }
+                .getOrNull() ?: continue
+            if (frames.isNotEmpty() && frames.all { it.isFinite() && it >= 0f }) return Estimate(core, frames)
         }
+        return Estimate(null, VoiceAutoCalibrator.estimateF0Frames(pcm16k))
     }
-    private fun runFcpe(model:File,pcm:FloatArray):FloatArray {
-        val mel=FcpeMel.logMel(pcm);val frames=FcpeMel.frames(pcm.size)
-        val env=OrtEnvironment.getEnvironment();val session=env.createSession(model.absolutePath,OrtSession.SessionOptions())
-        try { OnnxTensor.createTensor(env,NativeFeatureInput.fill(mel),longArrayOf(1,frames.toLong(),FcpeMel.N_MELS.toLong())).use { input->
-            session.run(mapOf(session.inputNames.first() to input)).use { result->
-                val output=result[0] as OnnxTensor;val shape=(output.info as ai.onnxruntime.TensorInfo).shape;val t=shape[1].toInt();val d=shape[2].toInt();val flat=output.floatBuffer.takeCopiedFloats()
-                require(d==Fcpe.N_CLASS) { "FCPE 训练特征必须为 360 维" }
-                return Fcpe.decode(flat,t)
-            }
-        }} finally {session.close()}
-    }
-    private fun runRmvpe(model:File,pcm:FloatArray):FloatArray {
-        val mel=NativeMel.logMel(pcm);val frames=mel.firstOrNull()?.size?:0;val (flat,total)=Rmvpe.padMel(mel);val env=OrtEnvironment.getEnvironment();val session=env.createSession(model.absolutePath,OrtSession.SessionOptions())
-        try { OnnxTensor.createTensor(env,NativeFeatureInput.fill(flat),longArrayOf(1,mel.size.toLong(),total.toLong())).use { input->
-            session.run(mapOf(session.inputNames.first() to input)).use { result->
-                val output=result[0] as OnnxTensor;val d=(output.info as ai.onnxruntime.TensorInfo).shape[2].toInt();return Rmvpe.decode(output.floatBuffer.takeCopiedFloats(),frames,d)
-            }
-        }} finally {session.close()}
+
+    private fun measure(core: F0Core, model: File, pcm16k: FloatArray): FloatArray {
+        val env = OrtEnvironment.getEnvironment()
+        val session = OrtSession.SessionOptions().use { env.createSession(model.absolutePath, it) }
+        val opened = try {
+            PitchCore(core, env, session)
+        } catch (t: Throwable) {
+            session.close()
+            throw t
+        }
+        return try {
+            opened.whole(pcm16k)
+        } finally {
+            opened.close()
+        }
     }
 }

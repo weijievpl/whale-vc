@@ -280,7 +280,7 @@ class FastStartTest {
         assertTrue("开完生成器再取", generator < start.indexOf("hubertOpening.take()") && start.indexOf("hubertOpening.take()") < start.indexOf("f0Opening.take()"))
         val failure = start.substringAfter("} catch (t: Throwable) {")
         assertTrue("失败路径把没取走的关掉", failure.indexOf("openings.forEach { it.abandon() }") in 0 until failure.indexOf("closeSessions()"))
-        val helper = engine.substringAfter("private fun earlySession(").substringBefore("\n    }\n")
+        val helper = engine.substringAfter("private fun <S : Any> earlySession(").substringBefore("\n    }\n")
         assertTrue(
             "ORT 工作线程继承建会话线程的优先级",
             helper.indexOf("Process.setThreadPriority(nice)") in 0 until helper.indexOf("timeline.step(label, open)"),

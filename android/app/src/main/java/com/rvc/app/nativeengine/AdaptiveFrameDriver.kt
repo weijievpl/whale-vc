@@ -48,6 +48,7 @@ internal class AdaptiveFrameDriver(
 
     fun rmsMixAt(windowFrame: Int): Float = rmsMixFrames[windowFrame.coerceIn(0, frames - 1)]
     private var prevSeq = NO_SEQ
+    private var pitchEpoch = 0L
 
     val kneeFrames: Long get() = counters.kneeFrames
     val softenedIndexFrames: Long get() = counters.softenedIndexFrames
@@ -64,8 +65,15 @@ internal class AdaptiveFrameDriver(
         baseIndex: Float,
         baseProtect: Float,
         baseRmsMix: Float,
+        /** T-218：换过一次音高核就加一。两种核的置信度不是同一把尺子，前后不能接着算。 */
+        epoch: Long = 0L,
     ) {
         val n = frames
+        if (epoch != pitchEpoch) {
+            if (prevSeq != NO_SEQ) tracker.reset()
+            prevSeq = NO_SEQ
+            pitchEpoch = epoch
+        }
         // T-107 A1：长时间连续静音后恢复（跳过的块累计 ≥ LONG_GAP_MS）才清追踪器的中位与平滑历史；
         // 普通的句间停顿只清滑动数组，25 秒中位窗口照常承接。
         if (prevSeq != NO_SEQ && seq > prevSeq + 1 && (seq - prevSeq - 1) * shiftFrames.coerceAtLeast(1) * FRAME_MS >= LONG_GAP_MS) {

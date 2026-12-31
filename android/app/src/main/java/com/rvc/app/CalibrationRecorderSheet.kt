@@ -118,7 +118,6 @@ internal fun CalibrationRecorderSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val f0Backend = vm?.f0BackendSetting?.collectAsStateWithLifecycle()?.value ?: "rmvpe"
     val voiceProfile = vm?.voiceProfile?.collectAsStateWithLifecycle()?.value
     val reduceMotion = LocalGlassReduceMotion.current
 
@@ -218,6 +217,8 @@ internal fun CalibrationRecorderSheet(
                 lateinit var talk: FloatArray
                 val calibration: VoiceAutoCalibrator.Result
                 val profile: VoiceProfile?
+                // 一次校准里每一段都用同一批模型，不能一段一把尺子。
+                val pitch = com.rvc.app.nativeengine.F0Choice.plan(AppPrefs.main(context), context.filesDir).candidates
                 if (recordMode == CalibrationPrompter.Mode.FINE) {
                     val styles = VoiceProfileAnalyzer.Style.entries
                     val segments = styles.mapIndexed { i, style ->
@@ -225,7 +226,7 @@ internal fun CalibrationRecorderSheet(
                         // 噪声门按平常说话的音量定，用「平常聊天」那一段。
                         if (i == 0) talk = captured
                         val pcm16k = VoiceCalibrationCapture.to16k(captured)
-                        VoiceProfileAnalyzer.Segment(style, pcm16k, VoiceCalibrationF0.estimate(context.filesDir, pcm16k, f0Backend).frames)
+                        VoiceProfileAnalyzer.Segment(style, pcm16k, VoiceCalibrationF0.estimate(context.filesDir, pcm16k, pitch).frames)
                     }
                     withContext(Dispatchers.Main) { stage = RecorderStage.ANALYZING; cue = CalibrationPrompter.analyzing(recordMode) }
                     profile = VoiceProfileAnalyzer.analyze(segments, VoiceProfile.Mode.FINE)
@@ -237,7 +238,7 @@ internal fun CalibrationRecorderSheet(
                     else segment(CalibrationPrompter.quick(CalibrationPrompter.Phase.RECORDING), VoiceProfileAnalyzer.QUICK_SECONDS)
                     withContext(Dispatchers.Main) { stage = RecorderStage.ANALYZING; cue = CalibrationPrompter.analyzing(recordMode) }
                     val pcm16k = VoiceCalibrationCapture.to16k(talk)
-                    val frames = VoiceCalibrationF0.estimate(context.filesDir, pcm16k, f0Backend).frames
+                    val frames = VoiceCalibrationF0.estimate(context.filesDir, pcm16k, pitch).frames
                     profile = if (tuneOnly) null
                     else VoiceProfileAnalyzer.analyze(listOf(VoiceProfileAnalyzer.Segment(null, pcm16k, frames)), VoiceProfile.Mode.QUICK)
                     calibration = VoiceAutoCalibrator.calibrate(frames, selectedTargetCenterHz)

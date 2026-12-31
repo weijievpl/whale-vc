@@ -10,7 +10,8 @@ import kotlin.math.min
 /** 手机跟不上实时变声时依次让出来的东西，先让听不太出来的。[label] 写进诊断报告。 */
 enum class Relief(val label: String) {
     LIGHT_DENOISE("AI 降噪换轻度"),
-    FCPE("音高算法换 FCPE"),
+    /** 名字是老的，不止换 FCPE：手机里比现在这个小的，先试算，真的更快才换。 */
+    FCPE("换省力的音高算法"),
     POWER_SAVE("换 0.5 秒省电档"),
     PAUSE("暂停变声"),
 }

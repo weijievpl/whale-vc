@@ -33,12 +33,14 @@ internal object NativeFft {
         t
     }
 
-    /** 原地 FFT。re/im 长度必须相同且为 2 的幂。 */
-    fun fft(re: DoubleArray, im: DoubleArray) {
+    /** T-218：一直用同一个长度的，自己拿着这张表，每次变换就不用再查。 */
+    fun twiddles(n: Int): DoubleArray = synchronized(tables) { table(n) }
+
+    /** 原地 FFT。re/im 长度必须相同且为 2 的幂；[tw] 是这个长度的 [twiddles]。 */
+    fun fft(re: DoubleArray, im: DoubleArray, tw: DoubleArray = twiddles(re.size)) {
         val n = re.size
         require(n == im.size && n > 0 && (n and (n - 1)) == 0) { "FFT 长度必须是 2 的幂" }
         if (n == 1) return
-        val tw = table(n)
         val half = n / 2
 
         // 位反转置换

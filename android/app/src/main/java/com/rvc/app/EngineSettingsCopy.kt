@@ -6,6 +6,8 @@ package com.rvc.app
 
 import com.rvc.app.nativeengine.DeviceTierAutoTuner
 import com.rvc.app.nativeengine.F0Choice
+import com.rvc.app.nativeengine.F0Core
+import com.rvc.app.nativeengine.F0Plan
 import com.rvc.app.nativeengine.GtcrnAssets
 import com.rvc.app.nativeengine.NativeBaseModels
 import com.rvc.app.nativeengine.NativeEngineConfig.Tier
@@ -41,8 +43,30 @@ internal object EngineSettingsCopy {
     /** 必备的就两个文件：识别内容的一个，识别音高的一个。 */
     private const val REQUIRED_FILES = 2
 
-    /** 音高算法那一格下面的小字：哪个是这部手机的默认。 */
-    fun pitchNote(option: String, bigCores: Int): String = if (option == F0Choice.default(bigCores)) "默认" else "可选"
+    /** 音高算法的四格：前一项存进偏好，后一项是格子上的字。 */
+    val pitches: List<Pair<String, String>> = listOf(F0Choice.AUTO to "自动") + F0Core.entries.asReversed().map { it.key to it.label }
+
+    /** 那一格下面的小字：「自动」在这部手机上先用哪个。 */
+    fun pitchNote(option: String, bigCores: Int, astraFirst: Boolean): String {
+        val first = F0Choice.order(null, bigCores, astraFirst).first()
+        return when {
+            option == F0Choice.AUTO -> "默认"
+            option == first.key -> "自动时先用它"
+            option == F0Core.ASTRA.key -> "试用"
+            else -> "可选"
+        }
+    }
+
+    /** 四格下面那一句：现在真正在用的，或者开始以后会用的。[inUse] 是变声中正在用的那个，没在变声就是 null。 */
+    fun pitchLine(plan: F0Plan, inUse: String?): String = when {
+        inUse != null -> "正在用 $inUse" + if (plan.reason.isNotEmpty() && inUse == plan.effective?.label) "（${plan.reason}）" else ""
+        plan.effective == null -> plan.reason + "，下载后才能变声"
+        plan.reason.isNotEmpty() -> plan.reason
+        else -> "开始变声时用 ${plan.effective?.label}"
+    }
+
+    /** 最想用的那个手机里没有：就在这里能补上。 */
+    fun pitchToFetch(plan: F0Plan, ready: Set<F0Core>): NativeBaseModels.Kind? = plan.order.first().takeIf { it !in ready }?.kind
 
     /** 「必备资源」那一行右边的字。[lacking] 是还缺的必备文件。 */
     fun resourceState(lacking: List<NativeBaseModels.Kind>, denoiseMissing: Boolean): String = when {

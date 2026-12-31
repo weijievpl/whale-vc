@@ -4,6 +4,8 @@
  */
 package com.rvc.app
 
+import com.rvc.app.nativeengine.F0Choice
+import com.rvc.app.nativeengine.F0Core
 import com.rvc.app.nativeengine.NativeBaseModels.Kind
 import com.rvc.app.nativeengine.NativeEngineConfig.Tier
 import com.rvc.app.nativeengine.NativeModelStore
@@ -35,11 +37,27 @@ class EngineSettingsCopyTest {
         assertEquals("认不出来的旧值按标准档说", EngineSettingsCopy.tierLine("standard"), EngineSettingsCopy.tierLine("whatever"))
     }
 
-    @Test fun theDefaultPitchMarkFollowsThePhone() {
-        fun marks(bigCores: Int) = listOf("rmvpe", "fcpe").map { EngineSettingsCopy.pitchNote(it, bigCores) }
-        assertEquals("两个大核", listOf("可选", "默认"), marks(2))
-        assertEquals("旗舰", listOf("默认", "可选"), marks(6))
-        assertEquals("没读出来", listOf("默认", "可选"), marks(0))
+    @Test fun thePitchMarksFollowThePhoneAndTheSwitch() {
+        assertEquals(listOf("auto" to "自动", "astraf0" to "AstraF0", "fcpe" to "FCPE", "rmvpe" to "RMVPE"), EngineSettingsCopy.pitches)
+        fun marks(bigCores: Int, astraFirst: Boolean = false) = EngineSettingsCopy.pitches.map { EngineSettingsCopy.pitchNote(it.first, bigCores, astraFirst) }
+        assertEquals("两个大核", listOf("默认", "试用", "自动时先用它", "可选"), marks(2))
+        assertEquals("旗舰", listOf("默认", "试用", "可选", "自动时先用它"), marks(6))
+        assertEquals("没读出来", listOf("默认", "试用", "可选", "自动时先用它"), marks(0))
+        assertEquals("开了开关", listOf("默认", "自动时先用它", "可选", "可选"), marks(6, astraFirst = true))
+    }
+
+    /** 点了 AstraF0 却没装：照样能开始，这里说清用的是哪个，旁边就能补上。 */
+    @Test fun thePitchLineSaysWhatIsReallyUsed() {
+        val all = F0Core.entries.toSet()
+        fun plan(asked: F0Core?, ready: Set<F0Core>) = F0Choice.plan(asked, 6, ready)
+        assertEquals("本次使用 FCPE · AstraF0 未安装", EngineSettingsCopy.pitchLine(plan(F0Core.ASTRA, setOf(F0Core.FCPE)), null))
+        assertEquals("开始变声时用 AstraF0", EngineSettingsCopy.pitchLine(plan(F0Core.ASTRA, all), null))
+        assertEquals("RMVPE 未安装，下载后才能变声", EngineSettingsCopy.pitchLine(plan(null, emptySet()), null))
+        assertEquals("变声中说真正在用的，不是点名要的", "正在用 RMVPE", EngineSettingsCopy.pitchLine(plan(F0Core.ASTRA, all), "RMVPE"))
+        assertEquals("正在用 FCPE（本次使用 FCPE · AstraF0 未安装）", EngineSettingsCopy.pitchLine(plan(F0Core.ASTRA, setOf(F0Core.FCPE)), "FCPE"))
+        assertEquals(Kind.ASTRAF0, EngineSettingsCopy.pitchToFetch(plan(F0Core.ASTRA, setOf(F0Core.FCPE)), setOf(F0Core.FCPE)))
+        assertEquals("已经有了就不再给下载", null, EngineSettingsCopy.pitchToFetch(plan(F0Core.ASTRA, all), all))
+        assertEquals("「自动」照旧时不推 AstraF0", null, EngineSettingsCopy.pitchToFetch(plan(null, setOf(F0Core.RMVPE)), setOf(F0Core.RMVPE)))
     }
 
     @Test fun anOldQualityUserCanFindTheWayBack() {

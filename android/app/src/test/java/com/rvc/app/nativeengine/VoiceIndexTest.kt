@@ -331,7 +331,7 @@ class VoiceIndexTest {
         val load = Regex("FaissIvfIndex\\.load\\(")
         val engine = HostNativeBuild.appFile("src/main/java/com/rvc/app/nativeengine/NativeRvcEngine.kt").readText().replace("\r\n", "\n")
         assertEquals("开始变声和热切换各载入一次", 2, load.findAll(engine).count())
-        val submit = engine.substringAfter("fun submitHop(").substringBefore("/** 音高：按当前音高会话")
+        val submit = engine.substringAfter("fun submitHop(").substringBefore("/** 音高：用手上那个模型")
         assertFalse("都不在逐块处理里", load.containsMatchIn(submit))
         assertTrue(engine.contains("if (indexNote.isNotEmpty()) append(\" · 检索 \").append(indexNote)"))
         assertEquals("开始和热切换都要更新", 2, Regex("\\bindexNote = \\w").findAll(engine).count())

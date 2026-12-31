@@ -108,6 +108,8 @@ object AppAudioPreview {
         @Volatile var rack: com.rvc.app.rack.RackStage? = null
         /** 系统最近一次报的热状态：换上来的引擎要接着知道。 */
         @Volatile var thermalStatus = 0
+        /** T-218：点名要的音高算法没用上，等声音通了说一声；启动途中说会被进度盖掉。 */
+        @Volatile var pitchPlan: com.rvc.app.nativeengine.F0Plan? = null
         /** B05：本机 AudioTrack 补写统计（播放线程单写者）；连续零进展后 suspended 置位，本机按静音走软件时钟。 */
         val localWrite = LocalTrackWriter.Stats()
         /** T-215：Oboe 走到了哪一步，本机 AudioTrack 的水位；都只给诊断报告看。 */
@@ -357,6 +359,9 @@ object AppAudioPreview {
 
     /** 原生引擎性能快照；引擎未运行时为 null。 */
     fun nativePerf(): String? = activeNativeEngine?.takeIf { it.running }?.perf()
+
+    /** 真正在用的音高算法；没在变声就是 null。 */
+    fun pitchInUse(): String? = activeNativeEngine?.takeIf { it.running }?.f0BackendName()
     /** 当前原生引擎的只读热切状态；未运行时为 null。 */
     fun nativeHotSwapState(): StateFlow<NativeHotSwapState>? =
         activeNativeEngine?.takeIf { it.running }?.hotSwapState
@@ -580,14 +585,14 @@ object AppAudioPreview {
                     "FIXED_FADE" -> NativeEngineConfig.SpliceMode.FIXED_FADE
                     else -> NativeEngineConfig.SpliceMode.AUTO
                 }
-                val f0Kind = com.rvc.app.nativeengine.F0Choice.engineKind(core.prefs, context.filesDir)
+                val f0Plan = com.rvc.app.nativeengine.F0Choice.plan(core.prefs, context.filesDir)
+                tripleSession.pitchPlan = f0Plan
                 val backend = if (core.prefs.getBoolean("qnn_enabled", false))
                     NativeEngineConfig.BackendPreference.QNN else NativeEngineConfig.BackendPreference.ORT
                 val config = NativeEngineConfig(
                     roleDir = selectedRoleDir,
                     tier = tier,
                     modelStore = NativeModelStore(),
-                    f0Kind = f0Kind,
                     backend = backend,
                     splice = splice,
                     qnnContext = if (backend == NativeEngineConfig.BackendPreference.QNN) context.applicationContext else null,
@@ -596,7 +601,7 @@ object AppAudioPreview {
                         core.prefs.getBoolean(com.rvc.app.nativeengine.LivePrecisionPolicy.KEY, false), backend,
                     ),
                     roleRange = com.rvc.app.audio.PitchRangeSession.forRole(selectedRoleDir),
-                ).with(params)
+                ).with(params).withPitch(f0Plan)
                 class LiveRingProbe(private val mark: VoiceOutlet.QueueMark) : AudioTimelineTelemetry.RingProbe {
                     override fun inRingMs(): Int = tripleSession.input.bufferedMs(INPUT_RATE)
                     override fun outRingMs(): Int = tripleSession.output.bufferedMs(OUTPUT_RATE)
@@ -656,6 +661,7 @@ object AppAudioPreview {
                         tryOut = steps === timeline,
                         reliefLog = reliefLog,
                         onVoice = { com.rvc.app.rack.LiveRack.land(it, tripleSession.output.written()) },
+                        onPitchLost = { signalTripleFatal(tripleSession, it, onStatus, "播放失败") },
                     ).also { tripleSession.exits[it] = gone }
                 }
                 nativeEngine = engineFor(config, timeline)
@@ -1066,7 +1072,7 @@ object AppAudioPreview {
                 val seat = com.rvc.app.nativeengine.EngineHandover(engine, object : com.rvc.app.nativeengine.EngineHandover.Ops<NativeRvcEngine> {
                     private var dir = selectedRoleDir
                     private var voice = com.rvc.app.nativeengine.LiveVoiceParams.from(config)
-                    private var f0 = f0Kind
+                    private var f0 = f0Plan
 
                     override fun prepare(): Boolean {
                         val saving = NativeEngineConfig.Tier.POWER_SAVE
@@ -1081,16 +1087,16 @@ object AppAudioPreview {
                         val (nowDir, nowVoice) = engine.voiceNow()
                         dir = nowDir
                         voice = nowVoice
-                        f0 = if (engine.f0BackendName() == "FCPE") 1 else 0
+                        f0 = engine.pitchPlanNow()
                         engine.stop(silent = true)
                         return tripleSession.exits[engine]?.await(RETIRE_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS) ?: true
                     }
 
                     override fun create(lighter: Boolean): NativeRvcEngine = engineFor(
                         config.copy(
-                            roleDir = dir, tier = if (lighter) NativeEngineConfig.Tier.POWER_SAVE else tier, f0Kind = f0,
+                            roleDir = dir, tier = if (lighter) NativeEngineConfig.Tier.POWER_SAVE else tier,
                             roleRange = com.rvc.app.audio.PitchRangeSession.forRole(dir),
-                        ).with(voice),
+                        ).with(voice).withPitch(f0),
                         com.rvc.app.nativeengine.StartTimeline(),
                     )
 
@@ -2143,6 +2149,7 @@ object AppAudioPreview {
         capture.start()
         playback.start()
         onStatus("三线程原生音频管线已启动")
+        sess.pitchPlan?.noticeFor(activeNativeEngine?.pitchNow())?.let(onStatus)
 
         var fed = seat.current
         val hops = HopAssembler(sess.hopSamples)

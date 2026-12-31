@@ -22,7 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.rvc.app.nativeengine.F0Choice
+import com.rvc.app.nativeengine.F0Core
 import com.rvc.app.nativeengine.NativeBaseModels
 import com.rvc.app.ui.design.WhaleStatusTag
 import com.rvc.app.ui.design.WhaleTone
@@ -31,18 +31,17 @@ import top.yukonga.miuix.kmp.basic.Text
 
 /** 开始变声前必须有的基础模型：缺哪几个、在弹窗里怎么说（纯 JVM，可单测）。 */
 internal object MissingModels {
-    /** 识别内容的 HuBERT 人人要有；识别音高的两个里只要一个，要哪个看这部手机（[F0Choice]）。 */
-    fun required(status: RvcViewModel.BaseModelStatus): List<NativeBaseModels.Kind> = listOf(
-        NativeBaseModels.Kind.HUBERT, F0Choice.needed(status.pitch, status.rmvpeReady, status.fcpeReady),
-    )
+    /** 识别内容的 HuBERT 人人要有；识别音高的几个里只要有一个能用的，一个都没有时才要首选的那个。 */
+    fun required(status: RvcViewModel.BaseModelStatus): List<NativeBaseModels.Kind> = listOf(NativeBaseModels.Kind.HUBERT, status.pitch.needed.kind)
 
-    /** 不必有的：另一个音高模型，和分辨有没有人说话的。 */
+    /** 不必有的：其余的音高模型，和分辨有没有人说话的。 */
     fun optional(status: RvcViewModel.BaseModelStatus): List<NativeBaseModels.Kind> = NativeBaseModels.Kind.entries - required(status).toSet()
 
     fun ready(status: RvcViewModel.BaseModelStatus, kind: NativeBaseModels.Kind): Boolean = when (kind) {
         NativeBaseModels.Kind.HUBERT -> status.hubertReady
-        NativeBaseModels.Kind.RMVPE -> status.rmvpeReady
-        NativeBaseModels.Kind.FCPE -> status.fcpeReady
+        NativeBaseModels.Kind.RMVPE -> F0Core.RMVPE in status.pitchReady
+        NativeBaseModels.Kind.FCPE -> F0Core.FCPE in status.pitchReady
+        NativeBaseModels.Kind.ASTRAF0 -> F0Core.ASTRA in status.pitchReady
         NativeBaseModels.Kind.SILERO_VAD -> status.vadReady
     }
 
@@ -64,6 +63,7 @@ internal object MissingModels {
         NativeBaseModels.Kind.HUBERT -> "识别说话内容"
         NativeBaseModels.Kind.RMVPE -> "识别音高"
         NativeBaseModels.Kind.FCPE -> "识别音高的另一种算法"
+        NativeBaseModels.Kind.ASTRAF0 -> "识别音高的新算法，还在试用"
         NativeBaseModels.Kind.SILERO_VAD -> "分辨有没有人在说话"
     }
 
