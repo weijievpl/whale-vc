@@ -2180,6 +2180,7 @@ class NativeRvcEngine(
     /** 诊断报告用：点名要的是哪个、真正在用哪个、算一窗多久。 */
     private fun pitchNote(): String = buildString {
         append(config.f0Plan?.requested?.label ?: "自动").append(" → ").append(f0BackendName())
+        if (f0KindInUse == F0Core.ASTRA.id) append("，频谱 ").append(SpectrumKernel.astra.verdict())
         if (f0CostUs > 0f) append("，一窗约 ").append((f0CostUs / 1_000f).toInt()).append(" ms")
         if (pitches.broken.isNotEmpty()) append("，用不了：").append(pitches.broken.joinToString("、") { it.label })
     }

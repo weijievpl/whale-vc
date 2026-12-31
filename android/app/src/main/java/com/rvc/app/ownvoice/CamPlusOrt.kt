@@ -92,10 +92,9 @@ internal class CamPlusOrt(file: File) : OpenNet {
                 val t = 2.0 * PI * i / KaldiFbank.RATE
                 (0.2 * sin(150 * t) + 0.1 * sin(450 * t) + 0.05 * sin(2_400 * t)).toFloat()
             }
-            val print = VoicePrint(net)
             val once = FloatArray(VoicePrint.SIZE)
             val again = FloatArray(VoicePrint.SIZE)
-            if (!print.of(hum, 0, once) || !print.of(hum, 0, again)) return "算出来的数不能用"
+            if (!VoicePrint(net).use { it.of(hum, 0, once) && it.of(hum, 0, again) }) return "算出来的数不能用"
             return if (VoicePrint.likeness(once, again) < 0.999f) "同一段声音两次算得不一样" else null
         }
     }

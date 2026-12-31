@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal class PitchCore(val core: F0Core, private val env: OrtEnvironment, private val session: OrtSession) {
     private val net = if (core == F0Core.ASTRA) AstraOrt(env, session) else null
-    private val astra = net?.let(::AstraPitch)
+    private val astra = net?.let { AstraPitch(it) }
     /** RMVPE 的谱在相邻两块之间可以接着用；换了核就从头来。 */
     private val sliding = NativeMel.Sliding()
     private val ownPeak = if (core == F0Core.ASTRA) FloatArray(0) else FloatArray(MAX_PEAKS)
@@ -96,6 +96,7 @@ internal class PitchCore(val core: F0Core, private val env: OrtEnvironment, priv
 
     fun close() {
         if (!closed.compareAndSet(false, true)) return
+        runCatching { astra?.close() }
         runCatching { net?.close() }
         runCatching { session.closeOwned() }
     }

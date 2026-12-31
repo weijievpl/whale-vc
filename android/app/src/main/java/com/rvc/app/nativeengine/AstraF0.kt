@@ -39,6 +39,7 @@ internal object AstraF0 {
 /**
  * 对数梅尔谱。和 [FcpeMel] 有三处不同，不能互相顶替：频带从 20 Hz 起、窗居中（两侧各镜像 512）、按「频带在前」铺。
  * 缓冲建好就不再分配；一个会话一份，不能两条线程同时用。
+ * T-226 起平时由 C++ 算（[AstraFront]），这一份是对照，也是 C++ 用不了时的后备。
  */
 internal class AstraMel {
     private val hann = DoubleArray(N) { 0.5 - 0.5 * cos(2.0 * PI * it / N) }
@@ -156,8 +157,9 @@ internal fun interface AstraNet {
 }
 
 /** 前端、模型、解码串成一条。缓冲建好就不再分配；同一时间只许一条线程用。 */
-internal class AstraPitch(private val net: AstraNet) {
-    private val front = AstraMel()
+internal class AstraPitch(private val front: AstraFront, private val net: AstraNet) : AutoCloseable {
+    constructor(net: AstraNet) : this(AstraFront(), net)
+
     private val mel = FloatArray(AstraF0.MELS * AstraF0.FRAMES)
     private val logits = FloatArray(AstraF0.FRAMES * AstraF0.BINS)
     val hz = FloatArray(AstraF0.FRAMES)
@@ -198,6 +200,9 @@ internal class AstraPitch(private val net: AstraNet) {
         return out
     }
 
+    /** 只放掉频谱那块内存，模型由开它的人关。 */
+    override fun close() = front.close()
+
     companion object {
         const val EDGE = 26
         const val CORE = AstraF0.FRAMES - 2 * EDGE
@@ -207,8 +212,9 @@ internal class AstraPitch(private val net: AstraNet) {
 /** 装上之前真的算两遍：全零的一窗，和 200 Hz 带泛音的一窗。只看算不算得出、对声音有没有反应，不拿音高准不准卡人。 */
 internal object AstraCheck {
     /** null = 能用。[heard] 是那段 200 Hz 听成了多少（中位，0 = 没听出音高），只记日志。 */
-    fun problem(net: AstraNet, heard: (Float) -> Unit = {}): String? {
-        val pitch = AstraPitch(net)
+    fun problem(net: AstraNet, heard: (Float) -> Unit = {}): String? = AstraPitch(net).use { problem(it, heard) }
+
+    private fun problem(pitch: AstraPitch, heard: (Float) -> Unit): String? {
         val quiet = runCatching { pitch.window(FloatArray(SAMPLES)); pitch.peak.copyOf() }
             .getOrElse { return "没有声音的一段算不出来：${it.message}" }
         val hz = runCatching { pitch.window(tone()).copyOf() }

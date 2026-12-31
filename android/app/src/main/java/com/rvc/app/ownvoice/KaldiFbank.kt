@@ -14,6 +14,7 @@ import kotlin.math.pow
  * T-220：CAM++ 要的频谱，和 torchaudio 的 Kaldi 写法同一套算式（前端版本 kaldi80-v1）：16 kHz，25 毫秒一帧、每 10 毫秒一帧，
  * 去直流、预加重 0.97、Povey 窗、512 点功率谱、20 Hz 到 8 kHz 分 80 个梅尔频带、取对数，最后每个频带减掉整窗的平均。
  * 录音两头不补，1.5 秒正好 148 帧。缓冲建好就不再分配；只许一条线程用。
+ * T-226 起平时由 C++ 算（[KaldiFront]），这一份是对照，也是 C++ 用不了时的后备。
  */
 internal class KaldiFbank {
     private val window = DoubleArray(FRAME) { (0.5 - 0.5 * cos(2.0 * PI * it / (FRAME - 1))).pow(0.85) }
