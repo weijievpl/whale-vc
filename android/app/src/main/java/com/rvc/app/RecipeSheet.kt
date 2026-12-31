@@ -120,7 +120,7 @@ private fun SharePage(look: RecipeLook) {
             false -> "没复制成，再点一次"
             null -> "复制"
         },
-        onClick = { copied = ReportDesk.copy(context, "鲸变配方", code) },
+        onClick = { copied = ReportFiles.copy(context, "鲸变配方", code) },
         Modifier.fillMaxWidth(),
         style = WhaleButtonStyle.PRIMARY,
     )
@@ -136,7 +136,7 @@ private fun PastePage(onCheck: (String) -> Unit) {
     WhaleButton(
         "从剪贴板粘贴",
         onClick = {
-            text = ReportDesk.pasted(context).orEmpty().take(TYPED_MOST)
+            text = ReportFiles.pasted(context).orEmpty().take(TYPED_MOST)
             onCheck(text)
         },
         Modifier.fillMaxWidth(),
