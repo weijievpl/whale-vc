@@ -872,6 +872,7 @@ fun GlassSettingsScreen(
                     WhaleHairline()
                     // 【声学 A 批】去电音 A/B 开关：只在开发者选项里出现。
                     AcousticTuningSwitches()
+                    ComfortZoneSwitches(vm)
                     WhaleHairline()
                     Row(
                         Modifier.fillMaxWidth()
@@ -1167,6 +1168,39 @@ private fun LiveTail19Switch(vm: RvcViewModel) {
     )
 }
 
+/** 收不收进音色的音域，和它要用的参考音高怎么来（T-219）。 */
+@Composable
+private fun ComfortZoneSwitches(vm: RvcViewModel) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember(context) { AppPrefs.main(context) }
+    var rangeMap by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RANGE_MAP, true))
+    }
+    var referenceAuto by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_REFERENCE_AUTO, false))
+    }
+    SettingsSwitchRow(
+        title = "音域软映射",
+        subtitle = if (rangeMap) "按你的声纹把起伏收进音色的常用音域；正在变声的话，下次开启生效" else "对照：只做整体移调（旧行为）",
+        checked = rangeMap,
+        onCheckedChange = { on ->
+            rangeMap = on
+            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_RANGE_MAP, on).apply()
+            // 开关是开始变声时定的；关着的这段时间，标定卡上也要照实说。
+            vm.zoneSwitched()
+        },
+    )
+    SettingsSwitchRow(
+        title = "自动采用测出来的参考音高",
+        subtitle = if (referenceAuto) "把握大的直接写进音色；把握不大的仍然只给你看" else "默认关：手机测出来的只给你看，点了「使用」才算数",
+        checked = referenceAuto,
+        onCheckedChange = { on ->
+            referenceAuto = on
+            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_REFERENCE_AUTO, on).apply()
+        },
+    )
+}
+
 /** 【声学 A 批】去电音开关（写主配置文件；播放端限幅即时生效）。 */
 @Composable
 private fun AcousticTuningSwitches() {
@@ -1207,9 +1241,6 @@ private fun AcousticTuningSwitches() {
             prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RACK_PLAYBACK, true) &&
                 !prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RACK_OVERLOADED, false),
         )
-    }
-    var rangeMap by remember {
-        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RANGE_MAP, true))
     }
     var formantShift by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FORMANT_SHIFT, false))
@@ -1355,15 +1386,6 @@ private fun AcousticTuningSwitches() {
             rackPlayback = on
             prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_RACK_PLAYBACK, on)
                 .remove(com.rvc.app.audio.AcousticTuning.KEY_RACK_OVERLOADED).apply()
-        },
-    )
-    SettingsSwitchRow(
-        title = "音域软映射",
-        subtitle = if (rangeMap) "按你的声纹把起伏收进音色的常用音域，下次开启变声生效" else "对照：只做整体移调（旧行为）",
-        checked = rangeMap,
-        onCheckedChange = { on ->
-            rangeMap = on
-            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_RANGE_MAP, on).apply()
         },
     )
     SettingsSwitchRow(

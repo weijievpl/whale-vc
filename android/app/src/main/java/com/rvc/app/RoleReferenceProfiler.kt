@@ -97,51 +97,20 @@ object RoleReferenceProfiler {
         return FloatArray(5) { b -> ((roleRelDb[b] - userRelDb[b]) * 0.5f).coerceIn(-6f, 6f) }
     }
 
-    /** Add a directory-supplied F0 hint without discarding a user's existing profile. */
     /** 用户在声纹标定卡点的目标音域，当作「模型参考音」的估算值写入时用的来源标签。 */
     const val TARGET_ESTIMATE_LABEL = "目标音域估算"
 
-    fun writeCatalogReference(roleDir: File, refF0Hz: Float, sourceLabel: String = "catalog preset") {
-        require(roleDir.isDirectory && refF0Hz.isFinite() && refF0Hz in 70f..500f)
-        val metaFile = File(roleDir, "role_meta.json")
-        val previous = if (metaFile.isFile && metaFile.length() <= MAX_META_BYTES) {
-            runCatching { org.json.JSONObject(metaFile.readText(Charsets.UTF_8)) }.getOrNull()
-        } else null
-        val bands = previous?.optJSONArray("spectralBands5") ?: org.json.JSONArray().apply { repeat(5) { put(0.0) } }
-        require(bands.length() == 5)
-        val json = (previous ?: org.json.JSONObject())
-            .put("refF0Hz", refF0Hz.toDouble())
-            .put("spectralBands5", bands)
-            .put("sourceLabel", sourceLabel.take(512))
-            .put("updatedAt", System.currentTimeMillis())
-        val bytes = json.toString().toByteArray(Charsets.UTF_8)
-        require(bytes.size <= MAX_META_BYTES) { "role_meta.json 超过 16 KiB" }
-        val dest = File(roleDir, "role_meta.json")
-        val temp = File(roleDir, ".role_meta-${System.nanoTime()}.tmp")
-        try {
-            temp.writeBytes(bytes)
-            require(temp.renameTo(dest) || (dest.delete() && temp.renameTo(dest))) { "无法保存角色档案" }
-        } finally { temp.delete() }
+    const val CATALOG_LABEL = "catalog preset"
+
+    /** 目录标注的，或者用户点的目标音高。已经有更可信的就不动，见 [RoleReferenceStore]。 */
+    fun writeCatalogReference(roleDir: File, refF0Hz: Float, sourceLabel: String = CATALOG_LABEL) {
+        val source = if (sourceLabel == TARGET_ESTIMATE_LABEL) RoleReferenceStore.Source.TARGET else RoleReferenceStore.Source.CATALOG
+        RoleReferenceStore.saveHint(roleDir, refF0Hz, source, sourceLabel, RoleManager.mainDigest(roleDir))
     }
 
+    /** 用户导入的参考音。更新的版本写过的档案不去动它，直接说没存上。 */
     fun write(roleDir: File, profile: Profile) {
-        require(roleDir.isDirectory)
-        require(profile.spectralBands5.size == 5 && profile.spectralBands5.all { it.isFinite() })
-        val json = org.json.JSONObject()
-            .put("refF0Hz", profile.refF0Hz.toDouble())
-            .put("spectralBands5", org.json.JSONArray().apply { profile.spectralBands5.forEach { put(it.toDouble()) } })
-            .put("sourceLabel", profile.sourceLabel.take(512))
-            .put("updatedAt", profile.updatedAt)
-            .toString()
-        val bytes = json.toByteArray(Charsets.UTF_8)
-        require(bytes.size <= MAX_META_BYTES) { "role_meta.json 超过 16 KiB" }
-        val dest = File(roleDir, "role_meta.json")
-        val temp = File(roleDir, ".role_meta-${System.nanoTime()}.tmp")
-        try {
-            temp.writeBytes(bytes)
-            if (dest.exists() && !dest.delete()) error("无法替换角色档案")
-            require(temp.renameTo(dest)) { "无法保存角色档案" }
-        } finally { temp.delete() }
+        check(RoleReferenceStore.saveMaterial(roleDir, profile, RoleManager.mainDigest(roleDir))) { "这个音色的档案是更新的版本写的，先升级鲸变" }
     }
 
     fun read(roleDir: File): Profile? = runCatching {

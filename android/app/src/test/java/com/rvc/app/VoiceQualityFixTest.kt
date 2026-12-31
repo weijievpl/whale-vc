@@ -65,16 +65,16 @@ class VoiceQualityFixTest {
             assertEquals("目标音域估算", saved?.sourceLabel)
             RoleReferenceProfiler.writeCatalogReference(dir, 250f)
             assertEquals("目录写入沿用原标签", "catalog preset", RoleReferenceProfiler.read(dir)?.sourceLabel)
+            RoleReferenceProfiler.writeCatalogReference(dir, 160f, RoleReferenceProfiler.TARGET_ESTIMATE_LABEL)
+            assertEquals("只覆盖目标估算，不覆盖目录标的", 250f, RoleReferenceProfiler.read(dir)?.refF0Hz ?: 0f, 0f)
         } finally {
             dir.deleteRecursively()
         }
         val panel = src("AudioExperiencePanel.kt")
-        assertTrue("点一格即生效", panel.contains("onPick = { hz -> targetHz = hz; vm?.applyTargetRange(hz.toFloat())?.let { roleProfile = it } },"))
+        assertTrue("点一格即生效", panel.contains("onPick = { hz -> picked = hz; vm?.applyTargetRange(hz.toFloat()) },"))
         assertFalse("没点过、也没有参考音时不假装选了哪一档", panel.contains("mutableIntStateOf(210)") || panel.contains("DEFAULT_TARGET_HZ)"))
         val apply = src("RvcViewModel.kt").substringAfter("fun applyTargetRange(targetHz: Float)").substringBefore("\n    }\n")
         assertTrue("有声纹就写引擎移调", apply.contains("setDebugKey(pitch.toString())"))
-        assertTrue("只覆盖目标估算，不覆盖目录或用户提取的参考音",
-            apply.contains("existing.sourceLabel == RoleReferenceProfiler.TARGET_ESTIMATE_LABEL"))
-        assertTrue("音域映射随之更新", apply.contains("updateRangeSession()"))
+        assertTrue("写完参考音高，音域映射随之更新", apply.contains("changeReference(role)"))
     }
 }

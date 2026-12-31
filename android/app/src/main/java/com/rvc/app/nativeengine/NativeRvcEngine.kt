@@ -736,6 +736,17 @@ class NativeRvcEngine(
 
     private fun rangeMapOn(): Boolean = acoustic.rangeMap
 
+    /** T-219：最近一块真正用上的那份角色取值。特征线程写一个引用，界面来读。 */
+    @Volatile private var zoneTaken: RoleVoice? = null
+
+    /** 音域映射现在用的是哪个角色的第几版；还没有一块用过、或者停了，返回 null。 */
+    internal fun zoneReceipt(): com.rvc.app.audio.ZoneReceipt? = zoneTaken?.takeIf { running }?.let {
+        com.rvc.app.audio.ZoneReceipt(it.roleKey, it.rangeRev, if (acoustic.rangeMap) it.range?.roleCenterHz else null, acoustic.rangeMap)
+    }
+
+    /** 这个目录里装的是哪个模型。只在启动、换角色时读一次清单。 */
+    private fun weightsOf(roleDir: File): Set<String> = com.rvc.app.RoleManager.modelDigests(roleDir).toSet()
+
     /** 【声学 D1】开关打开时才建追踪器（非实时线程调用）。 */
     private fun newFrameDriver(centerHz: Float, snapshotKey: String): AdaptiveFrameDriver? =
         if (acoustic.tracker) AdaptiveFrameDriver.forRole(T, centerHz, snapshotKey, driverCounters) else null
@@ -1746,7 +1757,7 @@ class NativeRvcEngine(
         // T-116 P2-A1：参数、C2 映射与驱动在这里冻结成本角色的第一份快照，交给初始生成器会话。
         initialVoice = voiceBoard.start(
             com.rvc.app.audio.PitchRangeSession.keyOf(config.roleDir), LiveVoiceParams.from(config), config.roleRange,
-            runCatching { com.rvc.app.RoleReferenceProfiler.read(config.roleDir)?.refF0Hz }.getOrNull(),
+            com.rvc.app.RoleReferenceStore.read(config.roleDir).usable(weightsOf(config.roleDir)), weightsOf(config.roleDir),
         )
         publishAcoustic()
         // 【性能 P5】ORT 在建会话时创建自己的 intra-op 原生工作线程，它们继承建会话线程的 nice（调用方是 -16 的
@@ -1978,7 +1989,7 @@ class NativeRvcEngine(
                         onFallback(reason)
                     }
                 },
-                voice = voiceBoard.request(roleKey, params, range),
+                voice = voiceBoard.request(roleKey, params, range, weightsOf(targetRoleDir)),
             ),
         )
     }
@@ -2563,6 +2574,7 @@ class NativeRvcEngine(
                     speechMasks.update(prosody, transientGuard, f0, frameLowEnergy, frameEnergy, win48, UPP, prosodyCounters)
                 }
                 val rangeConfig = if (acoustic.rangeMap) voice.range else null
+                if (zoneTaken !== voice) zoneTaken = voice
                 if (lively) {
                     // T-217：只有靠得住的浊音才放大起伏；放大、收拢和接缝都在 VitalityShaper 里，C2 的系数不会再乘一遍。
                     FormantVoicing.targets(

@@ -23,10 +23,17 @@ internal class RoleVoice(
     val speakerHz: Float? = null,
     /** T-217：活力怎么算；null = 没开，或者现在算不了。参数、音域、声纹任何一样变了都重新算。 */
     val vitality: VitalityPlan? = null,
+    /** T-219：哪个角色的；引擎回执要说清楚用的是谁那一份。 */
+    val roleKey: String = "",
 )
 
 /** 跟着一个生成器会话走的快照格：只有 [RoleVoiceBoard] 写，特征线程只做一次 volatile 读。 */
-internal class RoleVoiceCell(val roleKey: String, initial: RoleVoice) {
+internal class RoleVoiceCell(
+    val roleKey: String,
+    initial: RoleVoice,
+    /** T-219：装进来的是哪个模型（几档生成器的摘要）；空 = 没查到。给别的模型定的音域不收。 */
+    val weights: Set<String> = emptySet(),
+) {
     @Volatile
     var value: RoleVoice = initial
         internal set
@@ -59,9 +66,9 @@ internal class RoleVoiceBoard(
     val activeParams: LiveVoiceParams? get() = active?.value?.params
 
     /** 冷启动：建好即生效。[roleRefHz] 是启动线程从角色目录读到的参考音高，读不到时用快照里的。 */
-    fun start(roleKey: String, params: LiveVoiceParams, range: RoleRange?, roleRefHz: Float?): RoleVoiceCell {
-        val own = ownRange(roleKey, range)
-        val cell = RoleVoiceCell(roleKey, build(params, if (roleRefHz != null) own.copy(roleRefHz = roleRefHz) else own))
+    fun start(roleKey: String, params: LiveVoiceParams, range: RoleRange?, roleRefHz: Float?, weights: Set<String> = emptySet()): RoleVoiceCell {
+        val own = ownRange(roleKey, range, weights)
+        val cell = RoleVoiceCell(roleKey, build(params, if (roleRefHz != null) own.copy(roleRefHz = roleRefHz) else own), weights)
         synchronized(lock) {
             active = cell
             pending = null
@@ -70,8 +77,8 @@ internal class RoleVoiceBoard(
     }
 
     /** 热切换请求：新角色的快照先待生效，后来的请求取代先前的；当前角色不受影响。 */
-    fun request(roleKey: String, params: LiveVoiceParams, range: RoleRange?): RoleVoiceCell {
-        val cell = RoleVoiceCell(roleKey, build(params, ownRange(roleKey, range)))
+    fun request(roleKey: String, params: LiveVoiceParams, range: RoleRange?, weights: Set<String> = emptySet()): RoleVoiceCell {
+        val cell = RoleVoiceCell(roleKey, build(params, ownRange(roleKey, range, weights)), weights)
         synchronized(lock) { pending = cell }
         return cell
     }
@@ -85,7 +92,7 @@ internal class RoleVoiceBoard(
             val cell = active?.takeIf { it.roleKey == roleKey } ?: return false
             pending = null
             val now = cell.value
-            cell.value = voice(params, now.range, now.driver, now.rangeRev, now.speakerHz)
+            cell.value = voice(cell.roleKey, params, now.range, now.driver, now.rangeRev, now.speakerHz)
         }
         if (range != null) updateRange(range)
         return true
@@ -103,7 +110,7 @@ internal class RoleVoiceBoard(
     fun updateParams(roleKey: String?, params: LiveVoiceParams): Boolean = synchronized(lock) {
         val cell = cellFor(roleKey) ?: return false
         val now = cell.value
-        cell.value = voice(params, now.range, now.driver, now.rangeRev, now.speakerHz)
+        cell.value = voice(cell.roleKey, params, now.range, now.driver, now.rangeRev, now.speakerHz)
         true
     }
 
@@ -118,9 +125,9 @@ internal class RoleVoiceBoard(
         synchronized(lock) {
             val cell = cellFor(range.roleKey) ?: return false
             val now = cell.value
-            if (range.rev < now.rangeRev) return false
+            if (range.rev < now.rangeRev || !range.fits(cell.weights)) return false
             val driver = if (now.driver?.snapshotKey == key) now.driver else prebuilt ?: newDriver(center(range), key)
-            cell.value = voice(now.params, range.config, driver, range.rev, range.speakerHz)
+            cell.value = voice(cell.roleKey, now.params, range.config, driver, range.rev, range.speakerHz)
         }
         return true
     }
@@ -129,17 +136,17 @@ internal class RoleVoiceBoard(
         if (roleKey == null) pending ?: active
         else pending?.takeIf { it.roleKey == roleKey } ?: active?.takeIf { it.roleKey == roleKey }
 
-    /** 别的角色的音域快照一律不用。 */
-    private fun ownRange(roleKey: String, range: RoleRange?): RoleRange =
-        range?.takeIf { it.roleKey == roleKey } ?: RoleRange(roleKey)
+    /** 别的角色、别的模型的音域快照一律不用。 */
+    private fun ownRange(roleKey: String, range: RoleRange?, weights: Set<String>): RoleRange =
+        range?.takeIf { it.roleKey == roleKey && it.fits(weights) } ?: RoleRange(roleKey)
 
     private fun build(params: LiveVoiceParams, range: RoleRange): RoleVoice =
-        voice(params, range.config, newDriver(center(range), driverKey(range)), range.rev, range.speakerHz)
+        voice(range.roleKey, params, range.config, newDriver(center(range), driverKey(range)), range.rev, range.speakerHz)
 
-    private fun voice(params: LiveVoiceParams, range: PitchRangeMapper.Config?, driver: AdaptiveFrameDriver?, rev: Long, speakerHz: Float?): RoleVoice =
+    private fun voice(roleKey: String, params: LiveVoiceParams, range: PitchRangeMapper.Config?, driver: AdaptiveFrameDriver?, rev: Long, speakerHz: Float?): RoleVoice =
         RoleVoice(
             params, range, driver, rev, speakerHz,
-            VitalityPlan.of(params.vitality, params.pitchShift, speakerHz, if (rangeOn()) range else null),
+            VitalityPlan.of(params.vitality, params.pitchShift, speakerHz, if (rangeOn()) range else null), roleKey,
         )
 
     private fun center(range: RoleRange): Float = RoleCenterPolicy.center(range.roleRefHz, range.config?.roleCenterHz)

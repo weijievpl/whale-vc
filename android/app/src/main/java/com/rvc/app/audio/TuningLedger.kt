@@ -99,7 +99,8 @@ internal class TuningLedger(private val prefs: SharedPreferences) {
         constructor(t: Tuning) : this(t.formant, t.formantExact, t.vitality ?: 0)
     }
 
-    private class Aside(val worn: TuningWorn?, var kept: Kept)
+    /** [all] = 连音调、音色度这几样也只放在内存里（用了别人的配方，又关着「记住」）；null = 那几样照常存。 */
+    private class Aside(val worn: TuningWorn?, var kept: Kept, var all: Tuning? = null)
 
     private val seen = HashMap<String, TuningWorn?>()
 
@@ -133,13 +134,34 @@ internal class TuningLedger(private val prefs: SharedPreferences) {
     /** 撤掉，剩下 [left]。 */
     fun drop(id: String, left: Tuning, lasting: Boolean) = turn(id, null, left, lasting)
 
-    private fun turn(id: String, next: TuningWorn?, now: Tuning, lasting: Boolean) {
+    /** T-219：整套换成 [now]，每一项都算用户自己定的。[lasting] = false 时连音调、音色度这几样也只用到关掉应用。 */
+    fun adopt(id: String, now: Tuning, lasting: Boolean) = turn(id, null, now, lasting, whole = true)
+
+    private fun turn(id: String, next: TuningWorn?, now: Tuning, lasting: Boolean, whole: Boolean = aside[id]?.all != null) {
         revision++
         if (lasting) {
             aside.remove(id)
             seen[id] = next
         } else {
-            aside[id] = Aside(next, Kept(now))
+            aside[id] = Aside(next, Kept(now), now.takeIf { whole })
+        }
+    }
+
+    /** 只在内存里的那一整套；没有返回 null，那几样照手机里存着的来。 */
+    fun trial(id: String): Tuning? = aside[id]?.all
+
+    /** [id] 此刻的账，撤销时原样放回来。 */
+    class Mark(val id: String, internal val worn: TuningWorn?, internal val kept: Kept?, internal val all: Tuning?)
+
+    fun mark(id: String): Mark = aside[id].let { if (it != null) Mark(id, it.worn, it.kept, it.all) else Mark(id, noted(id), null, null) }
+
+    fun back(to: Mark) {
+        revision++
+        if (to.kept == null) {
+            aside.remove(to.id)
+            seen[to.id] = to.worn
+        } else {
+            aside[to.id] = Aside(to.worn, to.kept, to.all)
         }
     }
 
@@ -156,6 +178,7 @@ internal class TuningLedger(private val prefs: SharedPreferences) {
         val kept = Kept(now)
         aside[id]?.let {
             it.kept = kept
+            if (it.all != null) it.all = now
             return
         }
         val worn = noted(id)
@@ -233,7 +256,7 @@ internal class TuningLedger(private val prefs: SharedPreferences) {
         owed.remove(id)
         prefs.edit().also {
             if (worn != null && TuningWorn.close(formant, worn.worn.formant)) saveFormant(it, id, Kept(worn.base.formant, worn.base.formantExact, 0))
-            for (name in listOf(WORN, RACK_DUE, VoiceParamText.VITALITY_KEY)) it.remove(key(id, name))
+            for (name in listOf(WORN, RACK_DUE, VoiceParamText.VITALITY_KEY, ZoneChoice.KEY)) it.remove(key(id, name))
         }.apply()
     }
 

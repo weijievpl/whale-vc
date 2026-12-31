@@ -240,10 +240,19 @@ object RoleManager {
         return out
     }
 
-    private fun generatorDigests(manifest: JSONObject): Set<String> {
+    private fun generatorDigests(manifest: JSONObject): Set<String> = generatorDigestList(manifest).toSet()
+
+    /** 标准那一档在前。 */
+    private fun generatorDigestList(manifest: JSONObject): List<String> {
         val expected = readExpected(manifest)
-        return listOf("generator", "generator_b50").mapNotNullTo(HashSet()) { expected[manifest.optString(it)] }
+        return listOf("generator", "generator_b50").mapNotNull { expected[manifest.optString(it)] }
     }
+
+    /** 这个目录里现在是哪个模型：清单上记着的几档生成器摘要，标准档在前。读不出来是空的。补快速声码器、改名都不变。 */
+    internal fun modelDigests(roleDir: File): List<String> =
+        runCatching { generatorDigestList(readBoundedManifest(File(roleDir, "manifest.json"))) }.getOrDefault(emptyList())
+
+    internal fun mainDigest(roleDir: File): String? = modelDigests(roleDir).firstOrNull()
 
     private fun readBoundedManifest(file: File): JSONObject =
         JSONObject(file.inputStream().use { it.readBoundedBytes(MAX_MANIFEST_BYTES).toString(Charsets.UTF_8) })

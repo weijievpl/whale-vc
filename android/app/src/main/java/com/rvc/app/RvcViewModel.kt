@@ -429,7 +429,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching { BuiltinVoiceLink.write(role.dir, BuiltinVoiceLink.identityOf(entry)) }
                 runCatching { roleMetaStore.seedTagsIfEmpty(role.modelId, entry.tags) }
                 val ref = entry.refF0Hz
-                if (ref != null && RoleReferenceProfiler.read(role.dir) == null) {
+                // 盖不过用户自己的参考音，见 [RoleReferenceStore]。
+                if (ref != null) {
                     runCatching { RoleReferenceProfiler.writeCatalogReference(role.dir, ref) }
                 }
                 backfilled = true
@@ -898,6 +899,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             val links = list.mapNotNull { r -> BuiltinVoiceLink.read(r.dir)?.let { it.catalogId to r.modelId } }.toMap()
             val rackNotes = rackMemory.load()
             val issues = list.mapNotNull { r -> ModelIntegrity.reason(r.dir)?.let { r.modelId to it } }.toMap()
+            // T-219：这次才装进来的，缺参考音高就排队测。头一次读列表时全都是「刚出现」，不算。
+            val seen = _roles.value
+            val arrived = if (seen.isEmpty()) emptyList() else list.filter { r -> seen.none { it.modelId == r.modelId && it.weights == r.weights } && r.modelId !in issues }
             // P0：本版修正 32k / 40k 角色的输出采样率。装有这类角色的老用户只提示一次：移调自定义值原样保留。
             val outputRateNotice = if (core.prefs.getBoolean(com.rvc.app.nativeengine.OutputRateUpgradeNotice.PREF_KEY, false)) {
                 null
@@ -918,6 +922,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 // 【v223.3 / P4】启动/刷新时载入当前模型的已保存参数。
                 restoreParams(pick)
             }
+            measureMissing(arrived)
         }
     }
 
@@ -1262,6 +1267,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 if (ok) {
                     rack.forget(modelId)
                     ledger.forget(modelId)
+                    references.drop(modelId)
                 }
                 // Keep start/switch gated until the post-delete role scan has committed its state.
                 refreshRoles().join()
@@ -4074,8 +4080,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _vitalityLook = MutableStateFlow(com.rvc.app.audio.VitalityLook())
     internal val vitalityLook: StateFlow<com.rvc.app.audio.VitalityLook> = _vitalityLook.asStateFlow()
 
-    /** 「免夹嗓 · 语调活力」的三档。 */
-    private val vitality = com.rvc.app.audio.VitalityDesk(ledger, object : com.rvc.app.audio.VitalityDesk.Body {
+    /** 「免夹嗓 · 语调活力」的三档，和配方，都通过它换整套。 */
+    private val tuningBody = object : com.rvc.app.audio.VitalityDesk.Body {
         override val voice get() = _currentRoleId.value?.let { rackVoice(it) }
         override fun now() = currentTuning()
         override val own get() = rack.own?.let { com.rvc.app.audio.OwnRack(it.before) }
@@ -4089,7 +4095,38 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             onVoiceParamsChanged()
             moveRack(rack)
         }
+    }
+    private val vitality = com.rvc.app.audio.VitalityDesk(ledger, tuningBody)
+
+    /** T-219：「分享调音 / 粘贴配方」。和上面三档共用一本账、同一条换整套的路。 */
+    internal val recipes = com.rvc.app.audio.RecipeDesk(ledger, tuningBody, object : com.rvc.app.audio.RecipeDesk.Phone {
+        override val reach get() = _roles.value.firstOrNull { it.modelId == _currentRoleId.value }.let { role ->
+            com.rvc.app.audio.RecipeReach(
+                pitched = role?.pitched != false, indexed = role?.indexed != false, profiled = _voiceProfile.value != null,
+                autoFormant = core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FORMANT_SHIFT, false),
+            )
+        }
+
+        override var picked: Boolean
+            get() = _currentRoleId.value?.let { this@RvcViewModel.picked(it) } == true
+            set(on) {
+                val id = _currentRoleId.value ?: return
+                if (on) return markPicked(id)
+                core.prefs.edit().remove(com.rvc.app.audio.TuningLedger.key(id, "picked")).apply()
+                _pitchPicks.update { it + 1 }
+            }
     })
+
+    init {
+        viewModelScope.launch {
+            recipes.look.map { it.undo?.id }.distinctUntilChanged().collectLatest { id ->
+                if (id != null) {
+                    kotlinx.coroutines.delay(RACK_UNDO_MS)
+                    recipes.expire(id)
+                }
+            }
+        }
+    }
 
     private fun moveRack(move: com.rvc.app.audio.RackMove) = when (move) {
         com.rvc.app.audio.RackMove.Keep -> Unit
@@ -4122,10 +4159,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private fun tellVitality() {
         val strength = _vitality.value
         val id = _currentRoleId.value
-        val range = zone.takeIf { core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RANGE_MAP, true) }
         _vitalityLook.value = com.rvc.app.audio.VitalityLook(
             strength, vitality.preset(id, strength),
-            com.rvc.app.audio.VitalityPlan.check(strength, params().pitchShift, _voiceProfile.value?.f0P50, range),
+            com.rvc.app.audio.VitalityPlan.check(strength, params().pitchShift, _voiceProfile.value?.f0P50, zone.config),
             pitched(id), _vitalityPlain.value,
         )
     }
@@ -4270,49 +4306,146 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun currentRoleDir(): File? = _currentRoleId.value?.let { mid -> _roles.value.firstOrNull { it.modelId == mid }?.dir }
 
-    private fun roleRefF0(mid: String?): Float? {
-        val dir = _roles.value.firstOrNull { it.modelId == mid }?.dir ?: return null
-        return runCatching { RoleReferenceProfiler.read(dir)?.refF0Hz }.getOrNull()?.takeIf { it in 70f..500f }
-    }
+    /** 只认给现在这个模型定的；换过模型的旧数不算。 */
+    private fun roleRefF0(mid: String?): Float? = reference(mid).usable(weightsOf(mid))
+
+    private fun reference(mid: String?): RoleReferenceStore.Reference =
+        _roles.value.firstOrNull { it.modelId == mid }?.let { RoleReferenceStore.read(it.dir) } ?: RoleReferenceStore.Reference()
+
+    private fun weightsOf(mid: String?): Set<String> = _roles.value.firstOrNull { it.modelId == mid }?.weights.orEmpty()
 
     /** 【声学 C2】当前模型的声学名片类别（按模型库标签）。 */
     private fun modelKind(mid: String?, tagsOverride: Set<String>? = null): com.rvc.app.audio.ModelVoiceCard.Kind =
         com.rvc.app.audio.ModelVoiceCard.kindOf(RoleTags.normalizeAll(tagsOverride ?: _roleMeta.value[mid]?.tags.orEmpty()))
 
     /**
-     * 【声学 C2】刷新音域软映射配置：只有角色模型（锁舒适区）+ 已建立个人声纹 + 模型有参考音高时才映射；
+     * 【声学 C2】刷新音域软映射配置：用不用、差什么，全由 [com.rvc.app.audio.ComfortZone.of] 决定。
      * T-116 P2-A1：快照标明所属角色，运行中改标签 / 参考音高 / 重建声纹只更新该角色；切模型时随新生成器一起生效。
      */
     private fun updateRangeSession(tagsOverride: Set<String>? = null) {
         val mid = _currentRoleId.value
         val profile = _voiceProfile.value
-        val ref = roleRefF0(mid)
-        val config = comfortZone(mid, ref, tagsOverride)
+        val known = reference(mid)
+        val weights = weightsOf(mid)
+        val ref = known.usable(weights)
+        zone = comfortZone(mid, known, tagsOverride)
         // T-107 A1：同一角色的参考音高 / 声纹变了，运行中的 D1 驱动按新快照原子替换（快照没变不动）。
-        val range = com.rvc.app.audio.PitchRangeSession.publish(currentRoleDir(), config, ref, profile?.encode(), profile?.f0P50)
-        zone = config
+        val range = com.rvc.app.audio.PitchRangeSession.publish(
+            currentRoleDir(), zone.config, ref, profile?.encode(), profile?.f0P50, known.digest.takeIf { known.fits(weights) },
+        )
+        _fit.value = VoiceFit(
+            mid, known, weights, zone, range,
+            com.rvc.app.audio.PitchAdvice.of(profile?.f0P50, ref).takeIf { pitched(mid) }, pitched(mid),
+        )
         tellVitality()
+        recipes.turned()
         if (range != null && AppAudioPreview.isRunning()) AppAudioPreview.updateNativeRoleRange(range)
     }
 
     /** 当前音色的音域映射，[updateRangeSession] 算好留着；重算要读角色目录。 */
-    private var zone: com.rvc.app.audio.PitchRangeMapper.Config? = null
+    private var zone = com.rvc.app.audio.ComfortZone(com.rvc.app.audio.ComfortZone.Gate.OPTIONAL)
+
+    /** 标定卡看的：参考音高是多少、音域用没用上、建议移多少。都是当前这个音色的。 */
+    internal class VoiceFit(
+        val voice: String?,
+        val reference: RoleReferenceStore.Reference,
+        val weights: Set<String>,
+        val zone: com.rvc.app.audio.ComfortZone,
+        /** 最近发给引擎的那一份；引擎用上没有，看回执。 */
+        val sent: com.rvc.app.audio.RoleRange?,
+        val advice: com.rvc.app.audio.PitchAdvice?,
+        val pitched: Boolean,
+    )
+
+    private val _fit = MutableStateFlow(VoiceFit(null, RoleReferenceStore.Reference(), emptySet(), zone, null, null, true))
+    internal val fit: StateFlow<VoiceFit> = _fit.asStateFlow()
+
+    /** 「按角色音域使用 / 不限制」，每个音色各记各的。 */
+    internal fun followZone(on: Boolean) {
+        val id = _currentRoleId.value ?: return
+        val choice = if (on) com.rvc.app.audio.ZoneChoice.FOLLOW else com.rvc.app.audio.ZoneChoice.FREE
+        core.prefs.edit().putString(com.rvc.app.audio.TuningLedger.key(id, com.rvc.app.audio.ZoneChoice.KEY), choice.id).apply()
+        updateRangeSession()
+    }
+
+    /** 开发者选项里拨了「音域软映射」。 */
+    internal fun zoneSwitched() = updateRangeSession()
 
     /** 某个音色的音域映射；实时变声和试衣间都从这里取，听到的才一样。 */
-    private fun comfortZone(mid: String?, ref: Float?, tagsOverride: Set<String>? = null): com.rvc.app.audio.PitchRangeMapper.Config? {
-        val profile = _voiceProfile.value
-        val lock = com.rvc.app.audio.ModelVoiceCard.defaults(modelKind(mid, tagsOverride)).lockComfortZone
-        return if (lock && profile != null && ref != null) {
-            com.rvc.app.audio.PitchRangeMapper.Config(profile.f0P10, profile.f0P50, profile.f0P90, ref).takeIf { it.isValid() }
-        } else null
+    private fun comfortZone(mid: String?, known: RoleReferenceStore.Reference, tagsOverride: Set<String>? = null): com.rvc.app.audio.ComfortZone =
+        com.rvc.app.audio.ComfortZone.of(
+            on = core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RANGE_MAP, true),
+            choice = com.rvc.app.audio.ZoneChoice.byId(mid?.let { core.prefs.getString(com.rvc.app.audio.TuningLedger.key(it, com.rvc.app.audio.ZoneChoice.KEY), null) }),
+            pitched(mid), modelKind(mid, tagsOverride), _voiceProfile.value, known, weightsOf(mid),
+        )
+
+    /** T-219：排队测参考音高。只在没有别的正事时动手，不出声；测什么、算不算数见 [com.rvc.app.audio.ReferenceProbe]。 */
+    private val references = com.rvc.app.audio.ReferenceDesk(viewModelScope, Dispatchers.IO, object : com.rvc.app.audio.ReferenceLab {
+        private val device = com.rvc.app.nativeengine.ReferenceProbeDevice(getApplication())
+        override fun free() = mayWarmUp() && !VoicePlazaController.installing() && device.cool()
+
+        // 和后台预热、删音色排同一把锁：测的时候目录不会被人动。
+        override fun measure(job: com.rvc.app.audio.ReferenceJob, sweep: com.rvc.app.audio.ReferenceSweep, wanted: () -> Boolean) =
+            warmUp.excluding { device.measure(job, sweep, wanted) }
+
+        override fun revision(job: com.rvc.app.audio.ReferenceJob) = RoleReferenceStore.read(job.dir).revision
+
+        override fun save(job: com.rvc.app.audio.ReferenceJob, verdict: com.rvc.app.audio.ReferenceProbe.Verdict, seen: Long) = warmUp.excluding {
+            job.dir.isDirectory && RoleReferenceStore.saveProbe(
+                job.dir, verdict.toProbe(job.digest), adopt = core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_REFERENCE_AUTO, false), seen,
+            ) { RoleManager.modelDigests(job.dir).toSet() }
+        }
+    }) { id -> if (id == _currentRoleId.value) updateRangeSession() }
+    internal val referenceProgress = references.progress
+
+    private fun referenceJob(role: RoleInfo): com.rvc.app.audio.ReferenceJob? =
+        RoleManager.mainDigest(role.dir)?.takeIf { role.pitched }?.let { com.rvc.app.audio.ReferenceJob(role.modelId, role.dir, it) }
+
+    /** 还没有能用的参考音高、也没测过的，排上。要读音色目录，不在主线程上叫。 */
+    private suspend fun measureMissing(voices: List<RoleInfo>) {
+        val jobs = voices.mapNotNull { role -> referenceJob(role)?.takeIf { RoleReferenceStore.read(role.dir).wantsProbe(it.digest, role.weights) } }
+        withContext(Dispatchers.Main) { for (job in jobs) references.want(job, byUser = false) }
     }
+
+    /** 打开标定卡时，当前音色真缺参考音高就补测一次。 */
+    internal fun measureCurrentIfMissing() {
+        val role = _roles.value.firstOrNull { it.modelId == _currentRoleId.value } ?: return
+        viewModelScope.launch(Dispatchers.IO) { measureMissing(listOf(role)) }
+    }
+
+    /** 用户点的「测一下」「重测」「接着测」。 */
+    internal fun measureReference() {
+        if (refusePitchless()) return
+        val job = _roles.value.firstOrNull { it.modelId == _currentRoleId.value }?.let(::referenceJob)
+            ?: run { _notice.value = "这个音色的档案读不出来，重新导入后再测"; return }
+        references.want(job, byUser = true)
+    }
+
+    /** 用户看过了，就用手机测出来的那个。 */
+    internal fun useMeasuredReference() {
+        val role = _roles.value.firstOrNull { it.modelId == _currentRoleId.value } ?: return
+        changeReference(role) { RoleReferenceStore.confirmProbe(role.dir, role.weights) }
+    }
+
+    /** 参考音高在后台写，写完让界面和引擎一起换上。 */
+    private fun changeReference(role: RoleInfo, change: () -> Boolean) {
+        viewModelScope.launch {
+            val done = withContext(Dispatchers.IO) { runCatching(change).onFailure { RvcDiagnostics.record("reference write failed: ${it.javaClass.simpleName}") } }
+            if (done.isFailure) _notice.value = "参考音高没存上，请再试一次"
+            if (role.modelId == _currentRoleId.value) updateRangeSession()
+        }
+    }
+
+    /** 导入的参考音存好了。 */
+    internal fun referenceImported() = updateRangeSession()
 
     /** 试衣间要穿哪个音色：模型目录，加上选中它时会用的那份音域。 */
     private fun outfitOf(voice: String): com.rvc.app.fitting.Outfit? {
         val dir = _roles.value.firstOrNull { it.modelId == voice }?.dir ?: return null
-        val ref = roleRefF0(voice)
+        val known = reference(voice)
         val range = com.rvc.app.audio.RoleRange(
-            com.rvc.app.audio.PitchRangeSession.keyOf(dir), comfortZone(voice, ref), ref, _voiceProfile.value?.encode(), speakerHz = _voiceProfile.value?.f0P50,
+            com.rvc.app.audio.PitchRangeSession.keyOf(dir), comfortZone(voice, known).config, known.usable(weightsOf(voice)),
+            _voiceProfile.value?.encode(), speakerHz = _voiceProfile.value?.f0P50,
         )
         return com.rvc.app.fitting.Outfit(dir, range, rack.rackOf(rackVoice(voice)))
     }
@@ -4371,17 +4504,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      * 模型又没有参考音时，名片一直提示「导入参考音后可自动移调」，用户以为点了就生效。
      * 现在：有个人声纹就立刻按「你的音高中位 → 目标」写入移调（98Hz → 210Hz = +13）；当前模型没有真实参考音时，
      * 把目标记成「目标音域估算」参考（不覆盖目录给的或用户提取的参考音），名片、切模型自动移调与音域映射随之生效。
-     * 返回当前模型的参考档案（供面板刷新显示）。
      */
-    fun applyTargetRange(targetHz: Float): RoleReferenceProfiler.Profile? {
-        if (!targetHz.isFinite() || targetHz !in 70f..500f || refusePitchless()) return null
+    fun applyTargetRange(targetHz: Float) {
+        if (!targetHz.isFinite() || targetHz !in 70f..500f || refusePitchless()) return
         val mid = _currentRoleId.value
-        val dir = _roles.value.firstOrNull { it.modelId == mid }?.dir
-        val existing = dir?.let { d -> runCatching { RoleReferenceProfiler.read(d) }.getOrNull() }
-        if (dir != null && (existing == null || existing.refF0Hz !in 70f..500f || existing.sourceLabel == RoleReferenceProfiler.TARGET_ESTIMATE_LABEL)) {
-            runCatching { RoleReferenceProfiler.writeCatalogReference(dir, targetHz, RoleReferenceProfiler.TARGET_ESTIMATE_LABEL) }
-                .onFailure { RvcDiagnostics.record("target reference write failed: ${it.javaClass.simpleName}") }
-        }
         val profile = _voiceProfile.value
         val pitch = com.rvc.app.audio.ModelVoiceCard.autoPitch(profile, targetHz)
         if (profile != null && pitch != null) {
@@ -4401,8 +4527,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             _notice.value = "请先标定声纹，才能按你的音高移调"
         }
-        updateRangeSession()
-        return dir?.let { d -> runCatching { RoleReferenceProfiler.read(d) }.getOrNull() }
+        // 已经有更可信的参考音高就只移调，不动它；盖不盖得过由 [RoleReferenceStore] 说了算。
+        _roles.value.firstOrNull { it.modelId == mid }?.let { role ->
+            changeReference(role) {
+                RoleReferenceStore.saveHint(
+                    role.dir, targetHz, RoleReferenceStore.Source.TARGET, RoleReferenceProfiler.TARGET_ESTIMATE_LABEL, RoleManager.mainDigest(role.dir),
+                )
+            }
+        }
     }
 
     private fun pitched(mid: String?): Boolean = _roles.value.firstOrNull { it.modelId == mid }?.pitched != false
@@ -4414,15 +4546,26 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
-    /** 【声学 C2】用户点「按声纹贴合」：按个人声纹把当前模型的移调对准模型参考音高（显式操作）。 */
+    /** T-219：「采用建议」：音调和共振峰一起换成 [com.rvc.app.audio.PitchAdvice] 说的，别的不动。 */
     fun applyProfileFitToCurrentModel() {
         if (refusePitchless()) return
-        val profile = _voiceProfile.value ?: run { _notice.value = "请先做一次「5 秒快标」"; return }
-        val ref = currentRoleRefF0() ?: run { _notice.value = "这个音色还没有参考音，请先在声纹标定里导入"; return }
-        val pitch = com.rvc.app.audio.ModelVoiceCard.autoPitch(profile, ref) ?: return
-        setDebugKey(pitch.toString())
-        val signed = if (pitch > 0) "+$pitch" else "$pitch"
-        _notice.value = "已按你的声音移调 $signed 半音"
+        val id = _currentRoleId.value ?: return
+        if (_voiceProfile.value == null) { _notice.value = "请先录一次声纹"; return }
+        val advice = _fit.value.advice ?: run { _notice.value = "这个音色还没有参考音高，先测一下或导入参考音"; return }
+        if (!advice.reachable) { _notice.value = advice.note; return }
+        _vitalityPlain.value = false
+        show(currentTuning().copy(pitch = advice.pitch, formant = advice.formant, formantExact = true))
+        markPicked(id)
+        persistParams()
+        onVoiceParamsChanged()
+        _notice.value = "已用上建议：音调 ${BusHomeCopy.signed(advice.pitch)} 半音，共振峰 ${BusHomeCopy.signedHundredths(advice.formant)}"
+    }
+
+    /** 点「采用建议」会把活力档自己的共振峰换掉。 */
+    internal fun adviceTakesOver(): Boolean {
+        val id = _currentRoleId.value ?: return false
+        val worn = ledger.worn(id) ?: return false
+        return com.rvc.app.audio.TuningWorn.close(worn.worn.formant, params().formantShift) && worn.worn.formantExact == formantExact
     }
 
     /** 机架页「场景预设」卡：点一下一步到位（纯机架预设只写机架；场景预设连同声纹移调一起写）。 */
@@ -4581,12 +4724,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         tellVitality()
         val mid = _currentRoleId.value ?: return
         val e = core.prefs.edit()
-        paramPrefKey(mid, "key")?.let { e.putString(it, _debugKey.value) }
-        // rms/idx 此前从未真正进入引擎，旧键里的值不能代表用户听到过的效果；
-        // P2-13 起改存新键，避免升级后静默改变既有听感。
-        paramPrefKey(mid, VoiceParamText.RMS_MIX_KEY)?.let { e.putString(it, _debugRms.value) }
-        paramPrefKey(mid, VoiceParamText.INDEX_RATE_KEY)?.let { e.putString(it, _debugIdx.value) }
-        paramPrefKey(mid, "prot")?.let { e.putString(it, _debugProt.value) }
+        // T-219：关着「为此音色记住」用上的配方，整套只用到关掉应用，手机里原来那几项不动。
+        if (ledger.trial(mid) == null) {
+            paramPrefKey(mid, "key")?.let { e.putString(it, _debugKey.value) }
+            // rms/idx 此前从未真正进入引擎，旧键里的值不能代表用户听到过的效果；
+            // P2-13 起改存新键，避免升级后静默改变既有听感。
+            paramPrefKey(mid, VoiceParamText.RMS_MIX_KEY)?.let { e.putString(it, _debugRms.value) }
+            paramPrefKey(mid, VoiceParamText.INDEX_RATE_KEY)?.let { e.putString(it, _debugIdx.value) }
+            paramPrefKey(mid, "prot")?.let { e.putString(it, _debugProt.value) }
+        }
         // 共振峰、它的补偿方式、活力和「套着哪一套」归账本存。
         ledger.save(e, mid, currentTuning(), rack)
         e.apply()
@@ -4600,10 +4746,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private fun restoreParams(mid: String?) {
         if (mid == null) return
         val p = core.prefs
-        val savedKey = paramPrefKey(mid, "key")?.let { p.getString(it, null) }
-        val savedRms = paramPrefKey(mid, VoiceParamText.RMS_MIX_KEY)?.let { p.getString(it, null) }
-        val savedIdx = paramPrefKey(mid, VoiceParamText.INDEX_RATE_KEY)?.let { p.getString(it, null) }
-        val savedProt = paramPrefKey(mid, "prot")?.let { p.getString(it, null) }
+        val trial = ledger.trial(mid)
+        val savedKey = trial?.pitch?.toString() ?: paramPrefKey(mid, "key")?.let { p.getString(it, null) }
+        val savedRms = trial?.rms?.let(VoiceParamText::format) ?: paramPrefKey(mid, VoiceParamText.RMS_MIX_KEY)?.let { p.getString(it, null) }
+        val savedIdx = trial?.index?.let(VoiceParamText::format) ?: paramPrefKey(mid, VoiceParamText.INDEX_RATE_KEY)?.let { p.getString(it, null) }
+        val savedProt = trial?.protect?.let(VoiceParamText::format) ?: paramPrefKey(mid, "prot")?.let { p.getString(it, null) }
         // 共振峰只认手动记录：预设与名片都不替用户改声道粗细。
         // T-217：和活力、补偿方式一起从账本里拿；没有记录就是 0，不沿用上一个音色的。
         val kept = ledger.load(mid, rackVoice(mid).weights)

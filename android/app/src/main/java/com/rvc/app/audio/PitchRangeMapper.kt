@@ -98,7 +98,12 @@ data class RoleRange(
     val rev: Long = 0L,
     /** T-217：说话人自己的音高中位（声纹里的）；null = 没有声纹。 */
     val speakerHz: Float? = null,
-)
+    /** T-219：参考音高是给哪个模型定的；null = 说不清。 */
+    val modelDigest: String? = null,
+) {
+    /** 是不是给这个模型的。两边有一边说不清就不拦。 */
+    fun fits(weights: Set<String>): Boolean = modelDigest == null || weights.isEmpty() || modelDigest in weights
+}
 
 /**
  * 【声学 C2】界面当前选中角色的音域快照（ViewModel 发布）。只有角色模型 + 已建立个人声纹 + 模型有参考音高时才有映射配置。
@@ -115,8 +120,10 @@ object PitchRangeSession {
 
     /** 发布 [roleDir] 的新快照；没有选中角色时清空并返回 null。 */
     @Synchronized
-    fun publish(roleDir: java.io.File?, config: PitchRangeMapper.Config?, roleRefHz: Float?, profileRev: String?, speakerHz: Float? = null): RoleRange? {
-        latest = roleDir?.let { RoleRange(keyOf(it), config, roleRefHz, profileRev, ++serial, speakerHz) }
+    fun publish(
+        roleDir: java.io.File?, config: PitchRangeMapper.Config?, roleRefHz: Float?, profileRev: String?, speakerHz: Float? = null, modelDigest: String? = null,
+    ): RoleRange? {
+        latest = roleDir?.let { RoleRange(keyOf(it), config, roleRefHz, profileRev, ++serial, speakerHz, modelDigest) }
         return latest
     }
 
