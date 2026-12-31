@@ -56,12 +56,14 @@ class RackSlimmingTest {
         val missing = denoise.substringAfter("if (state.offersDownload) {").substringBefore("WhaleSegmentedControl(")
         assertTrue("缺模型时只给「下载」", missing.contains("control.download {") && !missing.contains("PanelSwitchRow("))
         assertTrue("下载中不能再点", missing.contains("enabled = state.percent == null,"))
-        assertEquals("尾音收口与人声检测各一个开关", 2, denoise.occurrences("PanelSwitchRow("))
-        assertEquals("环境音只有一根滑杆，拉到 0 就是关", 1, denoise.occurrences("WhaleSlider("))
-        assertTrue(denoise.contains("else \"关\""))
-        assertTrue("关掉降噪就没有环境音可留", denoise.contains("enabled = usable,"))
+        assertEquals("平时只有三档，其余收在「更多」里", 0, denoise.occurrences("PanelSwitchRow(") + denoise.occurrences("WhaleSlider("))
+        assertTrue("收着也写明里面开了什么", denoise.contains("PanelFoldRow(\"更多\", state.folded(), moreOpen)") && denoise.contains("if (moreOpen) DenoiseMore(state, control)"))
+        val more = card("DenoiseMore")
+        assertEquals("尾音收口与人声检测各一个开关", 2, more.occurrences("PanelSwitchRow("))
+        assertEquals("环境音只有一根滑杆，拉到 0 就是关", 1, more.occurrences("WhaleSlider("))
+        assertTrue("关掉降噪就没有环境音可留", more.contains("enabled = usable,"))
         assertTrue("下载归 ViewModel 管，切段、换页都不中断", src("RvcViewModel.kt").contains("val denoise = DenoiseControl(viewModelScope, core)"))
-        assertTrue(panel.contains("DenoiseCard(it.denoise, scope, notify)"))
+        assertTrue(panel.contains("DenoiseCard(it.denoise, denoiseMore, notify)"))
     }
 
     // ---------- 伴奏 ----------

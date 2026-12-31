@@ -8,6 +8,6 @@ package com.rvc.app
  * 若将来转换器再次退化为抛错桩，`OfflineConvertHiddenGuardTest` 会要求把它改回 false（零假功能）。
  */
 object OfflineConvertFeature {
-    /** 转换功能真实可用。关掉时「更多工具」里的入口与工坊页一起消失，不留打不开的入口。 */
+    /** 转换功能真实可用。关掉时「设置 → 常用」里的入口与工坊页一起消失，不留打不开的入口。 */
     const val ENTRY_VISIBLE: Boolean = true
 }

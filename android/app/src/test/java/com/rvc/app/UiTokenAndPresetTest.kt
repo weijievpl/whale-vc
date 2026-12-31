@@ -6,7 +6,7 @@ import org.junit.Test
 
 /**
  * PR #77 §交付1.1 的纯 JVM 护栏：钉住「磨砂玻璃微胶囊 + 音频五子卡」真正使用的那份
- * 视觉常量，以及机架预设的诚实文案（声学 B3 起「人声增亮」并入「播音磁性」）。
+ * 视觉常量，以及机架预设的诚实文案（声学 B3 起「人声增亮」并入「播音旁白」）。
  *
  * 为什么断言常量而不是截图：Compose 的 Color/dp 在无 Android 的 JVM 单测里不可断言，
  * 所以把数值抽进 [GlassCapsulePolicy] / [AudioPanelTokens]，Composable 只读它们。
@@ -66,7 +66,7 @@ class UiTokenAndPresetTest {
         assertEquals("未选中", GlassCapsulePolicy.stateDescription(false))
     }
 
-    // ---------- 预设文案诚实与选中态（声学 B3：「人声增亮」并入「播音磁性」） ----------
+    // ---------- 预设文案诚实与选中态（声学 B3：「人声增亮」并入「播音旁白」） ----------
 
     @Test fun karaokePresetNoLongerPromisesReverb() {
         // 后级机架（B1）之后混响是真实作用在变声后的：只有真开了混响的预设才在副标题里写混响，且不再许诺「K 歌」。

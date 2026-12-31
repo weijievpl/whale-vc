@@ -84,8 +84,8 @@ import kotlin.math.sign
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
- * 机架页。T-205 起分两层：上面一层给所有人——现在是什么状态、对比 / 盲听、六套人声预设、空气感、给每个音色各记一套；
- * 下面「专业参数」默认收着，里面是能拖的频响画布和每一组的数字。
+ * 机架页「人声处理」这一段，从上到下：现在是什么状态、对比 / 盲听 → 快速润色（预设和空气感，下面是整套换场景）→
+ * 给每个音色各记一套、分享和粘贴 → 降噪；最后的「专业参数」默认收着，里面是能拖的频响画布和每一组的数字。
  *
  * 拖着的时候每一格都在变的是 [RackView.rack]，只有画布、滑杆和读数自己读它；其余的都看松手以后的 [RackView.settled]，整页不跟着重组。
  */
@@ -133,16 +133,28 @@ fun GlassRackScreen(
         }
         if (RackSegments.showsRackModules(segment)) {
             GlassEntrance(1) { RackHeadCard(vm, name, settled, hand) }
-            GlassEntrance(1) { RackPresetCards(settled, hand) }
-            GlassEntrance(2) { AirTouchCard(settled, hand) }
-            if (name != null) GlassEntrance(2) { RackMemoryCard(vm, name, view, hand) }
-            if (name != null) GlassEntrance(2) { RecipeCard(vm) }
-            GlassEntrance(3) { RackExpertCard(view, settled, hand, expertExpanded) { expertExpanded = !expertExpanded } }
-            GlassEntrance(3) { SceneEntry(settled) { vm.applyScenePreset(it) } }
+            // 上下两栏在同一张卡里，各写明管到哪里：上栏只动机架，下栏连音调和音色度一起换。
+            GlassEntrance(1) {
+                WhaleGroup(header = PolishPart.TITLE) {
+                    PolishHeading(PolishPart.VOICE)
+                    PolishTools {
+                        RackPresetCards(settled, hand)
+                        AirTouchSteps(settled, hand)
+                    }
+                    WhaleRowDivider()
+                    PolishHeading(PolishPart.SCENE)
+                    SceneEntry(settled) { vm.applyScenePreset(it) }
+                }
+            }
+            if (name != null) GlassEntrance(2) { RackKeepCard(vm, name, view, hand) }
         }
         // 音频体验区：面板内部已是一张张独立子卡，外层不再套一层玻璃卡
         // （玻璃套玻璃会把两层半透明叠成一片灰雾，正是本轮要消灭的"脏"观感）。
         GlassEntrance(5) { AudioExperiencePanel(live=halActive,vm=vm,cards=RackSegments.panelCards(segment)) }
+        // 一项项细调的沉在最后。
+        if (RackSegments.showsRackModules(segment)) {
+            GlassEntrance(3) { RackExpertCard(view, settled, hand, expertExpanded) { expertExpanded = !expertExpanded } }
+        }
     }
     RecipeSheet(vm)
 }
@@ -182,8 +194,15 @@ private fun RackExpertCard(view: State<RackView>, settled: State<EchidnaRack.Par
             WhaleGlyphIcon(if (expertExpanded) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
         }
         // 换了音色就整块换新：拖到一半的那根滑杆跟着收走，不会接着去拨新音色的。
-        if (expertExpanded) key(hand) { RackExpertModules(view, settled, hand) }
+        if (expertExpanded) key(hand) { RackExpertModules(view, settled, hand) } else FoldedUndo(view, hand)
     }
+}
+
+/** 刚复位完就把这张卡收起来：那一步的撤销不能跟着藏掉。 */
+@Composable
+private fun FoldedUndo(view: State<RackView>, hand: RackHand) {
+    val undo by remember(view) { derivedStateOf { view.value.undo?.takeIf { it.spot.inExpert } } }
+    undo?.let { WhaleRow(it.text, note = "5 秒内可以撤销", value = "撤销", onClick = hand::undo, last = true) }
 }
 
 @Composable
@@ -508,19 +527,18 @@ private fun RackChain(modules: List<Pair<String, Boolean>>) {
 private fun SceneEntry(settled: State<EchidnaRack.Params>, onPick: (EchidnaRackPresets.Preset) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val active by remember(settled) { activeRackPreset { settled.value } }
-    WhaleGroup {
-        WhaleRow("场景搭配", note = "按用途一次配齐，会连音调和音色度一起改", onClick = { open = true }, onClickLabel = "打开场景搭配", last = true)
-    }
+    WhaleRow("场景搭配", note = RackScenes.entry(), onClick = { open = true }, onClickLabel = "打开场景搭配", last = true)
     if (open) {
         WhaleSheet(
             title = "场景搭配",
-            subtitle = "当前：${RackWords.nameOf(settled.value)}。除了机架，多数场景还会改音调和音色度",
+            subtitle = "当前：${RackWords.nameOf(settled.value)}",
             onDismiss = { open = false },
             doneLabel = "关闭",
             scrollable = true,
         ) {
-            WhaleGroup(Modifier.selectableGroup()) {
-                RackScenes.all.forEachIndexed { index, preset ->
+            for (reach in RackScenes.Reach.entries) WhaleGroup(Modifier.selectableGroup(), header = reach.title) {
+                val scenes = RackScenes.of(reach)
+                scenes.forEachIndexed { index, preset ->
                     SceneRow(
                         preset,
                         selected = preset.id == active?.id,
@@ -530,7 +548,7 @@ private fun SceneEntry(settled: State<EchidnaRack.Params>, onPick: (EchidnaRackP
                             open = false
                         },
                     )
-                    if (index != RackScenes.all.lastIndex) WhaleRowDivider()
+                    if (index != scenes.lastIndex) WhaleRowDivider()
                 }
             }
         }
@@ -560,7 +578,7 @@ private fun SceneRow(preset: EchidnaRackPresets.Preset, selected: Boolean, onCli
                 color = if (selected) GlassPalette.PrimaryInk else GlassPalette.Ink,
                 fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
             )
-            if (preset.subtitle.isNotBlank()) Text(text = preset.subtitle, fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+            if (preset.subtitle.isNotBlank()) Text(text = RackScenes.line(preset), fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
         }
         if (selected) WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.PrimaryInk, size = 16.dp)
     }

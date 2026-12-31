@@ -32,6 +32,14 @@ class DenoiseControlTest {
         override fun saveLevel(level: DenoiseLevel) { this.level = level }
         override fun tailGate() = tail
         override fun saveTailGate(on: Boolean) { tail = on }
+        var speech = false
+        var share = 0f
+        val armed = AtomicInteger()
+        override fun speechOnly() = speech
+        override fun saveSpeechOnly(on: Boolean) { speech = on }
+        override fun ambient() = share
+        override fun saveAmbient(share: Float) { this.share = MicHabits.within(share) }
+        override fun armSpeechDetector() { armed.incrementAndGet() }
         override fun modelReady() = ready
         override fun download(onProgress: (Long, Long?) -> Unit): Boolean {
             downloads.incrementAndGet()
@@ -117,6 +125,25 @@ class DenoiseControlTest {
         assertTrue(control.fetch())
         assertEquals("还在下载时就已经关掉", listOf(DenoiseLevel.OFF to true), meanwhile)
         assertEquals("下完也不会自己开回来", DenoiseLevel.OFF to true, work.applied.last())
+    }
+
+    /** T-224：上次开着的，这次打开应用就照样显示开着，模型也在后台装好。 */
+    @Test fun speechOnlyAndAmbientComeBackWithTheApp() {
+        val work = Fake()
+        val first = control(work)
+        assertEquals("没开就不去装模型", 0, work.armed.get())
+        first.setSpeechOnly(true)
+        first.setAmbient(.08f)
+        assertEquals(1, work.armed.get())
+        val next = control(work)
+        assertTrue(next.state.value.speechOnly)
+        assertEquals(.08f, next.state.value.ambient, 0f)
+        assertEquals("重新打开应用就装好，不等开始变声", 2, work.armed.get())
+        next.setSpeechOnly(false)
+        assertFalse(work.speech || next.state.value.speechOnly)
+        assertEquals("关掉不用装", 2, work.armed.get())
+        next.setAmbient(9f)
+        assertEquals("显示的就是真正存下的", MicHabits.AMBIENT_MOST, next.state.value.ambient, 0f)
     }
 
     @Test fun theTailGateSwitchIsSaved() {

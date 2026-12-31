@@ -56,7 +56,7 @@ class RackPanelDeAiTest {
         for (again in listOf("机架已旁路", "直通旁路中", "模块开启", "\"已启用 \$", "点击展开")) assertFalse("不再重复：$again", rack.contains(again) || cards.contains(again))
         assertFalse("静态刻度不再用等宽字体", Regex("Text\\(\"(20Hz|2kHz)\"[^\\n]*FontFamily\\.Monospace").containsMatchIn(rack))
         assertFalse(source("AudioExperiencePanel.kt").contains("系统播放器联动需用户在系统设置中授权通知访问"))
-        for (wired in listOf("AudioMixBus.loadVadModel(vadModel)", "control.choose(DenoiseLevel.entries[it])", "AudioMixBus.ambient.percent = it")) {
+        for (wired in listOf("control::setSpeechOnly", "control.choose(DenoiseLevel.entries[it])", "control::setAmbient")) {
             assertTrue("真实接线仍在：$wired", (source("AudioExperiencePanel.kt") + rack).contains(wired))
         }
     }

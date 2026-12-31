@@ -39,8 +39,8 @@ class SettingsVisualGuardTest {
         assertTrue(settings.contains("verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp)"))
         assertFalse("不再残留 10dp 分组魔法间距", settings.contains("Column(verticalArrangement = Arrangement.spacedBy(10.dp))"))
         assertFalse("卡片不再残留 16dp 魔法内边距", Regex("glassMaterialCard\\([^)]*\\)\\s*\\.padding\\(horizontal = 16\\.dp").containsMatchIn(settings))
-        // 高级区并成一列后，四边共用一个内边距，少写两次。
-        assertTrue(Regex("SettingsGeometry\\.CARD_PADDING_DP").findAll(settings).count() >= 7)
+        // 设备信息并进「关于」、开发者选项共用一个留白以后，写内边距的地方只剩这几处。
+        assertTrue(Regex("SettingsGeometry\\.CARD_PADDING_DP").findAll(settings).count() >= 5)
     }
 
     @Test fun everyClickableExposesRoleAndTouchTarget() {
@@ -83,7 +83,7 @@ class SettingsVisualGuardTest {
             "onPick = themeStore::setAccent", "onReset = { themeStore.setAccent(Color.Transparent.toArgb()) }", "themeStore::setOverlay", "themeStore.removePhoto()", "IslandOverlayService.setEnabled(settingsContext, true)",
             "VolumeKeyTransportController.status.collectAsStateWithLifecycle()", "VolumeKeyTransportController.setExpandKey(settingsContext, picked)",
             "IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)", "IslandOverlayService.setAutoHideInApp(settingsContext, enabled)", "vm.purgeRetainedSharedTransactions()",
-            "RomKeepAliveCard(settingsContext)", "InferenceScheduleSwitches()", "LiveTail19Switch(vm)", "AcousticTuningSwitches()", "onOpenDebug()", "vm::setTelemetryEnabled", "UpdateRow(vm)", "PREF_GITHUB_CATALOG",
+            "RomKeepAliveRow(settingsContext)", "vm::openOtherAppsGuide", "InferenceScheduleSwitches()", "LiveTail19Switch(vm)", "AcousticTuningSwitches()", "onOpenDebug()", "vm::setTelemetryEnabled", "UpdateRow(vm)", "PREF_GITHUB_CATALOG",
         )) assertTrue("设置页缺少 $wired", settings.contains(wired))
     }
 }

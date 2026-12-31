@@ -53,8 +53,18 @@ class SettingsDiagnosticsDevModeTest {
         val fold = settings.indexOf("expanded = developerUnlocked,", label)
         assertTrue("先是折叠头", label >= 0 && fold > label)
         val dev = settings.substring(fold)
-        assertEquals("里面的东西都在展开之后才渲染", 2, Regex("if \\(developerUnlocked\\)").findAll(dev.substringBefore("private fun WorkshopRow(")).count())
-        assertTrue(dev.indexOf("LatencyRow(latencyMs") > dev.indexOf("if (developerUnlocked) {") && dev.indexOf("InferenceScheduleSwitches()") > dev.indexOf("if (developerUnlocked) Column("))
+        val opened = dev.indexOf("if (developerUnlocked) {")
+        // 四组按 DeveloperGroups 的次序摆，每样东西都在自己那一组里，点开那一组才渲染。
+        val groups = DeveloperGroups.Group.entries.map { dev.indexOf("DeveloperFold(DeveloperGroups.Group.${it.name}, ") }
+        assertTrue("都在展开之后：$groups", opened >= 0 && groups.first() > opened && groups == groups.sorted())
+        val bodies = groups.mapIndexed { i, at -> dev.substring(at, groups.getOrNull(i + 1) ?: dev.indexOf("private fun DeveloperFold(")) }
+        val belongs = listOf(
+            listOf("AllFilesRow(settingsContext)", "LatencyRow(latencyMs", "SettingsSection(\"引擎状态\")", "G0BenchBlock(vm)", "onOpenDebug()"),
+            listOf("SettingsSection(\"音高算法\")", "SettingsSection(\"接缝处理\")", "SettingsSection(\"可选资源\")", "SettingsSection(\"NPU 加速\")", "LiveTail19Switch(vm)", "PREF_GITHUB_CATALOG"),
+            listOf("InferenceScheduleSwitches()"),
+            listOf("AcousticTuningSwitches()", "ComfortZoneSwitches(vm)"),
+        )
+        belongs.forEachIndexed { i, parts -> for (part in parts) assertEquals("$part 只在第 ${i + 1} 组", listOf(i), bodies.indices.filter { part in bodies[it] }) }
         for (kept in listOf("PREF_GITHUB_CATALOG", "GitHubModelSource.fromRawCatalogUrl(", "GitHubModelSource.fromRepository(",
             "ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL", "DeveloperSourceInput(")) {
             assertTrue("开发者选项缺少 $kept", dev.contains(kept))
@@ -68,12 +78,15 @@ class SettingsDiagnosticsDevModeTest {
     fun rawReadoutsAreForDevelopersOnly() {
         val diag = settings.substringAfter("SectionLabel2(\"诊断\")").substringBefore("SectionLabel2(\"关于\")")
         assertTrue(diag.contains("if (developerUnlocked) LaunchedEffect(telemetryEnabled, lifecycleOwner) {"))
-        val lines = diag.substringAfter("WhaleGroupBlock(last = true) {").substringBefore("Row(horizontalArrangement")
+        val lines = diag.substringAfter("WhaleGroupBlock {").substringBefore("ReportUploadBlock(vm)")
         assertTrue(lines.trimStart().startsWith("if (developerUnlocked) {"))
         assertTrue(lines.contains("LiveLine({ audioTelemetryLine }") && lines.contains("LiveLine({ uiTelemetryLine })"))
         assertTrue(settings.substringAfter("SectionLabel2(\"开发者选项\")").contains("SettingsSection(\"引擎状态\") {"))
         assertTrue(settings.contains("while (halActive && developerUnlocked) {"))
         assertTrue("分享报告人人都能用", diag.substringAfter("text = \"分享诊断报告\",").substringBefore("text = \"清空记录\",").contains("RvcDiagnostics.exportTelemetryMarkdown(settingsContext, report)"))
+        val folded = diag.substringAfter("visible = reportMoreOpen,")
+        assertTrue("开关和上传一直看得见", listOf("vm::setTelemetryEnabled", "ReportUploadBlock(vm)").all { it in diag && it !in folded })
+        assertTrue("其余的收在「其他」里", listOf("ReportKeepRow(vm)", "text = \"分享诊断报告\",", "text = \"清空记录\",").all { it in folded })
     }
 
     @Test

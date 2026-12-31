@@ -25,13 +25,15 @@ enum class DenoiseLevel(val pref: String, val label: String) {
 
 enum class DenoiseModel { UNKNOWN, MISSING, READY }
 
-/** 界面要看的全部：选了哪一档、AI 模型在不在、下到哪了（null = 没在下）、尾音收口开没开、AI 是不是因为手机热先歇着。 */
+/** 界面要看的全部：选了哪一档、AI 模型在不在、下到哪了（null = 没在下）、尾音收口、人声检测和环境音各是什么样、AI 是不是因为手机热先歇着。 */
 data class DenoiseState(
     val level: DenoiseLevel,
     val tailGate: Boolean = true,
     val model: DenoiseModel = DenoiseModel.UNKNOWN,
     val percent: Int? = null,
     val resting: Boolean = false,
+    val speechOnly: Boolean = false,
+    val ambient: Float = 0f,
 ) {
     val offersDownload: Boolean get() = level == DenoiseLevel.AI && model == DenoiseModel.MISSING
 
@@ -46,6 +48,21 @@ data class DenoiseState(
             resting -> "手机有点热，先用轻度；凉下来自动换回 AI"
             else -> "键盘、风扇声也能压住，比轻度多 $AI_EXTRA_MS 毫秒延迟"
         }
+    }
+
+    /** 环境音就是被降噪去掉的那部分，关掉降噪就没有可留的。 */
+    val keepsAmbient: Boolean get() = level != DenoiseLevel.OFF
+
+    val ambientText: String get() = if (ambient > 0f) "${(ambient * 100f).roundToInt()}%" else "关"
+
+    /** 「更多」收着的时候也看得见里面开了什么；没在起作用的不算。 */
+    fun folded(): String {
+        val on = listOfNotNull(
+            "尾音收口".takeIf { tailGate },
+            "人声检测".takeIf { speechOnly },
+            "环境音 $ambientText".takeIf { ambient > 0f && keepsAmbient },
+        )
+        return if (on.isEmpty()) "尾音收口、人声检测、环境音，都关着" else "开着：${on.joinToString("、")}"
     }
 
     companion object {

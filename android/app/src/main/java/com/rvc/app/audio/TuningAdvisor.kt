@@ -99,7 +99,7 @@ internal object TuningAdvisor {
         val badge: String? = null,
     ) {
         LIVELY("活人感", "适合日常聊天，保留气声和轻重", "通用推荐"),
-        BRIGHT("清亮", "声道细一点，提亮的同时收住齿音"),
+        BRIGHT("偏亮", "声道细一点，提亮的同时收住齿音"),
         SINGING("唱歌", "只移整八度，跟伴奏不跑调；噪声门关掉，长音不断"),
     }
 

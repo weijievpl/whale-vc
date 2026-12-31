@@ -51,9 +51,9 @@ class VmicChannelDetailsTest {
     /** 没有 Root 照样能用，设置页就不摆一行「未获取」；开发者仍然看得到。 */
     @Test
     fun settingsMentionRootOnlyWhenThereIsSomethingToSay() {
-        val device = source("GlassSettingsScreen.kt").substringAfter("// ===== 4. 权限与设备").substringBefore("// ===== 4.1")
+        val device = source("GlassSettingsScreen.kt").substringAfter("// ===== 6. 关于与更新").substringBefore("// ===== 6.1")
         assertTrue(device.contains("val rooted = UserFacingLabels.hasRoot(rootType)"))
-        val row = device.substringAfter("if (rooted || developerUnlocked) {").substringBefore("\n                    }\n")
+        val row = device.substringAfter("if (rooted || developerUnlocked) {").substringBefore("\n                }\n")
         assertTrue(row.contains("label = \"Root 权限\",") && row.contains("statusOk = rooted,"))
         assertTrue("上一行知道自己是不是最后一行", device.substringAfter("label = \"处理器\",").substringBefore("if (rooted").contains("last = !rooted && !developerUnlocked,"))
     }

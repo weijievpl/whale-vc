@@ -251,6 +251,7 @@ class RackDeskTest {
         desk.restore()
         assertEquals(legacy.split(), desk.rack)
         assertEquals(RackSpot.VOICE, desk.view.value.undo?.spot)
+        assertEquals("撤销按钮就在「还原默认」那一行，「专业参数」收着也不用另摆", listOf(RackSpot.VOICE), RackSpot.entries.filterNot { it.inExpert })
         assertEquals(setOf("b"), phone.saved.keys)
         desk.undo()
         assertEquals(game, desk.rack)

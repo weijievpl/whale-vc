@@ -19,7 +19,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * 降噪档位与尾音收口的唯一管家（T-130）：存下选择、看 AI 模型在不在、下载，再交给总线生效。
+ * 降噪那张卡的唯一管家（T-130）：档位、尾音收口、人声检测和环境音都从这里存下、生效；也看 AI 模型在不在、下载它。
  * 机架卡片和「一键下载必备资源」用同一份，不会同时下两遍；换页、切段都不打断下载。
  */
 class DenoiseControl internal constructor(
@@ -32,6 +32,12 @@ class DenoiseControl internal constructor(
         fun saveLevel(level: DenoiseLevel)
         fun tailGate(): Boolean
         fun saveTailGate(on: Boolean)
+        fun speechOnly(): Boolean
+        fun saveSpeechOnly(on: Boolean)
+        fun ambient(): Float
+        fun saveAmbient(share: Float)
+        /** 开着人声检测就把它的模型装好。 */
+        fun armSpeechDetector()
         fun modelReady(): Boolean
         fun download(onProgress: (Long, Long?) -> Unit): Boolean
         /** 让存下来的档位生效。[retry] = 用户自己点的，AI 档这次就算之前没跑起来也再试一遍。 */
@@ -40,7 +46,9 @@ class DenoiseControl internal constructor(
 
     constructor(scope: CoroutineScope, core: RvcCore) : this(scope, CoreWork(core))
 
-    private val _state = MutableStateFlow(DenoiseState(work.level(), work.tailGate()))
+    private val _state = MutableStateFlow(
+        DenoiseState(work.level(), work.tailGate(), speechOnly = work.speechOnly(), ambient = work.ambient()),
+    )
     val state: StateFlow<DenoiseState> = _state.asStateFlow()
 
     /** 下载和换档各排各的队：不会同时下两遍，下载途中换档也不用等它下完。 */
@@ -49,6 +57,7 @@ class DenoiseControl internal constructor(
 
     init {
         scope.launch { fetching.withLock { checkModel() } }
+        if (_state.value.speechOnly) arm()
     }
 
     fun choose(level: DenoiseLevel) {
@@ -60,6 +69,23 @@ class DenoiseControl internal constructor(
     fun setTailGate(on: Boolean) {
         work.saveTailGate(on)
         _state.update { it.copy(tailGate = on) }
+    }
+
+    /** 人声检测：只在说话时开麦。 */
+    fun setSpeechOnly(on: Boolean) {
+        work.saveSpeechOnly(on)
+        _state.update { it.copy(speechOnly = on) }
+        if (on) arm()
+    }
+
+    /** 被降噪去掉的那部分留回来多少。 */
+    fun setAmbient(share: Float) {
+        work.saveAmbient(share)
+        _state.update { it.copy(ambient = work.ambient()) }
+    }
+
+    private fun arm() {
+        scope.launch { withContext(background) { work.armSpeechDetector() } }
     }
 
     fun download(onFailed: () -> Unit) {
@@ -102,6 +128,11 @@ class DenoiseControl internal constructor(
             core.prefs.edit().putBoolean(com.rvc.app.audio.TailGate.KEY, on).apply()
             AudioMixBus.tailGate.enabled = on
         }
+        override fun speechOnly() = core.micHabits.speechOnly()
+        override fun saveSpeechOnly(on: Boolean) = MicHabits.live.setSpeechOnly(core.micHabits, on)
+        override fun ambient() = core.micHabits.ambient()
+        override fun saveAmbient(share: Float) = MicHabits.live.setAmbient(core.micHabits, share)
+        override fun armSpeechDetector() = core.armSpeechDetector()
         override fun modelReady() = NativeModelStore().resolveGtcrn(core.filesDir) != null
         override fun download(onProgress: (Long, Long?) -> Unit) = GtcrnAssets.download(core.filesDir, onProgress) != null
         override fun activate(retry: Boolean) {

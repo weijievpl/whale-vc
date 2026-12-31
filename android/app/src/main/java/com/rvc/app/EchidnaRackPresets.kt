@@ -55,7 +55,7 @@ object EchidnaRackPresets {
     val all: List<Preset> = listOf(
         Preset(Id.BYPASS, "不加效果", EchidnaRack.Params(highpassOn = false), 1.00f, "关掉机架，只听音色本身"),
         Preset(
-            Id.M2F, "男变女 · 清亮",
+            Id.M2F, "男变女 · 通透",
             EchidnaRack.Params(
                 highpassOn = true, highpassHz = 110f,
                 eqOn = true, eqGains = listOf(-2f, -2f, 0f, 1.5f, 1f),
@@ -92,7 +92,7 @@ object EchidnaRackPresets {
             VoiceHint(0, 0, 0.15f, 0.20f, 1.00f),
         ),
         Preset(
-            Id.ANCHOR, "播音磁性",
+            Id.ANCHOR, "播音旁白",
             EchidnaRack.Params(
                 eqOn = true, eqGains = listOf(2f, 1f, -1f, 1f, 0.5f),
                 compOn = true, compThresholdDb = -22f, compRatio = 3f, compMakeupDb = 1.5f,
@@ -126,7 +126,7 @@ object EchidnaRackPresets {
             VoiceHint(5, 10, 0.30f, 0.33f, 1.00f),
         ),
         Preset(
-            Id.GAME_NOISE, "游戏抗噪",
+            Id.GAME_NOISE, "嘈杂环境",
             EchidnaRack.Params(gateOn = true, gateThresholdDb = -50f, gateReleaseMs = 220f, eqOn = true, eqGains = listOf(-3f, 0f, 1f, 1f, 0f), compOn = true, compThresholdDb = -28f, compRatio = 2.0f, compMakeupDb = 1f),
             1.58f,
             "不说话时压住键盘声和环境声",
