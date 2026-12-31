@@ -79,7 +79,7 @@ internal object AudioPanelTokens {
         // 【去 AI 味 G3】标题与说明只讲用户能感知的效果，不再写库名 / 采样率 / 回退策略。
         Card(AudioCardKey.SOUNDBOARD, "音效板", "点一下播放；变声时会混进你的声音里"),
         Card(AudioCardKey.DENOISE, "降噪与环境音", "压住底噪，说完话收干净，也能留一点环境音"),
-        Card(AudioCardKey.MY_PITCH, "我的音高", "录一次就够，换哪个音色都按它给建议。只记音高，不留录音"),
+        Card(AudioCardKey.MY_PITCH, "我的音高", "录一次就够，换哪个音色都按它给建议。只存统计数字，不留录音"),
         Card(AudioCardKey.VITALITY, "免夹嗓 · 语调活力", "用平常的声音说话。选一档会一起换起伏、共振峰和机架，关闭就还原"),
         Card(AudioCardKey.OWNER_GATE, "防串麦", "旁人说话时把他们压低"),
         Card(AudioCardKey.MINE_MORE, "更多", "参考音高、跟随音色音域、手选目标音高、导入参考音"),
