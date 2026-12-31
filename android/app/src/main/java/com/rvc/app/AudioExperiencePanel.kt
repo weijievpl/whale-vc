@@ -72,10 +72,14 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.rvc.app.audio.PitchAdvice
+import com.rvc.app.audio.ReferenceLook
 import com.rvc.app.audio.VitalityCurve
 import com.rvc.app.audio.VitalityPlan
 import com.rvc.app.audio.VitalityPreset
 import com.rvc.app.audio.VoiceprintCard
+import com.rvc.app.audio.ZoneLine
+import com.rvc.app.audio.ZoneReceipt
 import com.rvc.app.nativeengine.NativeModelStore
 import com.rvc.app.soundboard.SoundPadPlayer
 import com.rvc.app.soundboard.SoundPadPolicy
@@ -413,10 +417,14 @@ private fun CalibrationCard(
     val roleDir = roles.firstOrNull { it.modelId == currentRoleId }?.dir
     // 【声学 C1】个人声纹档案：只存统计量，录音不落盘；删除在录音机里。
     val voiceProfile = vm?.voiceProfile?.collectAsStateWithLifecycle()?.value
-    var roleProfile by remember(roleDir) { mutableStateOf(roleDir?.let { RoleReferenceProfiler.read(it) }) }
-    // 没有参考音、也没点过快捷档时不高亮任何一格，不假装已经选了「女声」。
-    var targetHz by remember(roleDir) { mutableStateOf(roleProfile?.trustedHz()) }
+    val fit = vm?.fit?.collectAsStateWithLifecycle()?.value?.takeIf { it.voice == currentRoleId }
+    val reference = fit?.reference?.usable(fit.weights)
+    // 没有参考音高、也没点过快捷档时不高亮任何一格，不假装已经选了「女声」。
+    var picked by remember(roleDir) { mutableStateOf<Int?>(null) }
+    val targetHz = picked ?: reference?.roundToInt()
     var recorderOpen by remember { mutableStateOf(false) }
+    // 打开这张卡时，真缺参考音高的音色补测一次；在变声、在下载的话先排着。
+    LaunchedEffect(vm, roleDir) { if (roleDir != null) vm?.measureCurrentIfMissing() }
     val referencePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && roleDir != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -424,8 +432,8 @@ private fun CalibrationCard(
                 val result = runCatching { RoleReferenceProfiler.analyzeAndSave(context, uri, context.filesDir, roleDir, uri.lastPathSegment ?: "参考素材") }
                 withContext(Dispatchers.Main) {
                     result.onSuccess { profile ->
-                        roleProfile = profile
-                        targetHz = profile.trustedHz()
+                        picked = null
+                        vm?.referenceImported()
                         onMessage("参考音已保存：${"%.0f".format(profile.refF0Hz)} Hz")
                     }.onFailure { onMessage("参考音提取失败：${PlainWords.why(it)}") }
                 }
@@ -437,15 +445,16 @@ private fun CalibrationCard(
             Text("我的个人声纹", fontSize = WhaleType.Body, color = GlassPalette.Ink, maxLines = 1)
             Text(VoiceprintCard.rangeLine(voiceProfile), fontSize = WhaleType.Caption, color = GlassPalette.Ink2, style = WhaleType.Tabular)
         }
+        if (vm != null) fit?.advice?.let { AdviceLines(vm, it) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // 【声学 C2】按个人声纹把移调对准模型参考音高（显式操作）。没有声纹时先只给「开始录制」。
+            // T-219：按个人声纹和参考音高，把音调、共振峰一起换成建议的。没有声纹时先只给「开始录制」。
             if (voiceProfile != null) {
                 WhaleButton(
-                    "按声纹贴合",
+                    "采用建议",
                     onClick = { vm?.applyProfileFitToCurrentModel() },
                     Modifier.weight(1f),
                     style = WhaleButtonStyle.PRIMARY,
-                    enabled = roleProfile != null,
+                    enabled = fit?.advice?.reachable == true,
                 )
             }
             WhaleButton(
@@ -458,21 +467,22 @@ private fun CalibrationCard(
         }
         val blocked = when {
             live -> "正在变声，停止后才能录声纹"
-            voiceProfile != null && roleProfile == null -> "先选下面的目标音高，或导入参考音，再贴合"
+            voiceProfile != null && fit?.pitched != false && reference == null -> "有了参考音高才能算建议：先测一下，或选下面的目标音高、导入参考音"
             else -> null
         }
         blocked?.let { Text(it, fontSize = WhaleType.Caption, color = GlassPalette.Ink2) }
+        if (vm != null && fit != null && roleDir != null) {
+            WhaleHairline()
+            ReferenceLines(vm, fit)
+            ZoneLines(vm, fit, live)
+        }
         vm?.let {
             WhaleHairline()
             VitalitySection(it, live, chosen = roleDir != null)
         }
         WhaleHairline()
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PanelLabel(
-                "目标音高",
-                roleProfile?.let { "这个音色的参考音 ${"%.0f".format(it.refF0Hz)} Hz" } ?: "这个音色还没有参考音（可选）",
-                Modifier.weight(1f),
-            )
+            PanelLabel("目标音高", "想变成多高的声音，点一格就移过去", Modifier.weight(1f))
             WhaleButton(
                 if (roleDir != null) "导入参考音" else "先选音色",
                 onClick = { referencePicker.launch(arrayOf("audio/*", "video/*")) },
@@ -483,9 +493,13 @@ private fun CalibrationCard(
         }
         TargetPitchRow(
             selectedHz = targetHz,
-            // 点了就真的生效：按个人声纹写入移调；模型没有参考音时记成「目标音域估算」。
-            onPick = { hz -> targetHz = hz; vm?.applyTargetRange(hz.toFloat())?.let { roleProfile = it } },
+            // 点了就真的生效：按个人声纹写入移调；还没有参考音高时，就把它记成「手选目标」。
+            onPick = { hz -> picked = hz; vm?.applyTargetRange(hz.toFloat()) },
         )
+        vm?.let {
+            WhaleHairline()
+            RecipeButtons(it, enabled = roleDir != null)
+        }
     }
     if (recorderOpen) CalibrationRecorderSheet(
         vm = vm,
@@ -493,6 +507,75 @@ private fun CalibrationCard(
         targetCenterHz = targetHz,
         onDismiss = { recorderOpen = false },
     )
+}
+
+/** T-219：「我 103 Hz → 模型 206 Hz · 建议 +12 半音 / 共振峰 +0.60」，和点了会换掉什么。 */
+@Composable
+private fun AdviceLines(vm: RvcViewModel, advice: PitchAdvice) {
+    // 建议说的是现在这一套要不要动，旋钮一动就重新比。
+    val key by vm.debugKey.collectAsStateWithLifecycle()
+    val formant by vm.debugFormant.collectAsStateWithLifecycle()
+    val auto = vm.autoFormant
+    val (used, takes) = remember(advice, key, formant, auto) { advice.inUse(vm.currentTuning(), auto) to vm.adviceTakesOver() }
+    Column(Modifier.semantics(mergeDescendants = true) { }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(advice.line, fontSize = WhaleType.Caption, color = GlassPalette.Ink, style = WhaleType.Tabular)
+        Text(
+            when {
+                used -> "正在用这一套"
+                advice.reachable && takes -> "${advice.note}；活力档自己的共振峰会换成建议的"
+                else -> advice.note
+            },
+            fontSize = WhaleType.Caption, color = GlassPalette.Ink2,
+        )
+    }
+}
+
+/** T-219：这个音色的参考音高是多少、哪里来的，测出来的用不用。 */
+@Composable
+private fun ReferenceLines(vm: RvcViewModel, fit: RvcViewModel.VoiceFit) {
+    val progress by vm.referenceProgress.collectAsStateWithLifecycle()
+    val look = ReferenceLook.of(fit.reference, fit.weights, fit.voice?.let { progress[it] }, fit.pitched)
+    StatusLine(look.title, look.note, look.action?.label) {
+        if (look.action == ReferenceLook.Action.USE) vm.useMeasuredReference() else vm.measureReference()
+    }
+}
+
+/** T-219：说话的起伏有没有收进这个音色顺口的那一段。变声时要等引擎说用上了，才写「已生效」。 */
+@Composable
+private fun ZoneLines(vm: RvcViewModel, fit: RvcViewModel.VoiceFit, live: Boolean) {
+    var receipt by remember { mutableStateOf<ZoneReceipt?>(null) }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(live, fit, owner) {
+        receipt = null
+        if (live) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                receipt = AppAudioPreview.zoneReceipt()
+                delay(RECEIPT_POLL_MS)
+            }
+        }
+    }
+    val line = ZoneLine.of(fit.zone, live, fit.sent, receipt)
+    StatusLine("跟随音色的音域", line.text, line.action?.label) {
+        when (line.action) {
+            ZoneLine.Action.FOLLOW -> vm.followZone(true)
+            ZoneLine.Action.RELEASE -> vm.followZone(false)
+            ZoneLine.Action.MEASURE -> vm.measureReference()
+            null -> Unit
+        }
+    }
+}
+
+private const val RECEIPT_POLL_MS = 500L
+
+@Composable
+private fun StatusLine(title: String, note: String?, action: String?, onAction: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontSize = WhaleType.Body, color = GlassPalette.Ink, style = WhaleType.Tabular)
+            note?.let { Text(it, fontSize = WhaleType.Caption, color = GlassPalette.Ink2, style = WhaleType.Tabular) }
+        }
+        action?.let { WhaleButton(it, onClick = onAction, tier = WhaleButtonTier.SMALL, style = WhaleButtonStyle.TONAL) }
+    }
 }
 
 /** T-217「免夹嗓 · 语调活力」：点一档就好；想细调再拖滑杆，拖到底等于关闭。 */
@@ -544,9 +627,6 @@ private fun VitalitySection(vm: RvcViewModel, live: Boolean, chosen: Boolean) {
 }
 
 private val VITALITY_TABS = listOf("关闭") + VitalityPreset.entries.map { it.title }
-
-/** 可信范围内的参考音高取整；超出范围当作没有。 */
-private fun RoleReferenceProfiler.Profile.trustedHz(): Int? = refF0Hz.takeIf { it in 70f..500f }?.roundToInt()
 
 /** 目标音高快捷档：四格连成一条，与全站分段控件同一套槽与滑块；没选中任何一档时只有槽。 */
 @Composable

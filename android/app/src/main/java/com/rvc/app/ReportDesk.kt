@@ -76,6 +76,11 @@ internal object ReportFiles {
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
         true
     }.getOrDefault(false)
+
+    /** 剪贴板里的字。只在用户点了「粘贴」时叫；不是字的（图片、文件）返回 null。 */
+    fun pasted(context: Context): String? = runCatching {
+        context.getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+    }.getOrNull()
 }
 
 /** 「保存到下载目录」和「一键复制全文」。 */

@@ -92,7 +92,7 @@ class RoleReferenceProfilerTest {
             file.writeText(json.toString())
             RoleReferenceProfiler.writeCatalogReference(dir, 210f)
             val saved = org.json.JSONObject(file.readText())
-            assertEquals(210.0, saved.getDouble("refF0Hz"), 0.0)
+            assertEquals("自己导入的参考音，目录标的盖不过", 180.0, saved.getDouble("refF0Hz"), 0.0)
             assertEquals("preserve-me", saved.getString("extension"))
             assertEquals(initial.spectralBands5, RoleReferenceProfiler.read(dir)!!.spectralBands5)
         } finally { dir.deleteRecursively() }

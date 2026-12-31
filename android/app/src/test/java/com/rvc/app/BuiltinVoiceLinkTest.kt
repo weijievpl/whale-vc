@@ -124,7 +124,7 @@ class BuiltinVoiceLinkTest {
         assertTrue(screen.contains("top = topClearance,"))
         val vm = src("RvcViewModel.kt")
         val link = vm.substringAfter("fun linkBuiltinCatalog(").substringBefore("\n    }\n")
-        assertTrue("回填不覆盖用户提取的参考音", link.contains("if (ref != null && RoleReferenceProfiler.read(role.dir) == null)"))
+        assertTrue("回填走会让着用户的那个入口，见 RoleReferenceStoreTest", link.contains("RoleReferenceProfiler.writeCatalogReference(role.dir, ref)"))
         assertTrue(link.contains("roleMetaStore.seedTagsIfEmpty(role.modelId, entry.tags)"))
         assertTrue(src("GitHubVoiceCatalogClient.kt").contains("useCaches = false"))
     }

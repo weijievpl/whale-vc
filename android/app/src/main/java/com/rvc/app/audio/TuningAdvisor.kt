@@ -92,8 +92,13 @@ internal object TuningAdvisor {
         }
     }
 
-    enum class Flavor(val title: String, val note: String) {
-        LIVELY("活人感", "气声和轻重都跟着你，音色贴得松一点"),
+    enum class Flavor(
+        val title: String,
+        val note: String,
+        /** 名字旁边的标记：不知道选哪个就选它。 */
+        val badge: String? = null,
+    ) {
+        LIVELY("活人感", "适合日常聊天，保留气声和轻重", "通用推荐"),
         BRIGHT("清亮", "声道细一点，提亮的同时收住齿音"),
         SINGING("唱歌", "只移整八度，跟伴奏不跑调；噪声门关掉，长音不断"),
     }

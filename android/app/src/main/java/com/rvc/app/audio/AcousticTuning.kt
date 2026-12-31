@@ -36,6 +36,9 @@ object AcousticTuning {
     /** C2：对数域音域软映射（角色模型锁舒适区）。 */
     const val KEY_RANGE_MAP = "acoustic_range_map"
 
+    /** T-219：手机测出来的参考音高，把握大的直接采用（默认关：只给用户看，点了「使用」才算数）。 */
+    const val KEY_REFERENCE_AUTO = "acoustic_reference_auto"
+
     /** C3：在音色自己的共振峰滑杆之外，再按移调自动补偿（默认关）。 */
     const val KEY_FORMANT_SHIFT = "acoustic_formant_shift"
 

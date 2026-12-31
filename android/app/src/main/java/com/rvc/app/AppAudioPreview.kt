@@ -402,6 +402,9 @@ object AppAudioPreview {
     fun updateNativeRoleRange(range: com.rvc.app.audio.RoleRange): Boolean =
         activeNativeEngine?.takeIf { it.running }?.updateRoleRange(range) ?: false
 
+    /** T-219：引擎真正用上的音域是哪一份；没在变声返回 null。 */
+    internal fun zoneReceipt(): com.rvc.app.audio.ZoneReceipt? = activeNativeEngine?.zoneReceipt()
+
     /**
      * 滑块实时生效（PR-D2a / P2-13）：把全部音色参数作为一份不可变快照交给正在运行的原生引擎，
      * 下一块开始生效，不重启试听。[roleDir] 是这组参数所属的角色：它还在加载时随它一起生效。

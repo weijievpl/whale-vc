@@ -68,6 +68,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.rvc.app.audio.RecipeLook
 import com.rvc.app.rack.AirTouch
 import com.rvc.app.rack.CompareDesk
 import com.rvc.app.rack.LiveRack
@@ -142,6 +143,10 @@ internal fun RackHeadCard(vm: RvcViewModel, name: String?, settled: State<Echidn
         slow = vm.rackFellBack()
         onPauseOrDispose { desk.leave() }
     }
+    // T-219：看配方的时候不比了：分享和对照说的都是真正在用的那一套。
+    val recipes by vm.recipes.look.collectAsStateWithLifecycle()
+    val reading = recipes.page != RecipeLook.Page.CLOSED
+    LaunchedEffect(desk, reading) { if (reading) desk.leave() }
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(desk, owner) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {

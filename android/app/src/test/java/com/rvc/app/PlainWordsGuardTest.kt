@@ -43,6 +43,8 @@ class PlainWordsGuardTest {
             "BusHomeCards.kt", "BusHomeCopy.kt", "BusStatusProjection.kt", "MicCheck.kt", "GlassMicroCapsule.kt", "GlassPageHeader.kt", "GlassRackScreen.kt",
             "GlassReplayCard.kt", "RackGuide.kt", "RackLayout.kt", "RackProCards.kt", "EqCanvas.kt", "rack/RackPresets.kt", "rack/AirTouch.kt", "rack/RackDesk.kt", "rack/CompareDesk.kt", "rack/RackKnobs.kt", "RollingReplay.kt", "SelfTestReport.kt", "ShizukuSelfTestPolicy.kt",
             "VmicSelfTestPolicy.kt", "VoiceDial.kt", "audio/CalibrationPrompter.kt", "audio/RecorderSheetModel.kt", "audio/TuningAdvisor.kt", "audio/VitalityDesk.kt",
+            "RecipeSheet.kt", "audio/RecipeDesk.kt", "audio/RecipeCode.kt", "audio/ReferenceDesk.kt", "audio/ReferenceProbe.kt", "audio/ComfortZone.kt",
+            "nativeengine/ReferenceProbeDevice.kt", "rack/PostRack.kt",
             // 设置页的零件；页面本身见 settingsKeepJargonForDevelopers
             "AccentBar.kt", "EngineSettingsCopy.kt", "MaterialTierPolicy.kt", "RomAdaptationHelper.kt", "SettingsLayout.kt", "ThemeSceneCards.kt",
             // 音色、工坊、弹窗与「听自己的变声」

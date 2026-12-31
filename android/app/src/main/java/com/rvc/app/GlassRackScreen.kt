@@ -133,6 +133,7 @@ fun GlassRackScreen(
             GlassEntrance(1) { RackPresetCards(settled, hand) }
             GlassEntrance(2) { AirTouchCard(settled, hand) }
             if (name != null) GlassEntrance(2) { RackMemoryCard(vm, name, view, hand) }
+            if (name != null) GlassEntrance(2) { RecipeCard(vm) }
             GlassEntrance(3) { RackExpertCard(view, settled, hand, expertExpanded) { expertExpanded = !expertExpanded } }
             GlassEntrance(3) { SceneEntry(settled) { vm.applyScenePreset(it) } }
         }
@@ -140,6 +141,7 @@ fun GlassRackScreen(
         // （玻璃套玻璃会把两层半透明叠成一片灰雾，正是本轮要消灭的"脏"观感）。
         GlassEntrance(5) { AudioExperiencePanel(live=halActive,vm=vm,cards=RackSegments.panelCards(segment)) }
     }
+    RecipeSheet(vm)
 }
 
 /** 专业参数：默认收着。顺序就是声音走过的顺序，收麦那一头所有音色共用，变声以后的跟着音色走。 */

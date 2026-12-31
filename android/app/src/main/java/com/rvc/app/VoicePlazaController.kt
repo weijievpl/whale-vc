@@ -72,6 +72,9 @@ object VoicePlazaController {
     private val _state = MutableStateFlow(PlazaState())
     val state: StateFlow<PlazaState> = _state.asStateFlow()
 
+    /** 正在装一个：别的要跑模型的事先让一让。 */
+    fun installing(): Boolean = _state.value.activeImport != null
+
     fun consumeLastInstalledRole(roleId: String) {
         _state.update { cur ->
             val at = cur.installed.indexOfFirst { it.roleId == roleId }

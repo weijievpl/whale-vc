@@ -102,18 +102,11 @@ class ModelVoiceCardTest {
         val auto = restore.indexOf("ModelVoiceCard.autoPitch(_voiceProfile.value, roleRefF0(mid))")
         assertTrue("已保存移调时直接返回，自动移调绝不覆盖手动值", saved in 0 until auto)
         assertTrue("用户手动预设优先于自动移调", restore.contains("val auto = if (preset.source == \"user\") null else"))
-        val session = vm.substringAfter("private fun updateRangeSession(").substringBefore("\n    }\n")
-        assertTrue(session.contains("val config = comfortZone(mid, ref, tagsOverride)"))
-        val zone = vm.substringAfter("private fun comfortZone(").substringBefore("\n    }\n")
-        assertTrue(zone.contains("return if (lock && profile != null && ref != null)") && zone.contains(".lockComfortZone"))
         val engine = src("nativeengine/NativeRvcEngine.kt")
         val feature = engine.substringAfter("fun submitHop(").substringAfter("featExec.execute {").substringBefore("synExec.execute {")
         val map = feature.indexOf("com.rvc.app.audio.PitchRangeMapper.apply(f0, T, rangeConfig, params.pitchShift)")
         assertTrue("在 F0 后处理之后、protect 与 f0ToPitch 之前", map > feature.indexOf("f0Refiner.refine(") &&
             map < feature.indexOf("NativeProtect.applyFlat(") && map < feature.indexOf("Rmvpe.f0ToPitch(f0"))
-        val fit = src("AudioExperiencePanel.kt").replace("\r\n", "\n").substringAfter("\"按声纹贴合\",").substringBefore("\n                )")
-        assertTrue("贴合是卡片里的主按钮，没有参考音高时置灰", fit.contains("onClick = { vm?.applyProfileFitToCurrentModel() },") &&
-            fit.contains("style = WhaleButtonStyle.PRIMARY,") && fit.contains("enabled = roleProfile != null,"))
         assertTrue(src("GlassSettingsScreen.kt").contains("AcousticTuning.KEY_RANGE_MAP, on"))
         assertFalse("引擎侧不直接读声纹偏好（由 ViewModel 维护会话配置）", engine.contains("VoiceProfile.PREF_KEY"))
     }

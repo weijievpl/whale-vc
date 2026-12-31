@@ -193,6 +193,13 @@ class TuningAdvisorTest {
         assertEquals("门关着也记下算好的门限", -32f, singing.rack.gateThresholdDb, 0f)
     }
 
+    /** 「通用推荐」只贴在一个上，而且它绝不顺手打开活力。 */
+    @Test fun oneFlavorIsTheOneToPickWhenUnsure() {
+        val badged = Flavor.entries.filter { it.badge != null }
+        assertEquals(listOf(Flavor.LIVELY to "通用推荐"), badged.map { it to it.badge })
+        assertNull(advise(98f, 210f).tunings.getValue(Flavor.LIVELY).vitality)
+    }
+
     /** 随便什么人配什么模型，给出来的数都落在滑杆里、机架不会过载。 */
     @Test fun everySuggestionStaysInsideTheSliders() {
         for (kind in ModelVoiceCard.Kind.entries) for (user in listOf(70f, 98f, 140f, 220f, 400f)) for (target in listOf(100f, 160f, 210f, 300f)) {

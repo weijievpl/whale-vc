@@ -134,6 +134,8 @@ internal fun CalibrationRecorderSheet(
     /** 这份建议是替哪个音色算的；换了音色就不能再套。 */
     var advisedRole by remember { mutableStateOf<String?>(null) }
     var applied by remember { mutableStateOf<TuningAdvisor.Flavor?>(null) }
+    // T-219：活力会放大起伏，唱歌的音程就不准了。先说清楚，要不要关由用户定。
+    val lifted = vm?.vitalityLook?.collectAsStateWithLifecycle()?.value?.let { it.pitched && it.strength > 0 } == true
     /** 套用之前的整套参数，连试几种也只记最早那份。 */
     var before by remember { mutableStateOf<Tuning?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
@@ -348,6 +350,12 @@ internal fun CalibrationRecorderSheet(
                 applied = applied,
                 status = status,
                 canUndo = before != null,
+                onFlatten = if (!lifted || vm == null) null else {
+                    {
+                        vm.pickVitality(null)
+                        status = "语调活力已关闭，旋律按你唱的来"
+                    }
+                },
                 onApply = ::applyFlavor,
                 onUndo = ::undoFlavor,
                 onRedo = { stage = RecorderStage.READY; startRecording() },
@@ -629,6 +637,8 @@ private fun RecorderResultPane(
     applied: TuningAdvisor.Flavor?,
     status: String?,
     canUndo: Boolean,
+    /** 唱歌时关掉语调活力；null = 用不着关。 */
+    onFlatten: (() -> Unit)?,
     onApply: (TuningAdvisor.Flavor, Tuning) -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
@@ -650,6 +660,10 @@ private fun RecorderResultPane(
             for ((flavor, tuning) in advice.tunings) FlavorRow(flavor, tuning, selected = flavor == applied) { onApply(flavor, tuning) }
         }
         status?.let { Text(it, color = GlassPalette.Ink2, fontSize = WhaleType.Caption, textAlign = TextAlign.Center) }
+        if (onFlatten != null) {
+            Text("语调活力开着：选「唱歌」会改变旋律的音程，先关掉它", Modifier.fillMaxWidth(), color = GlassPalette.Ink2, fontSize = WhaleType.Caption, textAlign = TextAlign.Center)
+            GlassMicroCapsule(text = "关掉语调活力", onClick = onFlatten)
+        }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (canUndo) GlassMicroCapsule(text = "撤回", onClick = onUndo, modifier = Modifier.weight(1f))
             GlassMicroCapsule(text = "重新录", onClick = onRedo, modifier = Modifier.weight(1f))
@@ -676,13 +690,17 @@ private fun FlavorRow(flavor: TuningAdvisor.Flavor, tuning: Tuning, selected: Bo
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                flavor.title,
-                color = if (selected) GlassPalette.PrimaryInk else GlassPalette.Ink,
-                fontSize = WhaleType.Body,
-                fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
-            )
+        // 名字、标记和说明一口气读完：「活人感，通用推荐，……」。
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    flavor.title,
+                    color = if (selected) GlassPalette.PrimaryInk else GlassPalette.Ink,
+                    fontSize = WhaleType.Body,
+                    fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
+                )
+                flavor.badge?.let { Text(it, color = GlassPalette.PrimaryInk, fontSize = WhaleType.Micro) }
+            }
             Text(tuning.line(), color = GlassPalette.Ink, fontSize = WhaleType.Caption, style = WhaleType.Tabular)
             Text(flavor.note, color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
         }

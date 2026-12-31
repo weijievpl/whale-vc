@@ -66,7 +66,7 @@ class CalibrationPrompterTest {
         val panel = src("AudioExperiencePanel.kt")
         val card = panel.substringAfter("private fun CalibrationCard(").substringBefore("\n}\n")
         val mine = card.indexOf("Text(\"我的个人声纹\"")
-        val reference = card.indexOf("\"这个音色还没有参考音（可选）\"")
+        val reference = card.indexOf("ReferenceLines(vm, fit)")
         assertTrue("先我的声纹，再极简一行参考音", mine in 0 until reference)
         assertTrue("主按钮打开录音机", card.indexOf("onClick = { recorderOpen = true }") in mine until reference)
         assertTrue(card.contains("VoiceprintCard.primaryLabel(voiceProfile)"))

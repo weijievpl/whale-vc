@@ -65,7 +65,7 @@ class HotSwapLiveParamsTest {
 
         val engine = src("nativeengine/NativeRvcEngine.kt")
         val request = engine.substringAfter("fun requestRoleHotSwap(").substringBefore("\n    }\n")
-        assertTrue("新角色的取值写进待生效的那一格", request.contains("voice = voiceBoard.request(roleKey, params, range),"))
+        assertTrue("新角色的取值写进待生效的那一格", request.contains("voice = voiceBoard.request(roleKey, params, range, weightsOf(targetRoleDir)),"))
         val load = engine.substringAfter("private fun loadGeneratorSession(").substringBefore("private fun ensureHotSwapCurrent(")
         assertTrue("快照跟着新生成器会话走", load.contains("voice = voice, serial = generatorSerial.incrementAndGet(),"))
         val apply = engine.substringAfter("private fun applyGeneratorSession(").substringBefore("\n    }\n")

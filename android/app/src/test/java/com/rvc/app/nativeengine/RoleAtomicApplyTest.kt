@@ -94,11 +94,11 @@ class RoleAtomicApplyTest {
         val apply = engine.substringAfter("private fun applyGeneratorSession(").substringBefore("\n    }\n")
         assertTrue("与生成器同一切换点发布", apply.indexOf("activeGenerator = candidate") in 0 until apply.indexOf("voiceBoard.activate(candidate.voice)"))
         assertTrue("只更新快照所属的角色", engine.contains("fun updateRoleRange(range: com.rvc.app.audio.RoleRange): Boolean = running && voiceBoard.updateRange(range)"))
-        assertTrue("冷启动同一口径", engine.contains("LiveVoiceParams.from(config), config.roleRange,\n            runCatching { com.rvc.app.RoleReferenceProfiler.read(config.roleDir)?.refF0Hz }.getOrNull(),"))
+        assertTrue("冷启动同一口径", engine.contains("LiveVoiceParams.from(config), config.roleRange,\n            com.rvc.app.RoleReferenceStore.read(config.roleDir).usable(weightsOf(config.roleDir)), weightsOf(config.roleDir),"))
         assertTrue("C2 生效时 D1 不叠软拐点", engine.contains("if (driver != null && rangeConfig == null) driver.applyPitch(f0)"))
         val vm = src("RvcViewModel.kt")
         val range = vm.substringAfter("private fun updateRangeSession(").substringBefore("\n    }\n")
-        assertTrue("快照标明所属角色与声纹", range.contains("PitchRangeSession.publish(currentRoleDir(), config, ref, profile?.encode(), profile?.f0P50)"))
+        assertTrue("快照标明所属角色与声纹", range.contains("currentRoleDir(), zone.config, ref, profile?.encode(), profile?.f0P50, known.digest.takeIf { known.fits(weights) },"))
         assertTrue("参考 / 声纹变了即时换驱动", range.contains("AppAudioPreview.updateNativeRoleRange(range)"))
         for (entry in listOf("AppAudioPreview.kt" to "roleRange = com.rvc.app.audio.PitchRangeSession.forRole(selectedRoleDir),",
             "OfflineAudioConverter.kt" to "roleRange = com.rvc.app.audio.PitchRangeSession.forRole(roleDir),")) {
