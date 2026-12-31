@@ -32,7 +32,8 @@ class OwnerGateDeskTest {
     private val alive = AtomicInteger()
     private val most = AtomicInteger()
     private val nets = java.util.concurrent.CopyOnWriteArrayList<GateKit.Net>()
-    @Volatile private var likeness = 0.95f
+    /** 录的时候是 1：存下来的就是第一个方向，之后说多像就是多像。 */
+    @Volatile private var likeness = 1f
     @Volatile private var openFails = false
 
     private fun desk(centre: Float = 0.32f) = OwnerGateDesk(

@@ -218,7 +218,7 @@ class RoomToneGateTest {
         val heard = feature.indexOf("val roomOnly = acoustic.roomGate && roomGate?.hear(win48, adv) == true")
         assertTrue("安静块也要听", heard in 0 until feature.indexOf("if (decision == NativeSpeechGate.Decision.QUIET || zeroTail) {"))
         val skip = feature.substringAfter("if (roomOnly) {").substringBefore("return@execute")
-        for (part in listOf("gated++\n", "gatedRoom++\n", "f0Refiner.invalidate()\n", "AudioTimelineTelemetry.GATE_ROOM)\n")) assertTrue(part, skip.contains(part))
+        for (part in listOf("gated++\n", "gatedRoom++\n", "f0Refiner.invalidate()\n", "AudioTimelineTelemetry.GATE_ROOM, heardTo)\n")) assertTrue(part, skip.contains(part))
         for (model in listOf("decimator.process(", "acquireActiveGeneratorLease()", "runF0(", "runHubert(")) {
             val at = feature.indexOf(model)
             assertTrue("$model 在跳过之后", at > feature.indexOf("if (roomOnly) {"))

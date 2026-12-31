@@ -115,7 +115,12 @@ internal fun OwnerGateSheet(vm: RvcViewModel, live: Boolean, onDismiss: () -> Un
     val progress = remember { mutableFloatStateOf(0f) }
     val busy = stage != EnrollStage.IDLE
 
-    LaunchedEffect(downloading) { if (!downloading) withContext(Dispatchers.IO) { desk.refresh() } }
+    /** 文件和声纹看过一遍没有：没看完之前不说「先下载」，免得装好了的也闪一下。 */
+    var checked by remember { mutableStateOf(false) }
+    LaunchedEffect(downloading) {
+        if (!downloading) withContext(Dispatchers.IO) { desk.refresh() }
+        checked = true
+    }
     LaunchedEffect(view.on, live) {
         while (true) {
             look = desk.look()
@@ -252,12 +257,12 @@ internal fun OwnerGateSheet(vm: RvcViewModel, live: Boolean, onDismiss: () -> Un
                 }
             }
         }
-        if (!view.modelReady) DownloadGroup(vm, downloading)
+        if (checked && !view.modelReady) DownloadGroup(vm, downloading)
         WhaleGroup(header = "我的声音") {
             WhaleGroupBlock(last = true) {
                 if (busy) EnrollProgress(stage, progress)
                 else Text(
-                    message ?: OwnerGateCopy.enrolled(view, live),
+                    message ?: if (checked) OwnerGateCopy.enrolled(view, live) else "正在检查…",
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     fontSize = WhaleType.Callout, color = GlassPalette.Ink2,
                 )
