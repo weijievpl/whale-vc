@@ -306,7 +306,12 @@ class RecipeDeskTest {
         val app = Phone().app(a)
         app.reach = RecipeReach(autoFormant = true)
         app.turn { it.copy(pitch = 12, formant = 0.1f) }
-        val heard = 0.1f + FormantShifter.autoShiftSt(12f)
+        app.desk.share()
+        assertNull("加起来 +3.1，配方只写得到 ±2：不悄悄收回来", app.look.code)
+        assertTrue(app.look.said!!, "自动补偿" in app.look.said!!)
+        app.turn { it.copy(pitch = 5) }
+        val heard = 0.1f + FormantShifter.autoShiftSt(5f)
+        assertEquals(1.6f, heard, 1e-6f)
         app.desk.share()
         val code = app.look.code!!
         val to = Phone().app(b)

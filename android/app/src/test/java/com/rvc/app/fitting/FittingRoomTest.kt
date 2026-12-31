@@ -353,7 +353,7 @@ class FittingRoomTest {
         val adopt = vm.substringAfter("internal fun adopt(").substringBefore("\n    }\n")
         for (key in listOf("saved(\"key\")", "saved(\"prot\")", "ledger.load(voice,", "VoiceParamText.INDEX_RATE_KEY", "VoiceParamText.RMS_MIX_KEY")) assertTrue("起步看 $key", look.contains(key))
         for (value in listOf("_debugKey.value = look.pitch", "_debugFormant.value", "_debugIdx.value", "_debugProt.value", "_debugRms.value", "persistParams()")) assertTrue("选用时记下 $value", adopt.contains(value))
-        assertEquals("音域映射只有一处算法", 1, Regex("PitchRangeMapper\\.Config\\(").findAll(vm).count())
+        assertEquals("音域映射只有一处算法", listOf(1, 0), listOf("ComfortZone\\.of\\(", "PitchRangeMapper\\.Config\\(").map { Regex(it).findAll(vm).count() })
     }
 
     /** 界面上写着「只在内存里」，就真的不能落盘。 */

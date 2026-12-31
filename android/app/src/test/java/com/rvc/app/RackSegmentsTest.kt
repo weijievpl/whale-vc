@@ -44,7 +44,7 @@ class RackSegmentsTest {
         assertFalse(panel.contains("LaunchedEffect(vinyl){while(true){consumed=vinyl.consumedSamples;delay(100)}}"))
         assertFalse(panel.contains("var consumed by remember"))
         assertTrue("角度只在 graphicsLayer 里读", panel.contains("graphicsLayer { rotationZ = angle.floatValue }"))
-        assertEquals("转盘与低频查看都只在页面可见时运行", 2, Regex("repeatOnLifecycle\\(Lifecycle\\.State\\.RESUMED\\)").findAll(panel).count())
+        assertEquals("转盘、低频查看和音域回执都只在页面可见时运行", 3, Regex("repeatOnLifecycle\\(Lifecycle\\.State\\.RESUMED\\)").findAll(panel).count())
         assertFalse("用户可见文案不露 SPSC 代号", panel.contains("SPSC 缓存"))
         for (key in AudioCardKey.entries) assertTrue(panel.contains("if (AudioCardKey.${key.name} in cards)"))
     }
