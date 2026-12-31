@@ -41,7 +41,7 @@ class PlainWordsTest {
             "AI 降噪跟不上，已换回轻度降噪" to "AI 降噪跟不上，已换回轻度降噪",
             "本次使用 FCPE · AstraF0 未安装" to "选的音高算法还没下载，这次先用另一种；下载在设置的开发者选项里",
             "本次使用 RMVPE · AstraF0 算不出来" to "原来的音高算法这次没用上，已换成另一种，变声继续",
-            "播放失败：音高模型都用不了：Shape mismatch" to "变声已中断：识别音高的文件都用不了，请到「设置 → 引擎与资源」重新下载",
+            "播放失败：音高模型都用不了（FCPE、RMVPE）：Shape mismatch" to "变声已中断：识别音高的文件都用不了，请到「设置 → 引擎与资源」重新下载",
         )
         for ((raw, plain) in spoken) assertEquals(raw, plain, PlainWords.status(raw))
     }

@@ -2177,7 +2177,7 @@ class NativeRvcEngine(
         val opened = pitches.open(
             among,
             find = { config.modelStore.resolve(it, filesDir) },
-            none = { why -> NativeEngineException(if (why == null) noPitchModel() else "音高模型都用不了：${why.message}", why) },
+            none = { why -> NativeEngineException(if (why == null) noPitchModel() else "音高模型都用不了（${pitches.broken.joinToString("、") { it.label }}）：${why.message}", why) },
         ) { core, model ->
             val session = inferenceThreads.creating(InferenceStage.PITCH) { NativeOrtLoad.create(env, model) { sessionOptions(effF) } }
             try {
