@@ -129,6 +129,13 @@ internal object HostNativeBuild {
         return run(fixedLayout() + program.absolutePath + "crew", 180)
     }
 
+    /** T-216：真实通道数下，半精度差多少、几次向量运算、全精度单线程多久。 */
+    fun runDecoderBench(): Pair<Int, String> {
+        val program = outFile("whale_decoder_bench")
+        compile(shippedFlags + listOf("-DWHALE_COUNT_STEPS", "-pthread", decoderSelfTest.path) + decoderSources, program)
+        return run(listOf(program.absolutePath, "bench"), 300)
+    }
+
     /** T-205：同上，播放线程上的人声后级。 */
     fun runSanitizedRackProSelfTest(): Pair<Int, String> = runSanitized("whale_rack_pro_selftest", listOf(rackProSelfTest.path))
 

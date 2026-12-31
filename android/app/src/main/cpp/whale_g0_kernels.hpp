@@ -165,7 +165,7 @@ struct Stage {
             for (int panel = 0; panel < channels; panel += kPanel) {
                 for (int j = 0; j < conv.taps; ++j) {
                     const T* w = conv.weight.data + static_cast<std::ptrdiff_t>(j) * channels * channels + static_cast<std::ptrdiff_t>(panel) * channels;
-                    multiply<L>(row(fed, from - before + j * conv.dilation), channels, w, channels, out + panel, channels, count);
+                    multiply<L, true>(row(fed, from - before + j * conv.dilation), channels, w, channels, channels, out + panel, channels, count);
                 }
             }
         }
@@ -173,58 +173,27 @@ struct Stage {
     }
 
     WHALE_FAST_INLINE void spread(const Conv<T>& conv, const T* in, std::ptrdiff_t step, T* planes, std::ptrdiff_t apart) const {
-        for (int c = 0; c < channels; c += kLanes) {
-            T* to = planes + c;
-            if (conv.kind == Kind::kWinograd) {
-                V x[kWinoIn];
-WHALE_FAST_UNROLL
-                for (int n = 0; n < kWinoIn; ++n) x[n] = L::load(in + n * step + c);
-                L::store(to, combine<L>(kWinoTake[0], x));
-                L::store(to + apart, combine<L>(kWinoTake[1], x));
-                L::store(to + 2 * apart, combine<L>(kWinoTake[2], x));
-                L::store(to + 3 * apart, combine<L>(kWinoTake[3], x));
-                L::store(to + 4 * apart, combine<L>(kWinoTake[4], x));
-                L::store(to + 5 * apart, combine<L>(kWinoTake[5], x));
-            } else {
-                V x[kPoints], re[kPoints / 2 + 1], im[kPoints / 2 + 1];
-WHALE_FAST_UNROLL
-                for (int n = 0; n < kPoints; ++n) x[n] = L::load(in + n * step + c);
-                Transform<L, kPoints>::forward(x, 1, re, im);
-                L::store(to, re[0]);
-                L::store(to + apart, re[kPoints / 2]);
-WHALE_FAST_UNROLL
-                for (int k = 1; k < kPoints / 2; ++k) {
-                    L::store(to + sumPlane(k) * apart, L::add(re[k], im[k]));
-                    L::store(to + (sumPlane(k) + 1) * apart, re[k]);
-                    L::store(to + (sumPlane(k) + 2) * apart, im[k]);
-                }
-            }
+        if (conv.kind == Kind::kWinograd) {
+            for (int c = 0; c < channels; c += kLanes) takeApart<L, true>(in + c, step, planes + c, apart);
+        } else {
+            for (int c = 0; c < channels; c += kLanes) takeApart<L, false>(in + c, step, planes + c, apart);
         }
     }
 
-    WHALE_FAST_INLINE void gather(const Conv<T>& conv, const T* planes, std::ptrdiff_t apart, T* out, std::ptrdiff_t step, int keep) const {
+    template <int Gives>
+    WHALE_FAST_INLINE void gatherAs(const Conv<T>& conv, const T* planes, std::ptrdiff_t apart, T* out, std::ptrdiff_t step, int keep) const {
         for (int c = 0; c < channels; c += kLanes) {
-            const T* from = planes + c;
-            const V bias = L::load(conv.bias.data + c);
-            if (conv.kind == Kind::kWinograd) {
-                V s[kWinoIn];
-WHALE_FAST_UNROLL
-                for (int p = 0; p < kWinoIn; ++p) s[p] = L::load(from + p * apart);
-                const V y[kWinoOut] = {combine<L>(kWinoGive[0], s), combine<L>(kWinoGive[1], s), combine<L>(kWinoGive[2], s), combine<L>(kWinoGive[3], s)};
-                for (int n = 0; n < keep; ++n) L::store(out + n * step + c, L::add(y[n], bias));
-            } else {
-                V re[kPoints / 2 + 1], im[kPoints / 2 + 1], y[kPoints];
-                re[0] = L::load(from);
-                re[kPoints / 2] = L::load(from + apart);
-WHALE_FAST_UNROLL
-                for (int k = 1; k < kPoints / 2; ++k) {
-                    const V both = L::load(from + sumPlane(k) * apart);
-                    re[k] = L::sub(both, L::load(from + (sumPlane(k) + 2) * apart));
-                    im[k] = L::add(both, L::load(from + (sumPlane(k) + 1) * apart));
-                }
-                Transform<L, kPoints>::inverse(re, im, y, 1);
-                for (int n = 0; n < keep; ++n) L::store(out + n * step + c, L::add(y[n], bias));
-            }
+            V y[Gives];
+            putTogether<L, Gives>(planes + c, apart, L::load(conv.bias.data + c), y);
+            forRows<Gives>(keep, [&](int n) { L::store(out + n * step + c, y[n]); });
+        }
+    }
+
+    void gather(const Conv<T>& conv, const T* planes, std::ptrdiff_t apart, T* out, std::ptrdiff_t step, int keep) const {
+        switch (conv.gives) {
+            case kWinoOut: gatherAs<kWinoOut>(conv, planes, apart, out, step, keep); break;
+            case kPoints - 7 + 1: gatherAs<kPoints - 7 + 1>(conv, planes, apart, out, step, keep); break;
+            default: gatherAs<kPoints - 11 + 1>(conv, planes, apart, out, step, keep); break;
         }
     }
 
@@ -252,10 +221,9 @@ WHALE_FAST_UNROLL
             for (int p = 0; p < conv.planes; ++p) {
                 const T* in = mine.in.data + p * apart;
                 T* out = mine.out.data + p * apart;
-                std::memset(out, 0, static_cast<std::size_t>(count) * static_cast<std::size_t>(channels) * sizeof(T));
                 for (int panel = 0; panel < channels; panel += kPanel) {
                     const T* w = conv.weight.data + static_cast<std::ptrdiff_t>(p) * channels * channels + static_cast<std::ptrdiff_t>(panel) * channels;
-                    multiply<L>(in, channels, w, channels, out + panel, channels, count);
+                    multiply<L, false>(in, channels, w, channels, channels, out + panel, channels, count);
                 }
             }
             lane = 0;
