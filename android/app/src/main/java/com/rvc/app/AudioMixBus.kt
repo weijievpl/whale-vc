@@ -214,6 +214,9 @@ object AudioMixBus {
         ambient.capturePair(raw, rawCount, denoised, denoisedCount, latencySamples)
     /** 上一块有没有变声（rvc-playback 独占）。 */
     private var hadVoice = false
+    /** T-215，播放线程：正在放音效或者伴奏。这时不动人声的时间，免得和伴奏错开。 */
+    fun accompanied(): Boolean = soundboard.activeCount() > 0 || vinyl?.sounding == true
+
     /**
      * T-196：[voiced] 是 false 时没有引擎在出声（暂停、换引擎），环境音不许加进来：它是从麦克风来的，对方会听到你这边。
      * 音效和伴奏是用户自己放的，照常送出去。

@@ -558,6 +558,8 @@ class NativeRvcEngine(
     private val reliefLog: ReliefLog = ReliefLog(),
     /** T-205：换上来的音色要出第一个音了（角色目录名），在合成线程上、交给 [onOutput] 之前说一声。 */
     private val onVoice: ((String) -> Unit)? = null,
+    /** T-215：接下来交给 [onOutput] 的这一段是停顿块，没有推理，送得比说话的早。同一条线程、紧挨着叫。 */
+    private val onIdleBlock: (() -> Unit)? = null,
 ) {
     private class GeneratorSession(
         val role: StreamQdqRole,
@@ -2868,6 +2870,7 @@ class NativeRvcEngine(
                     // 【声学 B1】静音块也过后级：混响尾巴与压缩释放自然收尾，不在门限处被一刀切断。
                     if (detachedPostRack != null) detachedPostRack.processInPlace(output, output.size) else com.rvc.app.EchidnaRack.processPost(output, output.size)
                     rememberOutputTail(output)
+                    onIdleBlock?.invoke()
                     val sent = if (routeSynth.claim(seq)) onOutput(output) else 0
                     val t3 = System.nanoTime()
                     val lag = (t3 - tAvail) / 1_000_000

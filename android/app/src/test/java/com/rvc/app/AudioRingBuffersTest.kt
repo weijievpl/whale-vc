@@ -123,6 +123,51 @@ class AudioRingBuffersTest {
         assertTrue(kept.last() > 12f)
     }
 
+    /** T-215：跳过一小截以后接着放，接口处从原来的声音慢慢过渡过去，不会突然跳一下。 */
+    @Test fun skippingAFewSamplesBlendsAcrossTheSeam() {
+        val ring = OutputSpscRing(capacitySamples = 64, fadeSamples = 8)
+        // 让读写位置都绕过环尾，交叉淡化也得从头上取得到。
+        ring.write(FloatArray(50)); ring.read(FloatArray(50))
+        ring.write(FloatArray(40) { it.toFloat() })
+        val out = FloatArray(16)
+        assertEquals(16, ring.readSkipping(out, 4))
+        assertEquals("从没跳过的那一个开始", 0f, out[0], 0f)
+        for (i in 1 until 8) assertTrue("第 $i 个在两边之间", out[i] > i && out[i] < i + 4f)
+        for (i in 8 until 16) assertEquals("过渡完就是跳过以后的", i + 4f, out[i], 0f)
+        for (i in 1 until 16) assertTrue("一步都没有往回跳", out[i] > out[i - 1] && out[i] - out[i - 1] < 2.5f)
+        assertEquals(20, ring.bufferedSamples())
+        assertEquals(70L, ring.consumed())
+        val next = FloatArray(4)
+        ring.read(next)
+        assertArrayEquals("接着往下，不再淡入", floatArrayOf(20f, 21f, 22f, 23f), next, 0f)
+        assertEquals(0L, ring.underrunCount())
+    }
+
+    @Test fun skippingNeedsEverythingItReadsToBeThere() {
+        val ring = OutputSpscRing(capacitySamples = 64, fadeSamples = 4)
+        ring.write(FloatArray(19) { 1f })
+        val out = FloatArray(16) { 7f }
+        assertEquals("差一个就不跳", 0, ring.readSkipping(out, 4))
+        assertEquals(19, ring.bufferedSamples())
+        assertEquals("也没有动过别人的数组", 7f, out[0], 0f)
+        ring.write(FloatArray(20) { 1f })
+        ring.hush()
+        assertEquals("正要从静音淡入，不能拿没淡入的声音当起点", 0, ring.readSkipping(out, 4))
+    }
+
+    @Test fun quietMeansEverySampleIsThereAndBelowTheLine() {
+        val ring = OutputSpscRing(capacitySamples = 64, fadeSamples = 4)
+        ring.write(FloatArray(16) { if (it % 2 == 0) 0.001f else -0.001f })
+        assertTrue(ring.quietAhead(16, 0.001f))
+        assertFalse("还没写到的不能当成安静", ring.quietAhead(17, 0.001f))
+        ring.write(floatArrayOf(0.0011f))
+        assertTrue(ring.quietAhead(16, 0.001f))
+        assertFalse(ring.quietAhead(17, 0.001f))
+        ring.read(FloatArray(17))
+        ring.write(floatArrayOf(Float.NaN))
+        assertFalse("坏数也不算安静", ring.quietAhead(1, 0.001f))
+    }
+
     @Test fun outputSpscConcurrencyPreservesSequence() {
         // 只验证并发下的可见性/顺序：消费前先等够整块，避免触发欠载淡入（淡入会按设计
         // 缩放样本幅度，不能再用"逐样本精确相等"去断言）。

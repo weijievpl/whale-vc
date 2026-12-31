@@ -667,6 +667,7 @@ object AppAudioPreview {
                         ringProbe = LiveRingProbe(mark),
                         appContext = context.applicationContext,
                         onWorkersExited = gone::countDown,
+                        onIdleBlock = mark::idleNext,
                         timeline = steps,
                         strain = pressure,
                         // 只在开始变声时试跑；中途换上来的要赶紧接上，不再花这几秒。
@@ -1956,7 +1957,16 @@ object AppAudioPreview {
             val oboeStats = if (oboeOutputActive) oboeBridge?.let { OboeOutputStats(OUTPUT_RATE, it::readStats) } else null
             AudioTimelineTelemetry.shared.updateOutputSummary { oboeStats?.describe().orEmpty() }
             AudioTimelineTelemetry.shared.updateOboePath(sess.oboePath::describe)
-            AudioTimelineTelemetry.shared.updateTrackSummary(sess.trackGauge::describe)
+            // T-215：积压趁停顿裁，有线时声卡少压一点；两样都只在这条线程上动。
+            val catchUp = BacklogCatchUp(OUTPUT_RATE, PLAY_BLOCK)
+            val slimmer = TrackSlimmer(sess.trackGauge.openedFrames, sess.trackGauge.burstFrames, OUTPUT_RATE)
+            fun resizeTrack(frames: Int) {
+                if (frames <= 0) return
+                val result = runCatching { track.setBufferSizeInFrames(frames) }.getOrDefault(AudioTrack.ERROR)
+                slimmer.answered(frames, result, runCatching { track.bufferSizeInFrames }.getOrDefault(AudioTrack.ERROR))
+            }
+            AudioTimelineTelemetry.shared.updateTrackSummary { sess.trackGauge.describe() + " | " + slimmer.describe() }
+            AudioTimelineTelemetry.shared.updateBacklogSummary(catchUp::describe)
             var prevWorkStartNs = 0L
             var pbTickCount = 0L
             var cachedTrackUnderruns = -1
@@ -1977,6 +1987,7 @@ object AppAudioPreview {
                     java.util.concurrent.locks.LockSupport.parkNanos(PlaybackPacingPolicy.PRE_ROLL_POLL_NS)
                 }
                 if (!sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid) && !oboeOutputActive) {
+                    resizeTrack(slimmer.begin(Earback.wired))
                     track.play()
                     runCatching {
                         val td = track.routedDevice
@@ -2002,9 +2013,17 @@ object AppAudioPreview {
                         val staleSamples = PlaybackPacingPolicy.mutedBacklogTrimSamples(
                             sess.output.bufferedSamples(), playBuf.size, sess.hopSamples,
                         )
-                        if (staleSamples > 0) sess.output.discardOldest(staleSamples)
+                        if (staleSamples > 0) {
+                            sess.output.discardOldest(staleSamples)
+                            catchUp.forget()
+                        }
                     }
-                    val readSamples = sess.outlet.read(playBuf)
+                    val move = if (!catchUp.wants) 0 else catchUp.consider(
+                        quiet = sess.outlet.quietAhead(catchUp.lookahead, BacklogCatchUp.QUIET_PEAK),
+                        alone = !AudioMixBus.accompanied(),
+                    )
+                    val held = move == BacklogCatchUp.HOLD && sess.outlet.hold(playBuf)
+                    val readSamples = if (held) playBuf.size else sess.outlet.read(playBuf, move.coerceAtLeast(0))
                     // T-196：暂停、正在换引擎时这一块是真正的静音，不算断了一次，也不许垫麦克风来的环境音。
                     val voiced = readSamples != VoiceOutlet.SILENT
                     if (!voiced) outputLevel = 0f
@@ -2014,6 +2033,9 @@ object AppAudioPreview {
                         if (voiced) polish.process(playBuf, playBuf.size, sess.outlet.turn, sess.outlet.position) else polish.hush()
                     }
                     val ringUnderran = voiced && readSamples < playBuf.size
+                    if (held) catchUp.held() else catchUp.played(sess.outlet.skipped, ringUnderran)
+                    sess.outlet.tell(catchUp)
+                    slimmer.beat(ringUnderran)
                     AudioMixBus.mixInPlace(playBuf, playBuf.size, seat.current?.lagP50Ms ?: 0L, voiced)
                     // T-117：收录最终成品（零分配、不取锁）；回听时不收，免得静音把片段顶掉。
                     if (replaying) replayWriter.skip() else replayWriter.write(playBuf, playBuf.size)
@@ -2075,6 +2097,7 @@ object AppAudioPreview {
                                 track.bufferSizeInFrames, sess.localWrite.writtenSamples, track.playbackHeadPosition, sess.output.bufferedSamples(),
                             )
                         }
+                        resizeTrack(slimmer.check(Earback.wired, !effectiveMuted, cachedTrackUnderruns, sess.outlet.turn))
                     }
                     if (oboeOutputActive && pbTickCount % 25L == 0L) oboeStats?.refresh()
                     AudioTimelineTelemetry.shared.recordPlaybackQuantum(

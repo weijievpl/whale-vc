@@ -137,6 +137,43 @@ class VoiceOutletTest {
         assertEquals("旧的被拒不影响新的那份", hop, fresh.after)
     }
 
+    /** T-215：跳过去以后，说得出接下来是第几个样本；刚好换了引擎就不跳，那是看着旧的那一截决定的。 */
+    @Test fun skippingIsOnlyDoneInTheTurnItWasDecidedFor() {
+        outlet.admit("旧")
+        outlet.write("旧", FloatArray(hop))
+        outlet.read(block)
+        assertTrue(outlet.quietAhead(2_160, 0.001f))
+        assertEquals(960, outlet.read(block, skip = 240))
+        assertEquals(240, outlet.skipped)
+        assertEquals(960L + 240L, outlet.position)
+        outlet.read(block)
+        assertEquals("只跳那一次", 0, outlet.skipped)
+        assertEquals(2 * 960L + 240L, outlet.position)
+
+        outlet.admit("新")
+        assertTrue("旧的那一截不算数", !outlet.quietAhead(960, 0.001f))
+        assertTrue("也不能放一拍静音顶着", !outlet.hold(block))
+        say("新", -0.5f)
+        outlet.read(block, skip = 240)
+        assertEquals(0, outlet.skipped)
+        assertEquals("新的从头放起，一个样本都没少", hop.toLong(), outlet.position)
+    }
+
+    @Test fun holdingABeatLeavesTheRingAlone() {
+        outlet.admit("旧")
+        outlet.write("旧", FloatArray(hop) { if (it < 1_920) 0f else 0.5f })
+        outlet.read(block)
+        block.fill(9f)
+        assertTrue(outlet.hold(block))
+        assertArrayEquals(FloatArray(960), block, 0f)
+        assertEquals(hop - 960, ring.bufferedSamples())
+        assertEquals(960L, outlet.position)
+        outlet.read(block)
+        outlet.read(block)
+        assertEquals("接着放，不重新淡入", 0.5f, block[0], 0f)
+        assertEquals(0L, ring.underrunCount())
+    }
+
     @Test fun aRealGapStillFadesOutAndIsCounted() {
         outlet.admit("旧")
         say("旧", 0.5f)

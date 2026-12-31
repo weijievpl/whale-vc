@@ -137,6 +137,13 @@ class AudioTimelineTelemetry(
         trackSummary = provider
     }
 
+    /** T-215：停顿里裁掉了多少积压、现在留多少余量（变声会话登记，生成报告时才拼）。 */
+    @Volatile private var backlogSummary: () -> String = { "" }
+
+    fun updateBacklogSummary(provider: () -> String) {
+        backlogSummary = provider
+    }
+
     /** T-205：后级机架在哪条线程上、一块要多久（变声会话登记，生成报告时才拼）。 */
     @Volatile private var rackSummary: () -> String = { "" }
 
@@ -855,6 +862,8 @@ class AudioTimelineTelemetry(
             if (path.isNotBlank()) sb.append("- Oboe 四步: ").append(path).append('\n')
             val local = runCatching { trackSummary() }.getOrDefault("")
             if (local.isNotBlank()) sb.append("- AudioTrack 缓冲: ").append(local).append('\n')
+            val backlog = runCatching { backlogSummary() }.getOrDefault("")
+            if (backlog.isNotBlank()) sb.append("- 播放环追赶: ").append(backlog).append('\n')
             val output = runCatching { outputSummary() }.getOrDefault("")
             if (output.isNotBlank()) sb.append("- Oboe 输出: ").append(output).append('\n')
             val keepAlive = runCatching { keepAliveSummary() }.getOrDefault("")

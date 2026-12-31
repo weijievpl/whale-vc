@@ -284,7 +284,8 @@ import xml.etree.ElementTree as ET
 # T-209：22 个原创声线（平常的话搜得到、点来源找得到那一个文件、原来的 1,179 条一条不少）
 # T-210：点底栏、松开胶囊时页面滑过去，胶囊不倒跳，路过的页先搭好、不报到达，半路反悔和半路按住都不跳
 # T-215 PR 1：写进播放环之前和之后的水位分开记、被拒的一段不冒充、声卡那头还剩多少（位置绕回、读数对不上）、Oboe 四步和停在哪、拍间隔的分母和最多连着几拍
-DEFAULT_MIN_TESTS = 3681
+# T-215 PR 2：拿真的播放环跑停顿里裁积压（一个字不少、不裁伴奏、长停顿后第一句不断、偶尔晚到多留、变热补回来、两次出事就停）、有线收小声卡缓冲和放回去
+DEFAULT_MIN_TESTS = 3711
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
