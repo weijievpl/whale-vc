@@ -260,7 +260,7 @@ internal fun CalibrationRecorderSheet(
                     advisedRole = role
                     if (suggested != null && (profile != null || recordMode == CalibrationPrompter.Mode.TUNE)) {
                         stage = RecorderStage.RESULT
-                        status = if (profile != null) "声纹已保存（只存统计数字，录音已丢弃）" else "录音已丢弃，保存的声纹没有动"
+                        status = if (profile != null) "我的音高已保存（只存统计数字，录音已丢弃）" else "录音已丢弃，保存的音高没有动"
                     } else {
                         stage = RecorderStage.READY
                         status = "没听清，请靠近麦克风再录一次"
@@ -274,7 +274,7 @@ internal fun CalibrationRecorderSheet(
     }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startRequests += 1 else status = "需要麦克风权限才能标定声纹"
+        if (granted) startRequests += 1 else status = "需要麦克风权限才能录音高"
     }
     LaunchedEffect(startRequests) {
         when {
@@ -322,7 +322,7 @@ internal fun CalibrationRecorderSheet(
 
     val busy = stage == RecorderStage.RECORDING || stage == RecorderStage.ANALYZING
     WhaleSheet(
-        title = "声纹标定",
+        title = "录我的音高",
         doneLabel = "关闭",
         // 结果页比录音页长：小屏、大字号下要能滚到底。
         scrollable = true,
@@ -364,7 +364,7 @@ internal fun CalibrationRecorderSheet(
                         vm?.clearVoiceProfile()
                         advice = null
                         stage = RecorderStage.READY
-                        status = "已删除个人声纹"
+                        status = "已删除我的音高"
                     }
                 },
             )
@@ -434,7 +434,7 @@ internal fun CalibrationRecorderSheet(
                     onClick = { if (stage == RecorderStage.RECORDING) stopRecording("已停止，本次未保存") else startRecording() },
                 )
                 if (voiceProfile != null && !busy) {
-                    GlassMicroCapsule(text = "删除声纹", onClick = { vm?.clearVoiceProfile(); advice = null; status = "已删除个人声纹" })
+                    GlassMicroCapsule(text = "删除音高", onClick = { vm?.clearVoiceProfile(); advice = null; status = "已删除我的音高" })
                 } else {
                     Spacer(Modifier.width(72.dp))
                 }
@@ -667,7 +667,7 @@ private fun RecorderResultPane(
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (canUndo) GlassMicroCapsule(text = "撤回", onClick = onUndo, modifier = Modifier.weight(1f))
             GlassMicroCapsule(text = "重新录", onClick = onRedo, modifier = Modifier.weight(1f))
-            if (onDelete != null) GlassMicroCapsule(text = "删除声纹", onClick = onDelete, modifier = Modifier.weight(1f))
+            if (onDelete != null) GlassMicroCapsule(text = "删除音高", onClick = onDelete, modifier = Modifier.weight(1f))
         }
     }
 }

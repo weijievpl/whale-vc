@@ -1180,8 +1180,8 @@ private fun ComfortZoneSwitches(vm: RvcViewModel) {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_REFERENCE_AUTO, false))
     }
     SettingsSwitchRow(
-        title = "音域软映射",
-        subtitle = if (rangeMap) "按你的声纹把起伏收进音色的常用音域；开始变声时没开的，打开后要等下次开启" else "对照：只做整体移调（旧行为）",
+        title = "音域映射总开关",
+        subtitle = if (rangeMap) "按你的音高把起伏收进音色的常用音域；开始变声时没开的，打开后要等下次开启" else "对照：只做整体移调（旧行为）",
         checked = rangeMap,
         onCheckedChange = { on ->
             rangeMap = on

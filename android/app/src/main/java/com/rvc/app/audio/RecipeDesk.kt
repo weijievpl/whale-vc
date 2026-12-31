@@ -102,7 +102,7 @@ internal class RecipeFit(val next: Tuning, val rows: List<RecipeRow>, val notes:
         private const val CUSTOM = "自定义"
         private const val NO_PITCH = "这个音色不能移调，这项不用"
         private const val NO_INDEX = "这个音色没有索引，这项不用"
-        private const val NO_PROFILE = "还没做声纹，这项不用"
+        private const val NO_PROFILE = "还没录我的音高，这项不用"
         private const val MASTER_OFF = "机架总开关关着，先存好，打开才听得到"
     }
 }

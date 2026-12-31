@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -57,6 +58,15 @@ object WhaleSegmentPolicy {
         val slot = position.coerceIn(0f, (cells - 1).toFloat())
         return (if (rtl) trackWidth - (slot + 1f) * cell else slot * cell) + inset
     }
+
+    /**
+     * 字号调大以后，一格放不下最长的那个名字：四个字以上的都从中间折成两行，不用省略号截掉。
+     * [roomDp] 是一格里能写字的宽度，[charDp] 是一个字的宽度。
+     */
+    fun folded(labels: List<String>, roomDp: Float, charDp: Float): List<String> {
+        if (labels.all { it.length * charDp <= roomDp }) return labels
+        return labels.map { if (it.length < 4) it else it.substring(0, (it.length + 1) / 2) + "\n" + it.substring((it.length + 1) / 2) }
+    }
 }
 
 /**
@@ -94,7 +104,7 @@ internal fun Modifier.whaleSegmentTrack(count: Int, selectedIndex: Int): Modifie
 
 /**
  * 【T-111】全站唯一的文字分段控件：48dp 可点、滑块 40dp，选中靠明度与字重。
- * 整条是一个单选组，每一格报出自己的选中状态。
+ * 整条是一个单选组，每一格报出自己的选中状态。[folds] = 字号调大、一行放不下时把名字折成两行，槽跟着变高。
  */
 @Composable
 internal fun WhaleSegmentedControl(
@@ -104,7 +114,28 @@ internal fun WhaleSegmentedControl(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     role: Role = Role.Tab,
+    folds: Boolean = false,
     onClickLabel: (String) -> String = { "切换到$it" },
+) {
+    if (!folds) return SegmentRow(labels, labels, selectedIndex, onSelect, modifier, enabled, role, onClickLabel)
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val room = maxWidth.value / labels.size.coerceAtLeast(1) - 2 * WhaleTokens.Spacing.sm
+        val shown = WhaleSegmentPolicy.folded(labels, room, with(LocalDensity.current) { WhaleType.Callout.toDp().value })
+        SegmentRow(labels, shown, selectedIndex, onSelect, Modifier, enabled, role, onClickLabel)
+    }
+}
+
+/** [shown] 是写在格子里的样子，读屏念的动作仍用 [labels]。 */
+@Composable
+private fun SegmentRow(
+    labels: List<String>,
+    shown: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    role: Role,
+    onClickLabel: (String) -> String,
 ) {
     val haptics = rememberWhaleHaptics()
     Row(
@@ -133,12 +164,12 @@ internal fun WhaleSegmentedControl(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = label,
+                    text = shown[index],
                     fontSize = WhaleType.Callout,
                     color = if (enabled) ink else ink.copy(alpha = WhaleSegmentPolicy.DISABLED_ALPHA),
                     fontWeight = FontWeight(if (active) 700 else 500),
                     textAlign = TextAlign.Center,
-                    maxLines = 1,
+                    maxLines = 1 + shown[index].count { it == '\n' },
                     overflow = TextOverflow.Ellipsis,
                 )
             }

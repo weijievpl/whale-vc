@@ -39,6 +39,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,8 +104,9 @@ fun GlassRackScreen(
     val voice by remember(view) { derivedStateOf { view.value.voice } }
     val hand = remember(vm, voice) { RackHand(vm.rack, voice) }
     val name = voice?.let { id -> roles.firstOrNull { it.modelId == id }?.let { voiceDisplayName(it.name) } ?: id }
-    var segment by remember { mutableStateOf(RackSegments.Segment.VOICE) }
-    // 放在分段之外：切到「音效与伴奏」再回来，专业参数展没展开还照旧。
+    // 选文件时应用可能被系统收走：回来还停在原来那一段，选好的文件才有人接。
+    var segment by rememberSaveable { mutableStateOf(RackSegments.Segment.VOICE) }
+    // 放在分段之外：切到别的段再回来，专业参数展没展开还照旧。
     var expertExpanded by remember { mutableStateOf(false) }
     val pageScroll = rememberPageScroll(GlassTab.RACK)
     Column(
@@ -119,13 +121,14 @@ fun GlassRackScreen(
         GlassEntrance(0) {
             WhalePageHeader(title = "机架", onBack = onBack) { GlobalChannelPill(vm, onClick = onGoVmic) }
         }
-        // 【第三波 R】机架页拆成「人声处理 | 音效与伴奏」两段，解决一页塞六类功能的信息过载。
+        // 「人声处理 | 我的声音 | 音效与伴奏」：每段只管一件事。
         GlassEntrance(1) {
             WhaleSegmentedControl(
                 labels = RackSegments.Segment.entries.map { it.label },
                 selectedIndex = segment.ordinal,
                 onSelect = { segment = RackSegments.Segment.entries[it] },
                 role = Role.Tab,
+                folds = true,
             )
         }
         if (RackSegments.showsRackModules(segment)) {

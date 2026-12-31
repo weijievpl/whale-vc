@@ -68,18 +68,19 @@ object RackSliderMath {
 }
 
 /**
- * 【第三波 R】机架页两段拆分（纯 JVM，可单测）：一页里挤着效果机架、降噪、声纹标定、音效板、伴奏、
- * 系统播放器，信息过载。拆成「人声处理 | 音效与伴奏」两段，每段只渲染自己的卡片。
+ * 机架页分三段（纯 JVM，可单测），每段只渲染自己的卡片：
+ * 「人声处理」加工声音，「我的声音」放跟你这个人有关的（音高、免夹嗓、防串麦，T-224 从人声处理里拆出来），「音效与伴奏」放别的声音。
  */
 object RackSegments {
-    enum class Segment(val label: String) { VOICE("人声处理"), MEDIA("音效与伴奏") }
+    enum class Segment(val label: String) { VOICE("人声处理"), MINE("我的声音"), MEDIA("音效与伴奏") }
 
     /** 只有「人声处理」段显示预设、总开关、效果链与专业参数等机架模块。 */
     fun showsRackModules(segment: Segment): Boolean = segment == Segment.VOICE
 
-    /** 音频面板子卡按段分配；两段互不重叠、合起来正好是全部五张。 */
+    /** 音频面板子卡按段分配；三段互不重叠，合起来正好是全部。 */
     internal fun panelCards(segment: Segment): Set<AudioCardKey> = when (segment) {
-        Segment.VOICE -> setOf(AudioCardKey.DENOISE, AudioCardKey.CALIBRATION)
+        Segment.VOICE -> setOf(AudioCardKey.DENOISE)
+        Segment.MINE -> setOf(AudioCardKey.MY_PITCH, AudioCardKey.VITALITY, AudioCardKey.OWNER_GATE, AudioCardKey.MINE_MORE)
         Segment.MEDIA -> setOf(AudioCardKey.SOUNDBOARD, AudioCardKey.VINYL, AudioCardKey.SYSTEM_PLAYER)
     }
 }

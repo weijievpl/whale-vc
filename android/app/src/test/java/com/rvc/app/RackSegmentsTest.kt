@@ -10,20 +10,21 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 第三波 R：机架页两段拆分 + 伴奏不再让面板每秒重组 10 次、转盘逐帧平滑转动。 */
+/** 机架页三段拆分 + 伴奏不再让面板每秒重组 10 次、转盘逐帧平滑转动。 */
 class RackSegmentsTest {
 
     private fun source(rel: String) = File("src/main/java/com/rvc/app/$rel").readText().replace("\r\n", "\n")
 
     @Test
-    fun segmentsSplitAllFiveCardsWithoutOverlap() {
-        val voice = RackSegments.panelCards(RackSegments.Segment.VOICE)
-        val media = RackSegments.panelCards(RackSegments.Segment.MEDIA)
-        assertTrue((voice intersect media).isEmpty())
-        assertEquals(AudioCardKey.entries.toSet(), voice + media)
-        assertTrue(RackSegments.showsRackModules(RackSegments.Segment.VOICE))
-        assertFalse(RackSegments.showsRackModules(RackSegments.Segment.MEDIA))
-        assertEquals(listOf("人声处理", "音效与伴奏"), RackSegments.Segment.entries.map { it.label })
+    fun threeSegmentsHoldEveryCardExactlyOnce() {
+        val placed = RackSegments.Segment.entries.flatMap { RackSegments.panelCards(it) }
+        assertEquals("一张卡只在一段里", placed.size, placed.toSet().size)
+        assertEquals("一张都没漏", AudioCardKey.entries.toSet(), placed.toSet())
+        assertEquals("跟我这个人有关的都在「我的声音」，按 音高 → 免夹嗓 → 防串麦 → 更多 排",
+            listOf("我的音高", "免夹嗓 · 语调活力", "防串麦", "更多"),
+            AudioPanelTokens.cards.filter { it.key in RackSegments.panelCards(RackSegments.Segment.MINE) }.map { it.title })
+        assertEquals("机架模块只在人声处理段", listOf(RackSegments.Segment.VOICE), RackSegments.Segment.entries.filter { RackSegments.showsRackModules(it) })
+        assertEquals(listOf("人声处理", "我的声音", "音效与伴奏"), RackSegments.Segment.entries.map { it.label })
     }
 
     @Test
@@ -54,6 +55,7 @@ class RackSegmentsTest {
         val rack = source("GlassRackScreen.kt")
         assertTrue(rack.contains("if (RackSegments.showsRackModules(segment)) {"))
         assertTrue(rack.contains("cards=RackSegments.panelCards(segment)"))
+        assertTrue("选文件时被系统收走，回来还在原来那一段", rack.contains("var segment by rememberSaveable {"))
         val gate = rack.indexOf("if (RackSegments.showsRackModules(segment))")
         assertTrue("折叠状态在分段之外声明，切段不丢", rack.indexOf("var expertExpanded by remember") in 0 until gate)
         assertTrue(rack.contains("role = Role.Tab"))

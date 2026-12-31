@@ -55,8 +55,8 @@ import top.yukonga.miuix.kmp.basic.Text
  *   · 胶囊可视高度 36dp、触控热区 48dp；等分一行时底色铺满自己的格子，不再只画文字那么宽
  */
 
-/** 音频面板五大功能块（T-120：两种降噪并成一张）。枚举而不是散落字符串：漏一个/重名一个，单测立刻红。 */
-internal enum class AudioCardKey { SOUNDBOARD, DENOISE, CALIBRATION, VINYL, SYSTEM_PLAYER }
+/** 音频面板的功能块（T-224：原来那张声纹标定拆成四张）。枚举而不是散落字符串：漏一个/重名一个，单测立刻红。 */
+internal enum class AudioCardKey { SOUNDBOARD, DENOISE, MY_PITCH, VITALITY, OWNER_GATE, MINE_MORE, VINYL, SYSTEM_PLAYER }
 
 /** 纯视觉常量：无 Compose 依赖，可直接在 JVM 单测里断言。 */
 internal object AudioPanelTokens {
@@ -74,12 +74,15 @@ internal object AudioPanelTokens {
     /** 一张子卡的纯数据描述（标题 + 一句人话副说明）。 */
     data class Card(val key: AudioCardKey, val title: String, val hint: String)
 
-    /** 五大功能块，顺序即渲染顺序。 */
+    /** 所有功能块，顺序即渲染顺序。 */
     val cards: List<Card> = listOf(
         // 【去 AI 味 G3】标题与说明只讲用户能感知的效果，不再写库名 / 采样率 / 回退策略。
         Card(AudioCardKey.SOUNDBOARD, "音效板", "点一下播放；变声时会混进你的声音里"),
         Card(AudioCardKey.DENOISE, "降噪与环境音", "压住底噪，说完话收干净，也能留一点环境音"),
-        Card(AudioCardKey.CALIBRATION, "声纹标定", "平时用「听自己的变声」就够了。这里给想自己细调的人，音调以最后改的那次为准"),
+        Card(AudioCardKey.MY_PITCH, "我的音高", "录一次就够，换哪个音色都按它给建议。只记音高，不留录音"),
+        Card(AudioCardKey.VITALITY, "免夹嗓 · 语调活力", "用平常的声音说话。选一档会一起换起伏、共振峰和机架，关闭就还原"),
+        Card(AudioCardKey.OWNER_GATE, "防串麦", "旁人说话时把他们压低"),
+        Card(AudioCardKey.MINE_MORE, "更多", "参考音高、跟随音色音域、手选目标音高、导入参考音"),
         Card(AudioCardKey.VINYL, "伴奏", "跟着变声一起播放，音量单独调"),
         Card(AudioCardKey.SYSTEM_PLAYER, "系统播放器联动", "允许读取通知后，能在这里切歌"),
     )
@@ -261,6 +264,8 @@ internal fun AudioGlassCard(
     key: AudioCardKey,
     modifier: Modifier = Modifier,
     action: (@Composable () -> Unit)? = null,
+    /** 会变的一行状态，代替固定的那句说明。 */
+    hint: String = AudioPanelTokens.card(key).hint,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val card = AudioPanelTokens.card(key)
@@ -280,7 +285,7 @@ internal fun AudioGlassCard(
                     fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
                 )
                 Text(
-                    text = card.hint,
+                    text = hint,
                     fontSize = AudioPanelTokens.GroupHintSp.sp,
                     color = GlassPalette.Ink2,
                     maxLines = 2,

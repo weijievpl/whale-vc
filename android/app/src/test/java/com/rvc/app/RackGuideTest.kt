@@ -83,8 +83,8 @@ class RackGuideTest {
         for (gone in listOf("三步上手", "音色搭子", "点选预设快速套用", "③ 一键套用", "套用推荐参数", "private fun RackGuide(")) {
             assertFalse("机架头屏不再有：$gone", screen.contains(gone))
         }
-        assertFalse("录音只留声纹卡里那一个入口", screen.contains("CalibrationRecorderSheet("))
-        assertTrue(src("AudioExperiencePanel.kt").contains("if (recorderOpen) CalibrationRecorderSheet("))
+        assertFalse("录音只留「我的音高」里那一个入口", screen.contains("CalibrationRecorderSheet("))
+        assertEquals("全应用只有一处打开录音机", 1, src("AudioExperiencePanel.kt").split("        CalibrationRecorderSheet(").size - 1)
         val entry = screen.substringAfter("private fun SceneEntry(").substringBefore("\n}\n")
         assertTrue("点之前就说清楚会改音调", entry.contains("会连音调和音色度一起改") && entry.contains("onPick(preset)"))
         for (rack in listOf(screen, src("RackProCards.kt"))) assertFalse("六套人声预设不走场景那条路，不碰音调", rack.substringBefore("private fun SceneEntry(").contains("applyGuideScene"))

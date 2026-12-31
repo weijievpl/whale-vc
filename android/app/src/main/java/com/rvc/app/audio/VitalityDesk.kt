@@ -55,7 +55,7 @@ internal data class VitalityLook(
         verdict == VitalityPlan.Verdict.MISALIGNED -> "先对准移调：现在离这个音色的音域太远，起伏没有放大"
         plain -> "现在听到的是没放大的语调，共振峰和机架没变"
         verdict == VitalityPlan.Verdict.READY -> "平着说还是平的，只放大你本来就有的起伏"
-        else -> "点一档就好，共振峰和机架一起配齐；关闭会还原"
+        else -> "点一档就好；想细调再拖滑杆，拖到底等于关闭"
     }
 }
 
