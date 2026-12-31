@@ -43,6 +43,7 @@ internal object MissingModels {
         NativeBaseModels.Kind.FCPE -> F0Core.FCPE in status.pitchReady
         NativeBaseModels.Kind.ASTRAF0 -> F0Core.ASTRA in status.pitchReady
         NativeBaseModels.Kind.SILERO_VAD -> status.vadReady
+        NativeBaseModels.Kind.OWNER_VOICE -> status.ownerReady
     }
 
     fun missing(status: RvcViewModel.BaseModelStatus): List<NativeBaseModels.Kind> =
@@ -65,6 +66,7 @@ internal object MissingModels {
         NativeBaseModels.Kind.FCPE -> "识别音高的另一种算法"
         NativeBaseModels.Kind.ASTRAF0 -> "识别音高的新算法，还在试用"
         NativeBaseModels.Kind.SILERO_VAD -> "分辨有没有人在说话"
+        NativeBaseModels.Kind.OWNER_VOICE -> "分辨是不是你在说话，防串麦用"
     }
 
     fun megabytes(kinds: List<NativeBaseModels.Kind>): Long = kinds.sumOf { it.size }.let { (it + MB - 1) / MB }

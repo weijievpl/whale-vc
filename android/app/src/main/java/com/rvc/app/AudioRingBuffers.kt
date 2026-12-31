@@ -20,16 +20,21 @@ class InputSpscRing(
     /** T-189：这一格和前一格之间缺了一截录音。 */
     private val torn: BooleanArray
     private var tearing = false
+    /** T-220：每一格最后一个样本之后的录音位置，见 [com.rvc.app.ownvoice.HeardAt]。 */
+    private val ends: LongArray
+    /** 刚 [poll] 出来的这一格录到哪里为止。只有读的那条线程看。 */
+    var polledEnd = com.rvc.app.ownvoice.HeardAt.NONE
+        private set
     /** 读到现在一共断过几次。只有读的那条线程看。 */
     var breaks = 0L
         private set
-    init { require(slotCount>1&&slotSamples>0&&dropBatchSlots>0);slots=Array(slotCount){FloatArray(slotSamples)};lengths=IntArray(slotCount);torn=BooleanArray(slotCount) }
+    init { require(slotCount>1&&slotSamples>0&&dropBatchSlots>0);slots=Array(slotCount){FloatArray(slotSamples)};lengths=IntArray(slotCount);torn=BooleanArray(slotCount);ends=LongArray(slotCount) }
     fun offer(src:FloatArray,len:Int=src.size):Boolean = offer(src,0,len)
-    fun offer(src:FloatArray,offset:Int,len:Int):Boolean {
+    fun offer(src:FloatArray,offset:Int,len:Int,end:Long=com.rvc.app.ownvoice.HeardAt.NONE):Boolean {
         require(offset>=0&&len in 0..slotSamples&&offset+len<=src.size)
         val w=writeIndex.get();val r=readIndex.get();val used=(w-r).coerceAtLeast(0L)
         if(used>=slotCount){overruns.incrementAndGet();tearing=true;return false}
-        val slot=(w%slotCount).toInt();if(len>0)System.arraycopy(src,offset,slots[slot],0,len);lengths[slot]=len;torn[slot]=tearing;tearing=false
+        val slot=(w%slotCount).toInt();if(len>0)System.arraycopy(src,offset,slots[slot],0,len);lengths[slot]=len;torn[slot]=tearing;ends[slot]=end;tearing=false
         writeIndex.lazySet(w+1);updatePeak(used+1);return true
     }
     /** 写的那条线程调：换了麦克风之类，下一格和前面的接不上。 */
@@ -38,6 +43,7 @@ class InputSpscRing(
         val r=readIndex.get();if(r>=writeIndex.get())return 0
         val slot=(r%slotCount).toInt();val n=minOf(lengths[slot],dst.size)
         if(torn[slot])breaks++
+        polledEnd=ends[slot]
         if(n>0)System.arraycopy(slots[slot],0,dst,0,n)
         readIndex.lazySet(r+1);return n
     }

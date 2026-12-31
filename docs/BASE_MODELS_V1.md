@@ -42,7 +42,14 @@ App 按这个顺序找基础模型：鲸变自己的发布页 → 它的国内�
 | 文件名 | 字节 | SHA-256 | 许可 | 用途 |
 | --- | ---: | --- | --- | --- |
 | `astraf0.onnx` | 4,388,234 | `914c3765b8bea770a9b4ea6ea5536b9f30f6e01a4d10ce45334211263b7566db` | MIT（`LICENSE-AstraF0-MIT.txt`、`NOTICE-AstraF0.txt` 在同一个 Release） | 识别音高，可选 |
+| `speaker_gate_campplus_weightonly_int8.onnx`（手机上叫 `speaker_gate_campplus.onnx`） | 12,286,064 | `e2a2ec3670972e25a589dc1852c078b770414b9d7bd982dab21bab3ab7cac65d` | Apache-2.0（`LICENSE-CAMPP-Apache-2.0.txt`、`NOTICE-CAMPP.txt` 在同一个 Release） | 分辨是不是本人在说话（防串麦），可选 |
 
 - 上游 [KdaiP/AstraF0](https://github.com/KdaiP/AstraF0)，commit `f1b4d62dc9e71cae825133b83aad1dfa58d81478`。
 - 接口固定：`mel float32[1,128,103]` 进，`logits float32[1,103,360]` 出，opset 17。频谱和解码在 App 里做（`AstraF0.kt`，前端版本 `astra-mel-v1`）。
 - 下载和手动导入都要大小、SHA-256 都对，再在手机上真的算一遍，才放进正式位置；不过关不影响已有的模型。
+
+### CAM++（T-220 起）
+
+- 上游 [modelscope/3D-Speaker](https://github.com/modelscope/3D-Speaker) 的 CAM++，经 sherpa-onnx 导出，权重按通道量化成 INT8。
+- 接口：`x float32[1,148,80]` 进，`embedding float32[1,192]` 出。频谱在 App 里算（`ownvoice/KaldiFbank.kt`，前端版本 `kaldi80-v1`）：16 kHz、25 毫秒一帧、每 10 毫秒一帧、80 个梅尔频带，每个频带减掉整窗的平均；1.5 秒正好 148 帧。
+- 「像到什么程度算同一个人」写死在 `OwnerGateDesk.CALIBRATED`，取自发布清单里 20 人、1.5 秒片段的等错误率点（0.3184）。还没有用手机真录音标定；换模型或换前端必须一起换，旧声纹会自动作废、提示重录。

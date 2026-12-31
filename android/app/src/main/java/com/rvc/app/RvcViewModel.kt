@@ -2046,12 +2046,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val pitchReady: Set<com.rvc.app.nativeengine.F0Core>,
         /** 这次开始变声会用哪个，见 [com.rvc.app.nativeengine.F0Choice]。 */
         val pitch: com.rvc.app.nativeengine.F0Plan,
+        /** 防串麦用的比对模型。主线程上第一眼不看它，等后台核对过再说有。 */
+        val ownerReady: Boolean = false,
     )
 
     private val _baseModelStatus = MutableStateFlow(readBaseModels(NativeModelStore::glimpse))
     val baseModelStatus: StateFlow<BaseModelStatus> = _baseModelStatus.asStateFlow()
 
-    private fun readBaseModelStatus(): BaseModelStatus = readBaseModels(NativeModelStore::resolve)
+    private fun readBaseModelStatus(): BaseModelStatus =
+        readBaseModels(NativeModelStore::resolve).copy(ownerReady = NativeModelStore().resolveOwnerVoice(core.filesDir) != null)
 
     /** [locate] 在主线程上第一次看时只对大小，后面在后台看的都核对内容。 */
     private fun readBaseModels(locate: NativeModelStore.(com.rvc.app.nativeengine.F0Core, File) -> File?): BaseModelStatus {

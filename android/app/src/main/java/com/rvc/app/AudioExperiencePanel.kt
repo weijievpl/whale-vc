@@ -423,6 +423,7 @@ private fun CalibrationCard(
     var picked by remember(roleDir) { mutableStateOf<Int?>(null) }
     val targetHz = picked ?: reference?.roundToInt()
     var recorderOpen by remember { mutableStateOf(false) }
+    var ownerOpen by remember { mutableStateOf(false) }
     // 打开这张卡时，真缺参考音高的音色补测一次；在变声、在下载的话先排着。
     LaunchedEffect(vm, roleDir) { if (roleDir != null) vm?.measureCurrentIfMissing() }
     val referencePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -479,6 +480,9 @@ private fun CalibrationCard(
         vm?.let {
             WhaleHairline()
             VitalitySection(it, live, chosen = roleDir != null)
+            WhaleHairline()
+            val gate by remember(context) { com.rvc.app.ownvoice.OwnerGate.desk(context).view }.collectAsStateWithLifecycle()
+            StatusLine(OwnerGateCopy.TITLE, OwnerGateCopy.line(gate), "设置") { ownerOpen = true }
         }
         WhaleHairline()
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -507,6 +511,7 @@ private fun CalibrationCard(
         targetCenterHz = targetHz,
         onDismiss = { recorderOpen = false },
     )
+    if (ownerOpen && vm != null) OwnerGateSheet(vm, live, onDismiss = { ownerOpen = false })
 }
 
 /** T-219：「我 103 Hz → 模型 206 Hz · 建议 +12 半音 / 共振峰 +0.60」，和点了会换掉什么。 */

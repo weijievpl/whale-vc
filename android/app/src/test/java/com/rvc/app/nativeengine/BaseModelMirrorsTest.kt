@@ -26,7 +26,7 @@ class BaseModelMirrorsTest {
             assertTrue("$kind 至少两个自己能管的地址", mirrors.own.size >= 2)
             assertEquals("$kind 地址不重复", mirrors.all.size, mirrors.all.map { it.url }.toSet().size)
             assertTrue("$kind 自己的地址都落在同一个发布文件上",
-                mirrors.own.all { it.url.endsWith("github.com/weijievpl/whale-vc-models/releases/download/${if (kind == NativeBaseModels.Kind.ASTRAF0) "base-v2" else "base-v1"}/${kind.assetName}") })
+                mirrors.own.all { it.url.endsWith("github.com/weijievpl/whale-vc-models/releases/download/${if (kind == NativeBaseModels.Kind.ASTRAF0 || kind == NativeBaseModels.Kind.OWNER_VOICE) "base-v2" else "base-v1"}/${kind.assetName}") })
             assertFalse("$kind 原始地址不混进自己的地址", mirrors.own.any { "Taocrypt" in it.url })
             // 原始地址没了：其余都能下，照样成功。
             val used = BaseModelMirrors.run(mirrors, BaseModelMirrors.order(mirrors, null), { 0L }, noProgress) { s, _ -> s != mirrors.lastResort }

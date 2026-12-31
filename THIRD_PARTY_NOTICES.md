@@ -92,6 +92,7 @@ The WhaleVC liquid-glass navigation and floating-island UI are independently imp
 - `rmvpe_q8.onnx`（SHA-256 `ef3d4ffedb4da891b5535c055211d39918fd45839159191e7588c847bbb84129`）：[Dream-High/RMVPE](https://github.com/Dream-High/RMVPE)（Apache-2.0）。以前写成 MIT，那是 RVC 权重仓的标注，现按原作者仓库更正。
 - `fcpe_q8.onnx`（SHA-256 `46c0e81a0d115e068f49df8d957fb29cc19d7e101b23013ce933e190de84f7e6`）：[CNChTu/FCPE](https://github.com/CNChTu/FCPE)（MIT，Copyright (c) 2023 CN_ChiTu）。
 - `astraf0.onnx`（SHA-256 `914c3765b8bea770a9b4ea6ea5536b9f30f6e01a4d10ce45334211263b7566db`）：[KdaiP/AstraF0](https://github.com/KdaiP/AstraF0)（MIT，Copyright (c) 2026 AstraF0 contributors，commit `f1b4d62dc9e71cae825133b83aad1dfa58d81478`）。鲸变把它的 `PitchNetwork` 导出成固定大小的 ONNX，权重没有量化；`AstraF0.kt` 里的频谱和解码按上游 `mel.py`、`model.py` 改写。许可全文见下，也附在托管它的发布页上。
+- `speaker_gate_campplus_weightonly_int8.onnx`（SHA-256 `e2a2ec3670972e25a589dc1852c078b770414b9d7bd982dab21bab3ab7cac65d`，手机上叫 `speaker_gate_campplus.onnx`）：阿里巴巴 [3D-Speaker](https://github.com/modelscope/3D-Speaker) 的 CAM++ 说话人模型（Apache-2.0），由 [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 导出为 `3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx`。改动：权重按通道量化成 INT8，运算仍是浮点。许可全文 `LICENSE-CAMPP-Apache-2.0.txt` 和 `NOTICE-CAMPP.txt` 附在托管它的发布页上。只有打开「防串麦」才需要下载。
 - `hubert-feat9-v1.onnx`（SHA-256 `8b7b62da634853c0ece834336509aa549070ddec1f9c1a53bceb7008f47cf53c`）：目前无公开下载地址；v1 角色缺失该特征头时给出友好错误并拒绝启动，该权重不随 APK 分发。
 
 ### AstraF0 许可全文
