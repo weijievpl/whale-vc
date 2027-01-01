@@ -50,6 +50,9 @@ internal object HostNativeBuild {
     private val spectrumBridge = File(cppDir, "whale_spectrum_jni.cpp")
     private val spectrumSelfTest = appFile("src/test/cpp/whale_spectrum_selftest.cpp")
     private val softNeon = listOf("-DWHALE_SOFT_NEON", "-I${appFile("src/test/cpp/soft_neon")}")
+    /** T-227：流式耳朵的 JNI 桥（内核是头文件）、它的自测，和一份假的 ONNX Runtime。 */
+    private val earBridge = File(cppDir, "whale_stream_ear_jni.cpp")
+    private val earSelfTest = listOf("whale_stream_ear_selftest.cpp", "mock_onnxruntime.cpp").map { appFile("src/test/cpp/$it").path } + "-I$cppDir"
     private val warnings = listOf("-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wshadow")
     private val outDir: File by lazy { createTempDirectory("whale-hotpath").toFile().also { it.deleteOnExit() } }
 
@@ -103,6 +106,19 @@ internal object HostNativeBuild {
         check(spectrumLoaded)
     }
 
+    private val earLoaded: Boolean by lazy { loadLibrary("whale_stream_ear_host", listOf(earBridge.path, "-ldl")) }
+
+    fun loadStreamEar() {
+        check(earLoaded)
+    }
+
+    /** T-227：假的 ONNX Runtime，编成一份单独的库，由 C++ 那边自己按路径打开，和手机上打开真的那份走同一条路。 */
+    val mockRuntime: String by lazy {
+        val library = outFile(System.mapLibraryName("mock_onnxruntime"))
+        compile(listOf("-shared", "-fPIC", "-pthread", "-O1", "-I$cppDir", appFile("src/test/cpp/mock_onnxruntime.cpp").path), library)
+        library.absolutePath
+    }
+
     /** 载入主机动态库；同一个 JVM 里只编译、载入一次。 */
     fun load() {
         check(loaded)
@@ -144,6 +160,27 @@ internal object HostNativeBuild {
         val program = outFile("whale_decoder_bench")
         compile(shippedFlags + listOf("-DWHALE_COUNT_STEPS", "-pthread", decoderSelfTest.path) + decoderSources, program)
         return run(listOf(program.absolutePath, "bench"), 300)
+    }
+
+    /** T-227：同上，流式耳朵：核对、换手、清零、拒收，和打开途中每一步都失败一次。 */
+    fun runSanitizedStreamEarSelfTest(): Pair<Int, String> = runSanitized("whale_stream_ear_selftest", listOf("-pthread") + earSelfTest)
+
+    fun runStreamEarRaceCheck(): Pair<Int, String> {
+        val program = outFile("whale_stream_ear_race")
+        compile(listOf("-O1", "-g", "-ffp-contract=off", "-fsanitize=thread", "-pthread") + earSelfTest, program)
+        return run(fixedLayout() + program.absolutePath + "race", 180)
+    }
+
+    fun runStreamEarAllocationCount(): Pair<Int, String> {
+        val program = outFile("whale_stream_ear_alloc")
+        compile(shippedFlags + countingHeap + listOf("-pthread") + earSelfTest, program)
+        return run(listOf(program.absolutePath, "alloc"), 60)
+    }
+
+    fun runStreamEarBench(): Pair<Int, String> {
+        val program = outFile("whale_stream_ear_bench")
+        compile(shippedFlags + listOf("-pthread") + earSelfTest, program)
+        return run(listOf(program.absolutePath, "bench"), 60)
     }
 
     /** T-226：同上，两种频谱前端。[neon] = 跑手机上用的 NEON 那一支。 */

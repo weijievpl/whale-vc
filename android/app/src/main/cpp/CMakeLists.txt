@@ -16,6 +16,7 @@ add_library(whale_dsp SHARED
     whale_decoder_half.cpp
     whale_decoder_jni.cpp
     whale_spectrum_jni.cpp
+    whale_stream_ear_jni.cpp
 )
 add_library(oboe_audio_engine SHARED oboe_audio_engine.cpp)
 
@@ -45,6 +46,9 @@ set_source_files_properties(whale_dsp_jni.cpp whale_audio_hotpath.cpp whale_audi
 set_source_files_properties(whale_rack_pro_jni.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffp-contract=off")
 # T-226 两种频谱前端：同样的优化与浮点语义。
 set_source_files_properties(whale_spectrum_jni.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffp-contract=off")
+# T-227 流式耳朵的运行时：只按名字打开应用里已有的 libonnxruntime.so，不链接它，也没有新的库。
+set_source_files_properties(whale_stream_ear_jni.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffp-contract=off")
+target_link_libraries(whale_dsp PRIVATE ${CMAKE_DL_LIBS})
 # T-187 G0 测速桩、T-189 声码器。半精度指令只开给两个 _half 文件，运行时先问芯片支不支持再进去；
 # 不写 armv8.2-a：那会连带打开新的原子指令，被链接器挑去给别的文件用，老芯片就崩了。
 set_source_files_properties(whale_g0_stage.cpp whale_g0_jni.cpp whale_decoder.cpp whale_decoder_jni.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffp-contract=off")

@@ -78,6 +78,27 @@ class NativeBaseModelsTest {
         } finally { root.deleteRecursively() }
     }
 
+    /** T-227：还没发布的不去联网，只能导入；试算没过的不装，手机里原来那份也不动。 */
+    @Test fun anUnpublishedModelIsOnlyEverImported() {
+        val root = tempDir()
+        try {
+            val kind = NativeBaseModels.Kind.STREAM_EAR
+            assertEquals(listOf(kind), NativeBaseModels.Kind.entries.filter { !it.published })
+            val got = NativeBaseModels.fetch(root, kind, { _, _ -> }, pick = { throw AssertionError("不该联网") }, get = { _, _, _ -> throw AssertionError("不该联网") })
+            assertEquals(NativeBaseModels.Fetched.FAILED, got)
+            val store = NativeModelStore()
+            assertEquals(null, store.resolveStreamEar(root))
+            fun bring(why: String?) = NativeBaseModels.installFromStream(root, kind, ByteArrayInputStream(minimalOnnx()), trial = { why })
+            val error = org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { bring("状态没接上") }
+            assertTrue(error.message!!.contains("流式新耳朵") && error.message!!.contains("状态没接上"))
+            assertEquals(null, store.resolveStreamEar(root))
+            val installed = bring(null)
+            assertEquals(installed.canonicalFile, store.resolveStreamEar(root)?.canonicalFile)
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { bring("这一份不行") }
+            assertArrayEquals("原来那份还在", minimalOnnx(), store.resolveStreamEar(root)!!.readBytes())
+        } finally { root.deleteRecursively() }
+    }
+
     // ===== T-218：AstraF0 只认官方那一份，过了检查才顶替旧的 =====
 
     private fun digest(bytes: ByteArray) =

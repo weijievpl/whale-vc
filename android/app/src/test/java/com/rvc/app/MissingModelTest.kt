@@ -39,7 +39,7 @@ class MissingModelTest {
         val fresh = status(hubert = false, rmvpe = false, bigCores = 2)
         assertEquals(listOf(NativeBaseModels.Kind.HUBERT, NativeBaseModels.Kind.FCPE), MissingModels.missing(fresh))
         assertTrue(MissingModels.message(MissingModels.required(fresh)).contains("约 132 MB"))
-        assertEquals("RMVPE 挪到可选里，随时能下", listOf(NativeBaseModels.Kind.RMVPE, NativeBaseModels.Kind.SILERO_VAD, NativeBaseModels.Kind.ASTRAF0, NativeBaseModels.Kind.OWNER_VOICE), MissingModels.optional(fresh))
+        assertEquals("RMVPE 挪到可选里，随时能下", listOf(NativeBaseModels.Kind.RMVPE, NativeBaseModels.Kind.SILERO_VAD, NativeBaseModels.Kind.ASTRAF0, NativeBaseModels.Kind.OWNER_VOICE, NativeBaseModels.Kind.STREAM_EAR), MissingModels.optional(fresh))
         assertTrue("老用户升级上来：不用再下", MissingModels.missing(status(hubert = true, rmvpe = true, bigCores = 2)).isEmpty())
         assertTrue(MissingModels.missing(status(hubert = true, rmvpe = false, fcpe = true, bigCores = 2)).isEmpty())
         assertTrue("T-218：有一个能用的就能开始", MissingModels.missing(status(hubert = true, rmvpe = false, fcpe = true)).isEmpty())

@@ -21,7 +21,7 @@ class BaseModelMirrorsTest {
     private val noProgress: (Long, Long?) -> Unit = { _, _ -> }
 
     @Test fun losingTheOriginalRepositoryNoLongerStopsAnyModel() {
-        for (kind in NativeBaseModels.Kind.entries) {
+        for (kind in NativeBaseModels.Kind.entries.filter { it.published }) {
             val mirrors = kind.mirrors
             assertTrue("$kind 至少两个自己能管的地址", mirrors.own.size >= 2)
             assertEquals("$kind 地址不重复", mirrors.all.size, mirrors.all.map { it.url }.toSet().size)
