@@ -213,6 +213,23 @@ class StreamEarTest {
         assertTrue(checkNotNull(slow.retired).contains("240 ms"))
     }
 
+    /** 试算就超时的，开始变声之前就说出来；只对照时两边都要算，只给一半的时间。 */
+    @Test fun aSlowTrialIsKnownBeforeAnySoundAndComparingGetsHalfTheTime() {
+        fun after(trialUs: Int, beside: Boolean) = StreamListener(Ledger(), EarTrial(null, blank, trialUs), beside = beside).tooSlow
+        assertNull(after(240_000, beside = false))
+        assertEquals("试算一步要 241 ms，超过 240 ms", after(241_000, beside = false))
+        assertNull(after(120_000, beside = true))
+        assertEquals("试算一步要 121 ms，超过 120 ms", after(121_000, beside = true))
+
+        val voice = Any()
+        val comparing = StreamListener(Ledger { 130_000 }, EarTrial(null, blank, 1_000), beside = true)
+        for (hop in 0L until 3L) comparing.hear(window(hop), hop, 0, voice)
+        assertTrue("变声中也按一半算", checkNotNull(comparing.retired).contains("120 ms"))
+        val alone = listener(Ledger { 130_000 })
+        for (hop in 0L until 9L) assertNotNull(alone.hear(window(hop), hop, 0, voice))
+        assertNull(alone.retired)
+    }
+
     /** C++ 里真算出 NaN：那一段还给原来的耳朵，下一段从干净的状态接着听。 */
     @Test fun aRealNotANumberNeverReachesTheVoice() {
         val ear = StreamEar.open(model(extra = "nan 3"), 2, library())

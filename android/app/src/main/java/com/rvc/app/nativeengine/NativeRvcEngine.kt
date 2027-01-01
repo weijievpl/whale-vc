@@ -2379,8 +2379,14 @@ class NativeRvcEngine(
             model == null -> "手机里没有 ${NativeBaseModels.Kind.STREAM_EAR.targetName}"
             freeMemoryBytes(context) < StreamListener.memoryNeeded(model.length()) -> "手机剩的内存不够"
             else -> try {
-                ear = inferenceThreads.creating(InferenceStage.FEATURE) { StreamListener.open(model, effF) }
-                return
+                val opened = inferenceThreads.creating(InferenceStage.FEATURE) { StreamListener.open(model, effF, beside = earMode == StreamEarMode.SHADOW) }
+                val slow = opened.tooSlow
+                if (slow == null) {
+                    ear = opened
+                    return
+                }
+                opened.close()
+                slow
             } catch (t: Throwable) {
                 Log.w(TAG, "流式耳朵没开成，用原来的 HuBERT", t)
                 t.message ?: t.javaClass.simpleName

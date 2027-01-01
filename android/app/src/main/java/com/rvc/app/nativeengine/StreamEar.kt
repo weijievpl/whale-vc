@@ -162,8 +162,9 @@ internal class EarTrial(val problem: String?, val blank: FloatArray, val stepUs:
  * 流式耳朵这一步听 `[E−5120, E−240)`：前 4,800 个是新的，末尾 80 个只是借看，下一步开头会再听到它们一次，那一次才算数。
  * 吐出来的十五行正好是第 35 到 49 行，所以时间轴一格都没有挪，也不用多等。前面的三十五行是之前几步留下来的。
  */
-internal class StreamListener(private val ear: SteppingEar, private val trial: EarTrial, blockMs: Int = 300) : AutoCloseable {
-    private val slowUs = blockMs * 1_000 * 8 / 10
+internal class StreamListener(private val ear: SteppingEar, private val trial: EarTrial, blockMs: Int = 300, beside: Boolean = false) : AutoCloseable {
+    /** 一步最多用这么久：一段的八成；[beside] = 原来的耳朵也要在同一段里算，只给一半。 */
+    private val slowUs = blockMs * 1_000 * (if (beside) 4 else 8) / 10
     /** 原样的五十行，只往后接，不在上面改。 */
     private val rows = FloatArray(ROWS * StreamEar.WIDTH)
     /** 交出去的一份：找相近音色会直接改在上面。 */
@@ -268,6 +269,10 @@ internal class StreamListener(private val ear: SteppingEar, private val trial: E
         retired?.let { append(" · 已换回原来的：").append(it) }
     }
 
+    /** 试算就已经超时的说法；null = 跟得上。这样的不拿去变声，免得先卡三段再换回来。 */
+    val tooSlow: String?
+        get() = if (trial.stepUs <= slowUs) null else String.format(Locale.US, "试算一步要 %.0f ms，超过 %d ms", trial.stepUs / 1_000.0, slowUs / 1_000)
+
     fun resets(why: EarReset): Int = resets.get(why.ordinal)
 
     override fun close() = ear.close()
@@ -311,13 +316,14 @@ internal class StreamListener(private val ear: SteppingEar, private val trial: E
         private val opening = Any()
 
         /** 打开并试算，不能用就抛。一次只开一个：停了马上重开时，等上一个开完关掉，不会两份同时占内存。 */
-        fun open(model: File, threads: Int, load: () -> Unit = { System.loadLibrary("whale_dsp") }, library: String = StreamEar.RUNTIME): StreamListener = synchronized(opening) {
+        fun open(model: File, threads: Int, load: () -> Unit = { System.loadLibrary("whale_dsp") }, library: String = StreamEar.RUNTIME,
+                 beside: Boolean = false): StreamListener = synchronized(opening) {
             load()
             val ear = StreamEar.open(model, threads, library)
             try {
                 val trial = EarTrial.of(ear)
                 trial.problem?.let { throw NativeEngineException(it) }
-                StreamListener(ear, trial)
+                StreamListener(ear, trial, beside = beside)
             } catch (t: Throwable) {
                 ear.close()
                 throw t
