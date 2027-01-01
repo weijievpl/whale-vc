@@ -149,13 +149,15 @@ class StreamEarTest {
         assertEquals(1, listener.resets(EarReset.VOICE))
         assertEquals("换音色只清状态，刚才说了什么还记得", (8L * StreamEar.HOP - StreamListener.WINDOW + 320 * 20) / 320f, swapped[20], 1e-3f)
 
-        val lost = rowsOf(checkNotNull(listener.hear(window(9), 9, 0, second)))
-        assertEquals("丢了一段", 1, listener.resets(EarReset.GAP))
-        assertEquals(-7f, lost[34], 0f)
-        listener.hear(window(10), 10, 1, second)
-        assertEquals("换了一段录音", 2, listener.resets(EarReset.GAP))
+        assertNull("丢了一段，这一段由原来的算", listener.hear(window(9), 9, 0, second))
+        assertEquals(1, listener.resets(EarReset.GAP))
+        assertFalse(ear.dirty)
+        assertNotNull(listener.hear(window(10), 10, 0, second))
+        assertNull("换了一段录音", listener.hear(window(11), 11, 1, second))
+        assertEquals(2, listener.resets(EarReset.GAP))
+        assertNotNull("清零以后照常往下听", listener.hear(window(12), 12, 1, second))
         assertNull(listener.retired)
-        assertEquals("清零以后照常往下听", 7, ear.heard.size)
+        assertEquals(7, ear.heard.size)
     }
 
     /** 真的 C++ 状态：停顿、断序、换音色以后，这一步和冷启动的第一步逐位一样。 */
@@ -178,9 +180,36 @@ class StreamEarTest {
             assertArrayEquals("环境音以后", fresh(6), tail(listener.hear(voiced(6), 6, 0, a)), 0f)
             listener.hear(voiced(7), 7, 0, a)
             assertArrayEquals("换音色以后", fresh(8), tail(listener.hear(voiced(8), 8, 0, b)), 0f)
-            assertArrayEquals("丢了一段以后", fresh(10), tail(listener.hear(voiced(10), 10, 0, b)), 0f)
+            assertNull(listener.hear(voiced(10), 10, 0, b))
+            assertArrayEquals("丢了一段以后", fresh(11), tail(listener.hear(voiced(11), 11, 0, b)), 0f)
             for (why in listOf(EarReset.QUIET, EarReset.ROOM, EarReset.VOICE, EarReset.GAP)) assertEquals(why.label, 1, listener.resets(why))
         }
+    }
+
+    /**
+     * 断序或算坏的那一段由原来的耳朵算，它的行要接过来：下一段出声的前 50 毫秒用的是第 32 到 34 行，不能是静音的样子。
+     * 看的是交出去的整整五十行。
+     */
+    @Test fun afterAnInterruptionTheOldRowsFillTheHistory() {
+        fun whole(hop: Long) = List(StreamListener.ROWS) { ((hop + 1) * StreamEar.HOP - StreamListener.WINDOW + 320L * it) / 320f }
+        fun old(hop: Long) = FloatArray(StreamListener.ROWS * StreamEar.WIDTH) { whole(hop)[0] + it / StreamEar.WIDTH }
+        fun check(what: String, want: List<Float>, flat: FloatArray?) {
+            val rows = rowsOf(checkNotNull(flat))
+            for (r in want.indices) assertEquals("$what 第 $r 行", want[r], rows[r], 1e-3f)
+        }
+        val voice = Any()
+        val listener = listener(Ledger { if (it == 2) StreamEar.FAILED else 1_000 })
+        for (hop in 0L until 2L) listener.hear(window(hop), hop, 0, voice)
+        assertNull("第三步算坏", listener.hear(window(2), 2, 0, voice))
+        listener.beside(old(2))
+        check("算坏以后", whole(3), listener.hear(window(3), 3, 0, voice))
+        assertNull("缺了第 4 段", listener.hear(window(5), 5, 0, voice))
+        listener.beside(old(5))
+        check("断序以后", whole(6), listener.hear(window(6), 6, 0, voice))
+        // 两边都算出来的时候只比，不拿原来的顶替。
+        listener.beside(FloatArray(StreamListener.ROWS * StreamEar.WIDTH) { 5f })
+        check("比过以后", whole(7), listener.hear(window(7), 7, 0, voice))
+        assertTrue(listener.describe(), listener.describe().contains("和原来的像"))
     }
 
     // ===== 什么时候换回原来的 =====
@@ -206,6 +235,11 @@ class StreamEarTest {
         val almost = listener(Ledger { if (it % 3 == 2) 1_000 else 260_000 })
         for (hop in 0L until 12L) assertNotNull(almost.hear(window(hop), hop, 0, voice))
         assertNull("没有连着三次", almost.retired)
+        val cut = listener(Ledger { if (it == 2) StreamEar.FAILED else 240_001 })
+        for (hop in 0L until 5L) cut.hear(window(hop), hop, 0, voice)
+        assertNull("中间坏了一次，慢的要重新数", cut.retired)
+        cut.hear(window(5), 5, 0, voice)
+        assertNotNull(cut.retired)
         val slow = listener(Ledger { 240_001 })
         val given = (0L until 5L).map { slow.hear(window(it), it, 0, voice) != null }
         assertEquals("算出来的这几段照用，之后才换", listOf(true, true, true, false, false), given)
@@ -286,6 +320,19 @@ class StreamEarTest {
         StreamEar.open(model(extra = "nan 4"), 2, library()).use { assertNotNull(EarTrial.of(it).problem) }
     }
 
+    /** 开始变声前量用时：真算一步，算完是干净的，也不留在后来的五十行里。 */
+    @Test fun rehearsingLeavesNoTrace() {
+        val ear = Ledger()
+        val listener = listener(ear)
+        listener.rehearse()
+        assertEquals(1, ear.heard.size)
+        assertFalse(ear.dirty)
+        val first = rowsOf(checkNotNull(listener.hear(window(40), 40, 0, Any())))
+        for (r in 0 until StreamListener.ROWS - StreamEar.ROWS) assertEquals("第 $r 行", -7f, first[r], 0f)
+        assertEquals(0, EarReset.entries.sumOf { listener.resets(it) })
+        assertThrows(NativeEngineException::class.java) { listener(Ledger { StreamEar.FAILED }).rehearse() }
+    }
+
     // ===== 线程和内存 =====
 
     /** 正听着的时候别的线程来关：那一步算完才放，之后每一步都老老实实说算不成。 */
@@ -341,7 +388,7 @@ class StreamEarTest {
             repeat(40) { next() }
             val each = (HotPathSignals.allocatedBytes() - before) / 40
             assertTrue("每段分配 $each 字节", each < 16)
-            listener.compare(next().copyOf())
+            listener.beside(next().copyOf())
             assertTrue(listener.describe(), listener.describe().contains("和原来的像 1.000，末尾 40 ms 1.000"))
         }
     }

@@ -2397,11 +2397,22 @@ class NativeRvcEngine(
 
     /** 特征模型预热：弱噪声跑 hubert + rmvpe（不输出）一次，逼出 ORT 内核初始化与 .ort 缓存生成。 */
     private fun warmFeat() {
-        val z = faintNoise()
+        warmHubert()
+        runF0(faintNoise())
+    }
+
+    private fun warmHubert() {
         val hub = HubertFeature(env, hubert ?: throw NativeEngineException("HuBERT 会话未就绪，无法预热"), effF)
         val a16 = decimator.process(FloatArray(WIN48) { 0f }, 0)
         if (longHubert?.accepted { hub.runHubert(it, null, 0f, hubertEmb) } != true) hub.runHubert(a16, null, 0f, hubertEmb)
-        runF0(z)
+    }
+
+    /** T-227：变声时特征线程真正要算的那些。试用时流式耳朵顶替 HuBERT，只对照时两个都算。 */
+    private fun rehearseFeat() {
+        val listening = ear
+        if (listening == null || earMode != StreamEarMode.LIVE) warmHubert()
+        listening?.rehearse()
+        runF0(faintNoise())
     }
 
     /**
@@ -2412,13 +2423,13 @@ class NativeRvcEngine(
     private fun measureFit(listener: StrainListener, generator: GeneratorSession) {
         val prefs = appContext?.let { com.rvc.app.AppPrefs.main(it) }
         val key = "realtime_fit_${config.tier.name}"
-        val setup = "${android.os.Build.MODEL}/$f0KindInUse/$netGEmb/${generator.outputSampleRate}/${generator.frames}/$effF+$effS${if (serial) "s" else ""}${if (synthReport.inUse) "/fast" else ""}"
+        val setup = "${android.os.Build.MODEL}/$f0KindInUse/$netGEmb/${generator.outputSampleRate}/${generator.frames}/$effF+$effS${if (serial) "s" else ""}${if (synthReport.inUse) "/fast" else ""}${if (ear != null) "/ear-${earMode.key}" else ""}"
         val before = DeviceTierAutoTuner.recallFit(prefs?.getString(key, null), setup)
         val work = before ?: run {
             var feat = Long.MAX_VALUE
             var synth = Long.MAX_VALUE
             for (round in 0..FIT_ROUNDS) {
-                val f = featExec.submit(java.util.concurrent.Callable { inferenceThreads.keep(InferenceStage.FEATURE); timed(::warmFeat) }).get(FIT_LIMIT_S, TimeUnit.SECONDS)
+                val f = featExec.submit(java.util.concurrent.Callable { inferenceThreads.keep(InferenceStage.FEATURE); timed(::rehearseFeat) }).get(FIT_LIMIT_S, TimeUnit.SECONDS)
                 val s = synExec.submit(java.util.concurrent.Callable {
                     inferenceThreads.keep(InferenceStage.SYNTH)
                     timed {
@@ -2605,8 +2616,8 @@ class NativeRvcEngine(
                     },
                     primary = {
                         // T-227：流式耳朵先听。试用时它给得出就用它的，给不出这一块还是原来的算；只对照时出声的一直是原来的。
-                        val fresh = ear?.hear(a16, hop, stream, generatorAtFeature)
-                        val live = earMode == StreamEarMode.LIVE
+                        val listening = ear
+                        val fresh = listening?.hear(a16, hop, stream, generatorAtFeature)
                         hub.runHubert(
                             hubertIn,
                             generatorAtFeature.index,
@@ -2617,8 +2628,8 @@ class NativeRvcEngine(
                             slot = lent,
                             memo = neighbourMemo,
                             end = (hop + 1) * config.tier.block,
-                            given = if (live) fresh else null,
-                            shadow = if (fresh != null && !live) ear else null,
+                            given = if (earMode == StreamEarMode.LIVE) fresh else null,
+                            ear = listening,
                         ).also { tE = System.nanoTime() }
                     },
                 )

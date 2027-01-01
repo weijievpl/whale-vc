@@ -175,6 +175,8 @@ internal class StreamListener(private val ear: SteppingEar, private val trial: E
     private var voice: Any? = null
     private var slowRun = 0
     private var brokenRun = 0
+    /** 刚才那一段 [hear] 给出了特征。 */
+    private var answered = false
 
     private val resets = AtomicIntegerArray(EarReset.entries.size)
     @Volatile private var steps = 0
@@ -198,24 +200,29 @@ internal class StreamListener(private val ear: SteppingEar, private val trial: E
      * 返回五十行特征，下一次叫之前有效；返回 null 就是这一段得用原来的耳朵。
      */
     fun hear(window: FloatArray, hop: Long, stream: Long, voice: Any): FloatArray? {
+        answered = false
         if (retired != null) return null
         require(window.size == WINDOW) { "流式耳朵要 $WINDOW 个样本，来了 ${window.size}" }
-        if (this.hop != Long.MIN_VALUE && (stream != this.stream || hop != this.hop + 1)) {
-            clear(EarReset.GAP)
-            forgetRows()
-        } else if (this.voice != null && voice !== this.voice) {
-            // 前面那些行只跟说了什么有关，跟换成谁的声音无关，留着；要清的是模型里的状态。
-            clear(EarReset.VOICE)
-        }
+        val gap = this.hop != Long.MIN_VALUE && (stream != this.stream || hop != this.hop + 1)
+        val swapped = this.voice != null && voice !== this.voice
         this.hop = hop
         this.stream = stream
         this.voice = voice
+        if (gap) {
+            // 中间缺的那一截没听过，可它有几行还要出声。这一段让听得到整窗的原来那份算，下一段再接着它的往下听。
+            clear(EarReset.GAP)
+            forgetRows()
+            return null
+        }
+        // 前面那些行只跟说了什么有关，跟换成谁的声音无关，留着；要清的是模型里的状态。
+        if (swapped) clear(EarReset.VOICE)
 
         System.arraycopy(rows, FRESH_AT, rows, 0, FRESH_START)
         val us = ear.step(window, AUDIO_AT, rows, FRESH_START)
         if (us < 0) {
             broken++
             brokenRun++
+            slowRun = 0
             resets.incrementAndGet(EarReset.BROKEN.ordinal)
             ear.reset()
             forgetRows()
@@ -232,6 +239,7 @@ internal class StreamListener(private val ear: SteppingEar, private val trial: E
             retired = "连着 $SLOW_LIMIT 段都超过 ${slowUs / 1_000} ms"
         }
         System.arraycopy(rows, 0, lent, 0, rows.size)
+        answered = true
         return lent
     }
 
@@ -244,9 +252,23 @@ internal class StreamListener(private val ear: SteppingEar, private val trial: E
         voice = null
     }
 
-    /** 刚听的这一段和原来的耳朵比：最后十五行，方向有多一致。[old] 是原来的五十行，还没找过相近音色。 */
-    fun compare(old: FloatArray) {
+    /**
+     * 这一段原来的耳朵也算了，[old] 是它的五十行，还没找过相近音色。
+     * 这边也给出了特征就比一比；没给出来（断序、算坏），就把它的行接过来，下一段前面那几行才不会是空的。
+     */
+    fun beside(old: FloatArray) {
         if (old.size != rows.size) return
+        if (answered) compare(old) else if (retired == null) System.arraycopy(old, 0, rows, 0, rows.size)
+    }
+
+    /** 开始变声之前量一步要多久用：听一段杂音，再清零。 */
+    fun rehearse() {
+        if (ear.step(SpectrumKernel.sample(StreamEar.AUDIO), 0, lent, 0) < 0) throw NativeEngineException("流式耳朵试跑没成")
+        ear.reset()
+    }
+
+    /** 最后十五行，方向有多一致。 */
+    private fun compare(old: FloatArray) {
         var all = 0.0
         var tail = 0.0
         for (r in ROWS - StreamEar.ROWS until ROWS) {

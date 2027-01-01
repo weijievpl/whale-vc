@@ -10,7 +10,7 @@ package com.rvc.app.nativeengine
  *  便于单测与预热复用）；输出维读取（embOf）为 M3 新写（MicMask 的 emb 由 load() 流程赋值，
  *  M3 的引擎在建会话后直接从会话形状读，见下文）；
  * T-141：检索改成在这一块自己的特征上原地混合，不再每行拷一份。
- * T-227：五十行特征可以由流式耳朵给，后面的检索、保留原特征和打包照旧；只对照时把自己算的给它比一比。
+ * T-227：五十行特征可以由流式耳朵给，后面的检索、保留原特征和打包照旧；这边自己算了的，也给它看一份。
  * T-216：结果可以写进借来的 [FeatureSlot]，不再每块新分配；同一行特征重复出现时可以不重查索引（[NeighbourMemo]）。
  * 其余（feat/feat9 输出名选择、packHubertPhone 的最近邻 ×2 与尾窗对齐）照搬。
  * 本项目以 GNU General Public License v3.0 发布；本文件同样遵循 GPL-3.0。
@@ -86,8 +86,8 @@ internal class HubertFeature(
                   memo: NeighbourMemo? = null, end: Long = 0L,
                   /** T-227：现成的特征行，给了就不再跑这个模型。会在上面直接改。 */
                   given: FloatArray? = null,
-                  /** T-227：只对照时，拿这边算的和它的比。 */
-                  shadow: StreamListener? = null): HubertOut {
+                  /** T-227：这边算出来的也给它：只对照时比一比，它那一段没算成时接着往下用。 */
+                  ear: StreamListener? = null): HubertOut {
         if (given != null) return finish(given, given.size / dimension, dimension, ix, rate, dimension, keepRaw, frameIndexFactors, slot, memo, end)
         val name = session.inputNames.first()
         OnnxTensor.createTensor(env, NativeFeatureInput.fill(x), longArrayOf(1, x.size.toLong())).use { tin ->
@@ -98,7 +98,7 @@ internal class HubertFeature(
                 val t = sh[1].toInt(); val d = sh[2].toInt()
                 val flat = o.floatBuffer.takeCopiedFloats()
                 require(flat.size.toLong() == t.toLong() * d) { "HuBERT 输出形状异常" }
-                shadow?.compare(flat)
+                ear?.beside(flat)
                 return finish(flat, t, d, ix, rate, dimension, keepRaw, frameIndexFactors, slot, memo, end)
             }
         }
