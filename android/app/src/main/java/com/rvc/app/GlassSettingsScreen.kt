@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.LocalDensity
 import com.rvc.app.ui.design.PressRebound
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
+import com.rvc.app.ui.design.WhaleHaptic
 import com.rvc.app.ui.design.WhaleSegmentedControl
 import com.rvc.app.ui.design.WhaleStatusTag
 import com.rvc.app.ui.design.WhaleTone
@@ -74,7 +75,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -101,7 +104,8 @@ import top.yukonga.miuix.kmp.basic.Text
 private const val PREF_GITHUB_CATALOG = "model_hub_github_catalog_url"
 
 /**
- * 设置页：常用、悬浮与快捷、外观、引擎与资源、诊断、关于；调试和实验开关全部收在最后的开发者选项里，默认折叠。
+ * 设置页：常用、悬浮与快捷、外观、引擎与资源、诊断、关于。调试和实验开关全部收在开发者选项里，平时整组不摆出来，
+ * 在「关于」里连点 7 次版本号才有，排在最后，默认折叠。
  * 平时用不到的收在可展开的行里，收起时只留一个状态。数字都是真值，没测过就写「还没测过」。
  */
 @Composable
@@ -201,8 +205,11 @@ fun GlassSettingsScreen(
         }
     }
     var manualOpen by remember { mutableStateOf(false) }
-    // 开发者选项默认折叠、不落盘；展开时别的页面（通道详情、延迟明细、体检结果）也跟着显示原始读数，收起就一起收。
+    // 开发者选项平时不摆出来；摆出来也是折叠的，展没展开不落盘。展开时别的页面（通道详情、延迟明细、体检结果）也跟着显示原始读数，收起就一起收。
+    val developerShown by DeveloperMode.shown.collectAsStateWithLifecycle()
     val developerUnlocked by DeveloperMode.unlocked.collectAsStateWithLifecycle()
+    val earMode by vm.streamEar.collectAsStateWithLifecycle()
+    val resourceWork by vm.resourceWork.collectAsStateWithLifecycle()
     // 【A3】无 journal 的孤立共享件备份：为空时整块不渲染，正常用户 0 视觉噪音。
     val retainedSummary by vm.retainedSharedSummary.collectAsStateWithLifecycle()
     var confirmPurge by remember { mutableStateOf(false) }
@@ -235,7 +242,7 @@ fun GlassSettingsScreen(
             WhalePageHeader(title = "设置") { GlobalChannelPill(vm, onClick = onGoVmic) }
         }
 
-        // 分组按使用频率排：常用 → 悬浮与快捷 → 外观 → 引擎与资源 → 诊断 → 关于（开发者选项在最后）。
+        // 分组按使用频率排：常用 → 悬浮与快捷 → 外观 → 引擎与资源 → 诊断 → 关于（开发者选项开了才有，在最后）。
         // 每组统一「分组标题 + 卡片 + 行内细分隔线」，不再一段卡片一段裸控件；露给用户的内部代号已清理。
 
         // ===== 1. 常用（没有底栏席位的页面，和最常来找的两件事） =====
@@ -419,22 +426,24 @@ fun GlassSettingsScreen(
                     val lacking = MissingModels.missing(baseModelStatus)
                     val download = EngineSettingsCopy.download(lacking, aiDenoiseMissing)
                     val foldManual = { manualOpen = !manualOpen }
+                    // 正在下的是不是新耳朵：是的话，进度写在它自己那一行下面。
+                    val earWork = resourceWork?.takeIf { it.kind == NativeBaseModels.Kind.STREAM_EAR }
+                    val earBusy = downloading && earWork?.running == true
                     WhaleRow(
                         title = "必备资源",
                         value = EngineSettingsCopy.resourceState(lacking, aiDenoiseMissing),
                         onClick = foldManual.takeIf { download == null },
                         onClickLabel = SettingsGeometry.expandAction(manualOpen, "必备资源"),
                         expanded = manualOpen.takeIf { download == null },
-                        last = download == null && !manualOpen,
                     )
                     if (download != null) {
                         WhaleGroupBlock {
-                            if (downloading) {
+                            if (downloading && !earBusy) {
                                 LiveProgress { downloadProgress }
                                 LiveLine({ downloadState }, idle = "正在处理…")
                             }
                             WhaleButton(
-                                if (downloading) "下载中…" else download,
+                                if (downloading && !earBusy) "下载中…" else download,
                                 onClick = { vm.downloadAllRequiredBaseModels() },
                                 Modifier.fillMaxWidth(),
                                 tier = WhaleButtonTier.LARGE,
@@ -446,7 +455,6 @@ fun GlassSettingsScreen(
                             title = "手动分别导入",
                             onClick = foldManual,
                             onClickLabel = SettingsGeometry.expandAction(manualOpen, "手动分别导入"),
-                            last = !manualOpen,
                             expanded = manualOpen,
                         )
                     }
@@ -455,7 +463,7 @@ fun GlassSettingsScreen(
                         enter = if (motionOff) fadeIn(snap()) else expandVertically() + fadeIn(),
                         exit = if (motionOff) fadeOut(snap()) else shrinkVertically() + fadeOut(),
                     ) {
-                        WhaleGroupBlock(last = true) {
+                        WhaleGroupBlock {
                             Column {
                                 for (kind in MissingModels.required(baseModelStatus)) {
                                     NativeBaseModelRow(
@@ -468,11 +476,40 @@ fun GlassSettingsScreen(
                                 }
                             }
                             // 齐了以后重新导入，进度只能写在这里。
-                            if (downloading && download == null) {
+                            if (downloading && download == null && !earBusy) {
                                 LiveProgress { downloadProgress }
                                 LiveLine({ downloadState }, idle = "正在处理…")
                             }
                         }
+                    }
+                    // 不是必备的，所以排在最后。没有模型时只给下载，不摆一个拨了没用的开关。
+                    val earNote = EngineSettingsCopy.earNote(baseModelStatus.earReady, earMode, nativeTier)
+                    val earFailure = earWork?.failure.takeIf { !earBusy }
+                    val earTail = earBusy || earFailure != null
+                    if (baseModelStatus.earReady) {
+                        WhaleSwitchRow(
+                            title = EngineSettingsCopy.EAR,
+                            checked = EngineSettingsCopy.earOn(earMode),
+                            onCheckedChange = { vm.setStreamEar(EngineSettingsCopy.earMode(it)) },
+                            note = earNote,
+                            last = !earTail,
+                        )
+                    } else {
+                        WhaleRow(
+                            title = EngineSettingsCopy.EAR,
+                            value = if (earBusy) "处理中…" else EngineSettingsCopy.earDownload(),
+                            note = earNote,
+                            onClick = { vm.downloadBaseModel(NativeBaseModels.Kind.STREAM_EAR) }.takeIf { !downloading },
+                            onClickLabel = "下载流式新耳朵",
+                            last = !earTail,
+                        )
+                    }
+                    if (earTail) WhaleGroupBlock(last = true) {
+                        if (earBusy) {
+                            LiveProgress { downloadProgress }
+                            LiveLine({ downloadState }, idle = "正在处理…")
+                        }
+                        earFailure?.let { Text(it, fontSize = WhaleType.Caption, color = GlassPalette.Ink2) }
                     }
                 }
             }
@@ -624,9 +661,7 @@ fun GlassSettingsScreen(
                     }
                 })
                 GlassInfoRow("开源许可与声明", "GPL-3.0", onClick = { showOpenSourceNotices = true })
-                GlassInfoRow(
-                    "版本", "${vm.core.appVersionName()} · ${BuildConfig.GIT_BUILD_METADATA}", leadsSomewhere = false,
-                )
+                VersionRow("${vm.core.appVersionName()} · ${BuildConfig.GIT_BUILD_METADATA}", developerShown) { vm.setDeveloperOptionsShown(true) }
                 DeviceSpecRow(
                     label = "处理器",
                     value = socDisplay,
@@ -719,8 +754,8 @@ fun GlassSettingsScreen(
             }
         } } }
 
-        // ===== 7. 开发者选项（默认折叠；展开后先是四组，各自再点开才渲染） =====
-        StagedPart(built, 4) { GlassEntrance(4) {
+        // ===== 7. 开发者选项（没开过就整组不摆；默认折叠，展开后先是四组，各自再点开才渲染） =====
+        if (developerShown) StagedPart(built, 4) { GlassEntrance(4) {
             Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
                 SectionLabel2("开发者选项")
                 Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
@@ -805,12 +840,8 @@ fun GlassSettingsScreen(
                                     )
                                 }
                                 SettingsSection("流式新耳朵（实验 / 影子对照）") {
-                                    val earPrefs = remember(settingsContext) { AppPrefs.main(settingsContext) }
-                                    var earMode by remember { mutableStateOf(StreamEarMode.of(earPrefs.getString(StreamEarMode.KEY, null))) }
-                                    ChoiceLine("识别说话内容", SettingChoices.streamEar(baseModelStatus.earReady), earMode.key) { key ->
-                                        earMode = StreamEarMode.of(key)
-                                        earPrefs.edit().putString(StreamEarMode.KEY, key).apply()
-                                    }
+                                    // 和「引擎与资源」里的开关是同一个值，哪边改了另一边都跟着变。
+                                    ChoiceLine("识别说话内容", SettingChoices.streamEar(baseModelStatus.earReady), earMode.key) { vm.setStreamEar(StreamEarMode.of(it)) }
                                     Text("只支持标准档和 RVC v2 音色，下次开启变声生效。", fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
                                 }
                                 SettingsSection("接缝处理") {
@@ -925,6 +956,13 @@ fun GlassSettingsScreen(
                                 ComfortZoneSwitches(vm)
                             }
                         }
+                        WhaleRow(
+                            title = "隐藏开发者选项",
+                            note = "改过的开关照旧生效；连点 7 次版本号能再打开",
+                            onClick = { vm.setDeveloperOptionsShown(false) },
+                            onClickLabel = "收起并隐藏这一组",
+                            last = true,
+                        )
                     }
                 }
             }
@@ -943,13 +981,11 @@ private fun DeveloperFold(
 ) {
     val still = LocalGlassReduceMotion.current
     val open = group in openGroups
-    val last = group == DeveloperGroups.Group.entries.last()
     WhaleRow(
         title = group.title,
         note = note,
         onClick = { onToggle(group) },
         onClickLabel = SettingsGeometry.expandAction(open, group.title),
-        last = last && !open,
         expanded = open,
     )
     AnimatedVisibility(
@@ -959,7 +995,7 @@ private fun DeveloperFold(
     ) {
         Column(Modifier.fillMaxWidth()) {
             content()
-            if (!last) WhaleRowDivider()
+            WhaleRowDivider()
         }
     }
 }
@@ -1962,11 +1998,44 @@ private fun TimelineTrackRow(
     }
 }
 
+/** 「关于」里的版本号。连点 [VersionTaps.NEEDED] 次开启开发者选项；快到了才在原处提示还差几下，停手一会儿就变回版本号。 */
+@Composable
+private fun VersionRow(version: String, developerShown: Boolean, onEnough: () -> Unit) {
+    val haptics = rememberWhaleHaptics()
+    val press = remember { MutableInteractionSource() }
+    var taps by remember { mutableStateOf(VersionTaps()) }
+    LaunchedEffect(taps) {
+        if (taps.count == 0) return@LaunchedEffect
+        kotlinx.coroutines.delay(VersionTaps.GAP_MS)
+        taps = VersionTaps()
+    }
+    val hint = taps.hint(developerShown)
+    GlassInfoRow(
+        "版本", hint ?: version,
+        // 平时它只是一行信息：没有按下去的样子，也不报成按钮。提示变了读屏会念出来。
+        modifier = Modifier
+            .semantics { if (hint != null) liveRegion = LiveRegionMode.Polite }
+            .clickable(interactionSource = press, indication = null, onClickLabel = "点一下版本号") {
+                val next = taps.tap(android.os.SystemClock.uptimeMillis())
+                when {
+                    developerShown || !next.enough -> {
+                        taps = next
+                        if (!developerShown && next.hint(shown = false) != null) haptics.perform(WhaleHaptic.PICK)
+                    }
+                    else -> {
+                        taps = VersionTaps()
+                        haptics.perform(WhaleHaptic.ON)
+                        onEnough()
+                    }
+                }
+            },
+    )
+}
+
 @Composable
 private fun GlassInfoRow(
     label: String, value: String, last: Boolean = false,
-    /** 点了会打开别处才画右箭头。 */
-    leadsSomewhere: Boolean = true,
+    modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxWidth()) {
@@ -1975,6 +2044,7 @@ private fun GlassInfoRow(
                 .fillMaxWidth()
                 .heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
                 .let { if (onClick != null) it.clip(WhaleRadius.Small).clickable(role = Role.Button) { onClick() } else it }
+                .then(modifier)
                 .padding(vertical = WhaleGroupPolicy.ROW_PADDING_V_DP.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1996,7 +2066,7 @@ private fun GlassInfoRow(
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 modifier = Modifier.weight(1f),
             )
-            if (onClick != null && leadsSomewhere) {
+            if (onClick != null) {
                 Spacer(Modifier.width(8.dp))
                 WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
             }

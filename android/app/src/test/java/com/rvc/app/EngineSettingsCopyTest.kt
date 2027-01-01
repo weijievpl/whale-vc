@@ -9,6 +9,9 @@ import com.rvc.app.nativeengine.F0Core
 import com.rvc.app.nativeengine.NativeBaseModels.Kind
 import com.rvc.app.nativeengine.NativeEngineConfig.Tier
 import com.rvc.app.nativeengine.NativeModelStore
+import com.rvc.app.nativeengine.StreamEar
+import com.rvc.app.nativeengine.StreamEarMode
+import com.rvc.app.nativeengine.StreamListener
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -86,6 +89,32 @@ class EngineSettingsCopyTest {
         for (lacking in listOf(all, listOf(Kind.HUBERT), listOf(Kind.RMVPE), emptyList())) for (denoise in listOf(true, false)) {
             assertEquals("写着已就绪，就没有东西要下", EngineSettingsCopy.resourceState(lacking, denoise) == "已就绪", EngineSettingsCopy.download(lacking, denoise) == null)
         }
+    }
+
+    /** 普通设置的开关和开发者选项的三选一是同一个值：开就是「试用」，关就是「关」，没选过是关。 */
+    @Test fun theEverydaySwitchForTheNewEarOnlyKnowsOnAndOff() {
+        assertEquals(StreamEarMode.LIVE, EngineSettingsCopy.earMode(true))
+        assertEquals(StreamEarMode.OFF, EngineSettingsCopy.earMode(false))
+        for (on in listOf(true, false)) assertEquals("拨到哪边就显示哪边", on, EngineSettingsCopy.earOn(EngineSettingsCopy.earMode(on)))
+        assertFalse("没选过", EngineSettingsCopy.earOn(StreamEarMode.of(null)))
+        assertFalse("只对照时出声的不是它", EngineSettingsCopy.earOn(StreamEarMode.SHADOW))
+        assertEquals("下载 117 MB", EngineSettingsCopy.earDownload())
+    }
+
+    /** 开着却用不上的档位要说出来，而且和引擎真正的规矩一致。 */
+    @Test fun theNewEarRowSaysWhatItReallyDoes() {
+        val prefs = Tier.entries.associateBy { if (it == Tier.STANDARD) "standard" else it.name.lowercase() }
+        val notes = HashSet<String>()
+        for ((pref, tier) in prefs) for (mode in StreamEarMode.entries) for (ready in listOf(true, false)) {
+            val note = EngineSettingsCopy.earNote(ready, mode, pref)
+            notes += note
+            assertEquals(tier, Tier.fromPref(pref))
+            assertTrue(note, PlainWords.isPlain(note))
+            val useless = ready && mode == StreamEarMode.LIVE && StreamListener.unfit(tier, StreamEar.WIDTH) != null
+            assertEquals("$pref $mode $ready：$note", useless, "换回「标准」" in note)
+        }
+        assertEquals("没下载、关、只对照、开着、开着但用不上，五种说法", 5, notes.size)
+        assertEquals("没有模型时，选过什么都一样", 1, StreamEarMode.entries.map { EngineSettingsCopy.earNote(false, it, "standard") }.toSet().size)
     }
 
     @Test fun theErrorMessageNamesTheSameButton() {

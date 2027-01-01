@@ -11,6 +11,9 @@ import com.rvc.app.nativeengine.F0Plan
 import com.rvc.app.nativeengine.GtcrnAssets
 import com.rvc.app.nativeengine.NativeBaseModels
 import com.rvc.app.nativeengine.NativeEngineConfig.Tier
+import com.rvc.app.nativeengine.StreamEar
+import com.rvc.app.nativeengine.StreamEarMode
+import com.rvc.app.nativeengine.StreamListener
 
 /** 设置页「引擎与资源」给哪几个选、每样写什么（纯 JVM）。 */
 internal object EngineSettingsCopy {
@@ -82,4 +85,22 @@ internal object EngineSettingsCopy {
         denoiseMissing -> "$DOWNLOAD_ALL（${GtcrnAssets.SIZE / 1024} KB）"
         else -> null
     }
+
+    const val EAR = "流式新耳朵（极速版）"
+
+    /** 普通设置里只有开和关：开 = 用它出声，关 = 照旧。「只对照」只在开发者选项里选，这里看着是关的，由 [earNote] 说明。 */
+    fun earOn(mode: StreamEarMode): Boolean = mode == StreamEarMode.LIVE
+
+    fun earMode(on: Boolean): StreamEarMode = if (on) StreamEarMode.LIVE else StreamEarMode.OFF
+
+    /** 那一行下面的小字。[ready] = 手机里有模型。开着却用不上、或者正在只对照，都照实说。 */
+    fun earNote(ready: Boolean, mode: StreamEarMode, tierPref: String): String = when {
+        !ready -> "识别说话内容的新模型，还在试用，不下载也能变声"
+        mode == StreamEarMode.SHADOW -> "现在是「只对照」：出声的还是原来的，更费电"
+        mode == StreamEarMode.OFF -> "还在试用，只配「标准」档，用不上时自动用原来的"
+        StreamListener.unfit(Tier.fromPref(tierPref), StreamEar.WIDTH) != null -> "现在这一档用不上它，换回「标准」才生效"
+        else -> "下次开始变声时生效，用不上时自动用原来的"
+    }
+
+    fun earDownload(): String = "下载 ${MissingModels.megabytes(listOf(NativeBaseModels.Kind.STREAM_EAR))} MB"
 }
