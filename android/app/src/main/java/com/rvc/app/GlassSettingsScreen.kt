@@ -33,6 +33,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -723,7 +724,9 @@ fun GlassSettingsScreen(
                     onDismissRequest = { showOpenSourceNotices = false },
                     secondary = WhaleDialogAction("关闭") { showOpenSourceNotices = false },
                 ) {
+                    // 屏幕矮的时候只有名单能滚，下面三个按钮一直在。
                     Text(
+                        modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                         text = "用到的开源项目和素材：\n" +
                             "• 鲸变：GPL-3.0-only\n" +
                             "• ONNX Runtime / Oboe / DPDFNet (MIT / Apache-2.0)\n" +
@@ -732,7 +735,10 @@ fun GlassSettingsScreen(
                             "• Shizuku (Apache-2.0)\n" +
                             "• MicMask (GPL-3.0)，移植了部分代码\n" +
                             "• 流式新耳朵：CC BY-SA 4.0，要用才下载；以 ContentVec (MIT) 为底重新训练，语料是 AISHELL-3、AliMeeting 和 FLEURS\n" +
-                            "• 内置音色：Apache-2.0（Nekochu）；训练语料：CSTR VCTK Corpus (CC-BY-4.0)，音色卡上有署名和许可链接\n" +
+                            "• RMVPE / CAM++ (Apache-2.0)\n" +
+                            "• FCPE / AstraF0 / Silero VAD / GTCRN (MIT)\n" +
+                            "• 两个试机音色：MIT（音來 YinLai），训练素材由 Qwen3-TTS (Apache-2.0) 生成\n" +
+                            "• 旧版本里的 VCTK 音色：Apache-2.0（Nekochu），训练语料是 CSTR VCTK Corpus (CC-BY-4.0)\n" +
                             "• 安装包里没有高通 NPU 组件等专有库。",
                         fontSize = WhaleType.Caption,
                         lineHeight = 18.sp,

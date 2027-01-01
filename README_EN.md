@@ -23,13 +23,23 @@
 
 ## Getting started
 
-1. **Install** `app-release.apk` (v0.9.11, about 17 MB) from [Releases](https://github.com/weijievpl/whale-vc/releases/latest).
+1. **Install** `app-release.apk` (v1.0.0, about 17 MB) from [Releases](https://github.com/weijievpl/whale-vc/releases/latest).
 2. **Get the required files**: open the app and follow the one-tap download.
 3. **Pick a voice** on the 音色 (Voices) tab; preview, then download.
 4. **Tap 一键变声 (Start)** and listen to yourself on headphones first.
 5. **Let others hear it**: set up Shizuku, allow WhaleVC in it, tap 一键变声 again, then talk in your chat app or game.
 
 > The app's interface is in Chinese. On first launch it lets you hold a button, speak for 5 seconds and, once the required files are downloaded, compare your own voice with the converted one. Up to that point it only asks for the microphone.
+
+## New in v1.0.0
+
+- **Streaming ear** (trial, off by default): our own model for recognising what you say. It only processes the newly heard audio in each step. Download and turn it on under 设置 → 引擎与资源 (Settings → Engine and resources); the original model takes over whenever it can't be used.
+- **No more forced voice**: record your own pitch once, pick one of two presets, and the app amplifies the rises and falls already in your speech. A flat voice stays flat.
+- **Owner gate**: record 7 seconds so the app knows you, and other people's speech is turned down. Your voiceprint is stored encrypted on the phone and never uploaded. Off by default.
+- **Reference pitch and recipe codes**: measures how high a voice usually speaks and suggests a shift; a full set of tuning values can be shared as one short text code.
+- **A lighter interface**: the rack has three sections, and everything is one size smaller.
+
+These features have not been fully checked on phones yet, so reports are welcome. The [changelog](CHANGELOG.md) has the full list.
 
 ## Can they hear the changed voice?
 
