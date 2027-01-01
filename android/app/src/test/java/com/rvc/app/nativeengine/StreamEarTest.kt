@@ -371,15 +371,19 @@ class StreamEarTest {
         assertEquals(listOf(kind.targetName), NativeModelStore.nativeModelsDir(root).list().orEmpty().toList())
     }
 
-    /** 换了一份模型，上次量的用时就不算数了；官方的只有一份，不用带上大小。 */
-    @Test fun aDifferentEarIsTimedAgain() {
-        val official = StreamListener.origin(genuine = true, bytes = 122_281_711)
-        val mine = StreamListener.origin(genuine = false, bytes = 122_281_711)
-        val bigger = StreamListener.origin(genuine = false, bytes = 377_000_000)
-        assertEquals(3, setOf(official, mine, bigger).size)
-        val saved = DeviceTierAutoTuner.rememberFit("phone/ear-live-$official", 180)
-        assertEquals(180L, DeviceTierAutoTuner.recallFit(saved, "phone/ear-live-$official"))
-        for (other in listOf(mine, bigger)) assertNull(DeviceTierAutoTuner.recallFit(saved, "phone/ear-live-$other"))
+    /** 换了一份模型，上次量的用时就不算数了：在同一个位置换上一份同样大小的也认得出来。 */
+    @Test fun aDifferentEarIsTimedAgainEvenWhenItWeighsTheSame() {
+        val file = folder.newFile()
+        fun installed(bytes: ByteArray) = StreamListener.origin(NativeBaseModels.digestOf(file.apply { writeBytes(bytes) }))
+        val first = ByteArray(4_096) { it.toByte() }
+        val second = first.copyOf().also { it[2_000] = 1 }
+        val mine = installed(first)
+        val saved = DeviceTierAutoTuner.rememberFit("phone/ear-live-$mine", 180)
+        val later = installed(second)
+        val official = StreamListener.origin(NativeBaseModels.Kind.STREAM_EAR.sha256)
+        assertEquals("官方版", official)
+        for (other in listOf(later, official)) assertNull(other, DeviceTierAutoTuner.recallFit(saved, "phone/ear-live-$other"))
+        assertEquals("换回原来那份，用时还算数", 180L, DeviceTierAutoTuner.recallFit(saved, "phone/ear-live-${installed(first)}"))
     }
 
     @Test fun theTrialCatchesModelsWhoseStateDoesNothing() {

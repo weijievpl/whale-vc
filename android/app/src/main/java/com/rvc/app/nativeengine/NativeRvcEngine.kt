@@ -2381,10 +2381,11 @@ class NativeRvcEngine(
             model == null -> "手机里没有 ${NativeBaseModels.Kind.STREAM_EAR.targetName}"
             freeMemoryBytes(context) < StreamListener.memoryNeeded(model.length()) -> "手机剩的内存不够"
             else -> try {
+                val origin = StreamListener.origin(NativeBaseModels.digestOf(model))
                 val opened = inferenceThreads.creating(InferenceStage.FEATURE) { StreamListener.open(model, effF, beside = earMode == StreamEarMode.SHADOW) }
                 val slow = opened.tooSlow
                 if (slow == null) {
-                    earOrigin = StreamListener.origin(NativeBaseModels.isGenuine(model, NativeBaseModels.Kind.STREAM_EAR), model.length())
+                    earOrigin = origin
                     ear = opened
                     return
                 }

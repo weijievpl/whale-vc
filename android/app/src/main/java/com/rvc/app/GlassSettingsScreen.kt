@@ -832,6 +832,11 @@ fun GlassSettingsScreen(
                                             )
                                         }
                                     }
+                                    // 大的有一百多 MB，走到哪了要写在手边，别处那一条这时不在屏幕上。
+                                    if (downloading) {
+                                        LiveProgress { downloadProgress }
+                                        LiveLine({ downloadState }, idle = "正在处理…")
+                                    }
                                     val importMessage = importResult
                                     if (!downloading && !importMessage.isNullOrBlank()) {
                                         Text(importMessage, fontSize = WhaleType.Micro, color = GlassPalette.Ink3)

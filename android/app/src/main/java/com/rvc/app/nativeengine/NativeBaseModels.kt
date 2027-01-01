@@ -183,9 +183,12 @@ object NativeBaseModels {
     /** 算过的先记着，文件动过才重算，见 [DigestMemo]。 */
     private val digests = DigestMemo(hash = ::sha256)
 
+    /** 手机里这份的 SHA-256。读不出来就抛。 */
+    internal fun digestOf(file: File): String = digests.digest(file)
+
     /** 手机里的这份是不是 [kind] 的官方原件。 */
     internal fun isGenuine(file: File, kind: Kind): Boolean = file.isFile && file.length() == kind.size &&
-        runCatching { digests.digest(file).equals(kind.sha256, ignoreCase = true) }.getOrDefault(false)
+        runCatching { digestOf(file).equals(kind.sha256, ignoreCase = true) }.getOrDefault(false)
 
     private fun sha256(file: File): String {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
