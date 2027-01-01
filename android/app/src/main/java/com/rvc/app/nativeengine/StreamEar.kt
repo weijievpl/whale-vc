@@ -360,6 +360,9 @@ internal class StreamListener(private val ear: SteppingEar, private val trial: E
             t.message ?: "打不开"
         }
 
+        /** 用的是哪一份。写进诊断报告，也用来认「上次量的用时还算不算数」：换了一份就得重新量。 */
+        fun origin(genuine: Boolean, bytes: Long): String = if (genuine) "官方版" else "自己导入的 $bytes 字节"
+
         /** 这一档、这个音色能不能用流式耳朵；null = 能。 */
         fun unfit(tier: NativeEngineConfig.Tier, dimension: Int): String? = when {
             tier != NativeEngineConfig.Tier.STANDARD -> "只支持标准档"

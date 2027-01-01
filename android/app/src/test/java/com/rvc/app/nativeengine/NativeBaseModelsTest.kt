@@ -78,24 +78,130 @@ class NativeBaseModelsTest {
         } finally { root.deleteRecursively() }
     }
 
-    /** T-227：还没发布的不去联网，只能导入；试算没过的不装，手机里原来那份也不动。 */
-    @Test fun anUnpublishedModelIsOnlyEverImported() {
+    // ===== T-228：流式耳朵——下载只认官方的，导入可以是自己练的 =====
+
+    private val ear = NativeBaseModels.Kind.STREAM_EAR
+
+    /** 开头是模型的样子、正好 [size] 个字节的文件。边读边给，不在内存里摆一份。 */
+    private fun modelOf(size: Long): java.io.InputStream {
+        val graph = byteArrayOf(0x08, 0x08, 0x3a, 0x02, 0x08, 0x00, 0x12)
+        fun varint(value: Long): ByteArray {
+            val out = ArrayList<Byte>()
+            var rest = value
+            while (rest >= 0x80) { out += ((rest and 0x7f) or 0x80).toByte(); rest = rest ushr 7 }
+            out += rest.toByte()
+            return out.toByteArray()
+        }
+        val length = (1..5).firstNotNullOf { width -> varint(size - graph.size - width).takeIf { it.size == width } }
+        var left = size - graph.size - length.size
+        val rest = object : java.io.InputStream() {
+            override fun read(): Int = if (left-- > 0) 0 else -1
+            override fun read(into: ByteArray, from: Int, count: Int): Int {
+                if (left <= 0) return -1
+                val n = minOf(left, count.toLong()).toInt()
+                into.fill(0, from, from + n)
+                left -= n
+                return n
+            }
+        }
+        return java.io.SequenceInputStream(ByteArrayInputStream(graph + length), rest)
+    }
+
+    @Test fun yourOwnEarOnlyHasToWorkOnThisPhone() {
         val root = tempDir()
         try {
-            val kind = NativeBaseModels.Kind.STREAM_EAR
-            assertEquals(listOf(kind), NativeBaseModels.Kind.entries.filter { !it.published })
-            val got = NativeBaseModels.fetch(root, kind, { _, _ -> }, pick = { throw AssertionError("不该联网") }, get = { _, _, _ -> throw AssertionError("不该联网") })
-            assertEquals(NativeBaseModels.Fetched.FAILED, got)
             val store = NativeModelStore()
             assertEquals(null, store.resolveStreamEar(root))
-            fun bring(why: String?) = NativeBaseModels.installFromStream(root, kind, ByteArrayInputStream(minimalOnnx()), trial = { why })
-            val error = org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { bring("状态没接上") }
-            assertTrue(error.message!!.contains("流式新耳朵") && error.message!!.contains("状态没接上"))
-            assertEquals(null, store.resolveStreamEar(root))
-            val installed = bring(null)
-            assertEquals(installed.canonicalFile, store.resolveStreamEar(root)?.canonicalFile)
-            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { bring("这一份不行") }
+            fun bring(bytes: ByteArray, trial: (File) -> String?) = NativeBaseModels.installFromStream(root, ear, ByteArrayInputStream(bytes), trial = trial)
+            fun refused(bytes: ByteArray, trial: (File) -> String?) = org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { bring(bytes, trial) }.message!!
+            assertTrue(refused(minimalOnnx()) { "状态没接上" }.let { it.contains("流式新耳朵") && it.contains("状态没接上") })
+            assertTrue("不是模型的，不拿去算", refused(ByteArray(1_200)) { throw AssertionError("不该试算") }.contains("ONNX 模型校验失败"))
+            assertEquals("没过的什么都没留下", emptyList<String>(), NativeModelStore.nativeModelsDir(root).list().orEmpty().toList())
+
+            val mine = bring(minimalOnnx()) { null }
+            assertEquals(mine.canonicalFile, store.resolveStreamEar(root)?.canonicalFile)
+            assertFalse("能用，但不冒充官方的", NativeBaseModels.isGenuine(mine, ear))
+
+            val newer = minimalOnnx() + byteArrayOf(0x12, 0x00)
+            refused(newer) { "这一份不行" }
             assertArrayEquals("原来那份还在", minimalOnnx(), store.resolveStreamEar(root)!!.readBytes())
+            bring(newer) { null }
+            assertArrayEquals("过了就换上", newer, store.resolveStreamEar(root)!!.readBytes())
+        } finally { root.deleteRecursively() }
+    }
+
+    /** 微调过的和官方的结构一样，字节数多半也一样。不能因为「大小一样、内容不一样」就当成下坏了的官方文件。 */
+    @Test fun aFineTunedEarWeighsExactlyTheSameAndIsStillWelcome() {
+        val root = tempDir()
+        try {
+            var tried = 0
+            val mine = NativeBaseModels.installFromStream(root, ear, modelOf(ear.size)) { tried++; null }
+            assertEquals(ear.size, mine.length())
+            assertEquals(1, tried)
+            assertEquals(mine.canonicalFile, NativeModelStore().resolveStreamEar(root)?.canonicalFile)
+            assertFalse(NativeBaseModels.isGenuine(mine, ear))
+            // 放错了行照样认得出来。
+            val wrongRow = org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { NativeBaseModels.installFromStream(root, NativeBaseModels.Kind.HUBERT, modelOf(ear.size)) }
+            assertTrue(wrongRow.message!!, wrongRow.message!!.contains("选的是 contentvec_stream_15f.onnx"))
+            assertEquals(null, NativeModelStore().resolveHubert(root))
+        } finally { root.deleteRecursively() }
+    }
+
+    /** 下载这条路不讲情面：哪怕下来的是一份能用的模型，只要不是官方那一份就不装；手机里自己那份一个字节都不动。 */
+    @Test fun downloadingTheEarOnlyEverInstallsTheOfficialFile() {
+        val root = tempDir()
+        try {
+            val mine = NativeBaseModels.installFromStream(root, ear, ByteArrayInputStream(minimalOnnx())) { null }
+            val asked = ArrayList<String>()
+            fun download(get: (File) -> Boolean) = NativeBaseModels.fetch(
+                root, ear, { _, _ -> }, pick = { null },
+                get = { source, into, _ -> asked += source.url; assertEquals("contentvec_stream_15f.onnx.candidate", into.name); get(into) },
+                trial = { throw AssertionError("内容不对的不拿去算") }, stuck = { throw AssertionError("不是手机的问题") },
+            )
+            assertEquals("断网", NativeBaseModels.Fetched.FAILED, download { false })
+            assertEquals("每个地址都试过", ear.mirrors.own.map { it.url }, asked)
+            assertEquals("大小不对", NativeBaseModels.Fetched.FAILED, download { it.writeBytes(minimalOnnx()); true })
+            assertEquals("大小对、内容不对", NativeBaseModels.Fetched.FAILED, download { into -> modelOf(ear.size).use { from -> into.outputStream().use { from.copyTo(it) } }; true })
+            assertArrayEquals(minimalOnnx(), mine.readBytes())
+            assertEquals("候选没留下", listOf(ear.targetName), mine.parentFile!!.list().orEmpty().toList())
+        } finally { root.deleteRecursively() }
+    }
+
+    /** 下来的是对的、这部手机却算不了：说得出为什么，装着的那份不动；换一部算得了的就顶替上去。 */
+    @Test fun whenThePhoneCannotRunItTheReasonComesBack() {
+        val root = tempDir()
+        try {
+            val official = minimalOnnx() + byteArrayOf(0x12, 0x00)
+            val target = File(root, ear.targetName).apply { writeBytes(minimalOnnx()) }
+            val said = ArrayList<String>()
+            fun settle(why: String?): NativeBaseModels.Fetched {
+                val dest = File(root, ear.targetName + ".candidate").apply { writeBytes(official) }
+                return NativeBaseModels.settle(dest, target, ear.title, official.size.toLong(), digest(official), { why }, said::add)
+            }
+            assertEquals(NativeBaseModels.Fetched.UNUSABLE, settle("第 2 步算不出来"))
+            assertEquals(listOf("第 2 步算不出来"), said)
+            assertArrayEquals(minimalOnnx(), target.readBytes())
+            assertEquals(NativeBaseModels.Fetched.READY, settle(null))
+            assertEquals("装上了就没什么可说", 1, said.size)
+            assertArrayEquals(official, target.readBytes())
+        } finally { root.deleteRecursively() }
+    }
+
+    /** 放宽的只有流式耳朵。别的「只认这一份」的，手动导入时照旧一个字节都不能差。 */
+    @Test fun everyOtherOfficialOnlyModelStaysStrictWhenImported() {
+        val strict = NativeBaseModels.Kind.entries.filter { it.exact && !it.ownWelcome }
+        assertEquals(listOf(NativeBaseModels.Kind.SILERO_VAD, NativeBaseModels.Kind.ASTRAF0, NativeBaseModels.Kind.OWNER_VOICE), strict)
+        assertEquals(listOf(ear), NativeBaseModels.Kind.entries.filter { it.ownWelcome })
+        assertTrue("不比 SHA-256 的，必须试算", ear.exact && ear.tried)
+        val root = tempDir()
+        try {
+            for (kind in strict) for ((bytes, why) in listOf(ByteArrayInputStream(minimalOnnx()) to "大小不对", modelOf(kind.size) to "SHA-256 校验失败")) {
+                val error = org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                    NativeBaseModels.installFromStream(root, kind, bytes) { throw AssertionError("不该试算") }
+                }
+                assertTrue("$kind：${error.message}", error.message!!.startsWith(kind.title) && error.message!!.contains(why))
+            }
+            assertEquals(emptyList<String>(), NativeModelStore.nativeModelsDir(root).list().orEmpty().toList())
         } finally { root.deleteRecursively() }
     }
 

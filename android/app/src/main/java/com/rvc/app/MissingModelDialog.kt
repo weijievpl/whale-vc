@@ -47,6 +47,23 @@ internal object MissingModels {
         NativeBaseModels.Kind.STREAM_EAR -> status.earReady
     }
 
+    /** 手机里这份是自己导入的，不是官方的。只有流式耳朵能这样。 */
+    private fun own(status: RvcViewModel.BaseModelStatus, kind: NativeBaseModels.Kind): Boolean = kind == NativeBaseModels.Kind.STREAM_EAR && status.earReady && status.earOwn
+
+    /** 设置里那一行的小牌子。 */
+    fun tag(status: RvcViewModel.BaseModelStatus, kind: NativeBaseModels.Kind): String = when {
+        !ready(status, kind) -> "待获取"
+        own(status, kind) -> "自己导入"
+        else -> "已就绪"
+    }
+
+    /** 下载按钮上写什么；null = 已经是官方那份，不用再下。 */
+    fun offer(status: RvcViewModel.BaseModelStatus, kind: NativeBaseModels.Kind): String? = when {
+        !ready(status, kind) -> "下载"
+        own(status, kind) -> "换成官方"
+        else -> null
+    }
+
     fun missing(status: RvcViewModel.BaseModelStatus): List<NativeBaseModels.Kind> =
         required(status).filterNot { ready(status, it) }
 

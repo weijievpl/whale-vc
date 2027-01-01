@@ -2048,18 +2048,22 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val pitch: com.rvc.app.nativeengine.F0Plan,
         /** 防串麦用的比对模型。主线程上第一眼不看它，等后台核对过再说有。 */
         val ownerReady: Boolean = false,
-        /** T-227：流式耳朵的模型，只有手动导入过才有。 */
+        /** 流式耳朵的模型。同上，第一眼不看它。[earOwn] = 有，但不是官方那份，是自己导入的。 */
         val earReady: Boolean = false,
+        val earOwn: Boolean = false,
     )
 
     private val _baseModelStatus = MutableStateFlow(readBaseModels(NativeModelStore::glimpse))
     val baseModelStatus: StateFlow<BaseModelStatus> = _baseModelStatus.asStateFlow()
 
-    private fun readBaseModelStatus(): BaseModelStatus =
-        readBaseModels(NativeModelStore::resolve).copy(
+    private fun readBaseModelStatus(): BaseModelStatus {
+        val ear = NativeModelStore().resolveStreamEar(core.filesDir)
+        return readBaseModels(NativeModelStore::resolve).copy(
             ownerReady = NativeModelStore().resolveOwnerVoice(core.filesDir) != null,
-            earReady = NativeModelStore().resolveStreamEar(core.filesDir) != null,
+            earReady = ear != null,
+            earOwn = ear != null && !NativeBaseModels.isGenuine(ear, NativeBaseModels.Kind.STREAM_EAR),
         )
+    }
 
     /** [locate] 在主线程上第一次看时只对大小，后面在后台看的都核对内容。 */
     private fun readBaseModels(locate: NativeModelStore.(com.rvc.app.nativeengine.F0Core, File) -> File?): BaseModelStatus {
@@ -2129,8 +2133,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _downloadState.value = "正在下载 ${kind.title}…"
         _importResult.value = null
         viewModelScope.launch {
+            var stuck = ""
             val got = withContext(Dispatchers.IO) {
-                NativeBaseModels.fetch(core.filesDir, kind, { done, total ->
+                NativeBaseModels.fetch(core.filesDir, kind, stuck = { stuck = it }, onProgress = { done, total ->
                     val pct = if (total != null && total > 0) ((done * 100) / total).toInt().coerceIn(0, 100) else 0
                     _downloadProgress.value = pct
                     _downloadState.value = "${kind.title}：${done / 1048576} MB / ${(total ?: kind.size) / 1048576} MB"
@@ -2139,7 +2144,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             val message = when (got) {
                 NativeBaseModels.Fetched.READY -> "${kind.title} 已下载"
                 NativeBaseModels.Fetched.FAILED -> "${kind.title} 下载失败，请检查网络后再试，或从手机里导入"
-                NativeBaseModels.Fetched.UNUSABLE -> "${kind.title} 在这部手机上用不了，没有装上"
+                NativeBaseModels.Fetched.UNUSABLE -> "${kind.title} 在这部手机上用不了，没有装上：${PlainWords.reason(stuck)}"
             }
             _downloadState.value = message
             _importResult.value = message

@@ -21,12 +21,13 @@ class BaseModelMirrorsTest {
     private val noProgress: (Long, Long?) -> Unit = { _, _ -> }
 
     @Test fun losingTheOriginalRepositoryNoLongerStopsAnyModel() {
-        for (kind in NativeBaseModels.Kind.entries.filter { it.published }) {
+        val second = setOf(NativeBaseModels.Kind.ASTRAF0, NativeBaseModels.Kind.OWNER_VOICE, NativeBaseModels.Kind.STREAM_EAR)
+        for (kind in NativeBaseModels.Kind.entries) {
             val mirrors = kind.mirrors
             assertTrue("$kind 至少两个自己能管的地址", mirrors.own.size >= 2)
             assertEquals("$kind 地址不重复", mirrors.all.size, mirrors.all.map { it.url }.toSet().size)
             assertTrue("$kind 自己的地址都落在同一个发布文件上",
-                mirrors.own.all { it.url.endsWith("github.com/weijievpl/whale-vc-models/releases/download/${if (kind == NativeBaseModels.Kind.ASTRAF0 || kind == NativeBaseModels.Kind.OWNER_VOICE) "base-v2" else "base-v1"}/${kind.assetName}") })
+                mirrors.own.all { it.url.endsWith("github.com/weijievpl/whale-vc-models/releases/download/${if (kind in second) "base-v2" else "base-v1"}/${kind.assetName}") })
             assertFalse("$kind 原始地址不混进自己的地址", mirrors.own.any { "Taocrypt" in it.url })
             // 原始地址没了：其余都能下，照样成功。
             val used = BaseModelMirrors.run(mirrors, BaseModelMirrors.order(mirrors, null), { 0L }, noProgress) { s, _ -> s != mirrors.lastResort }
@@ -46,6 +47,26 @@ class BaseModelMirrorsTest {
             true
         }
         assertEquals("最后一个再慢也让它下完", mirrors.own.last(), used)
+    }
+
+    /** T-228：流式耳朵也是自己发布的。三个地址下的是同一份，上次断在加速地址上，就从那里接着下。 */
+    @Test fun theStreamingEarContinuesFromWhicheverAddressItStoppedAt() {
+        val kind = NativeBaseModels.Kind.STREAM_EAR
+        val direct = "https://github.com/weijievpl/whale-vc-models/releases/download/base-v2/contentvec_stream_15f.onnx"
+        assertEquals(listOf(direct, "https://gh-proxy.com/$direct", "https://ghfast.top/$direct"), kind.mirrors.all.map { it.url })
+        val dir = File(System.getProperty("java.io.tmpdir"), "ear-${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val dest = File(dir, kind.targetName + ".candidate")
+            val meta = File(dir, dest.name + ".part-source")
+            for (source in kind.mirrors.all) {
+                meta.writeText(SharedDownloader.resumeBindingKey(source.url, kind.size, kind.sha256))
+                val stopped = NativeBaseModels.resumable(kind, dest)
+                assertEquals(source, stopped)
+                assertEquals("别的地址再快也先接着下", source, BaseModelMirrors.order(kind.mirrors, kind.mirrors.own.first { it != source }, stopped).first())
+            }
+            meta.writeText(SharedDownloader.resumeBindingKey(direct, kind.size - 1, kind.sha256))
+            assertNull("换了一版就从头下", NativeBaseModels.resumable(kind, dest))
+        } finally { dir.deleteRecursively() }
     }
 
     @Test fun ownAddressesGoFirstAndTheOriginalOnlyBacksThemUp() {

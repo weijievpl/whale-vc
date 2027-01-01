@@ -459,8 +459,8 @@ fun GlassSettingsScreen(
                             Column {
                                 for (kind in MissingModels.required(baseModelStatus)) {
                                     NativeBaseModelRow(
+                                        status = baseModelStatus,
                                         kind = kind,
-                                        ready = MissingModels.ready(baseModelStatus, kind),
                                         downloading = downloading,
                                         onDownload = { vm.downloadBaseModel(kind) },
                                         onImport = { importingBaseModelKind = kind; baseModelPicker.launch(arrayOf("*/*")) },
@@ -696,6 +696,7 @@ fun GlassSettingsScreen(
                             "• Capsule / Haze / Miuix / Backdrop / MaterialKolor (Apache-2.0)\n" +
                             "• Shizuku (Apache-2.0)\n" +
                             "• MicMask (GPL-3.0)，移植了部分代码\n" +
+                            "• 流式新耳朵：CC BY-SA 4.0，要用才下载；以 ContentVec (MIT) 为底重新训练，语料是 AISHELL-3、AliMeeting 和 FLEURS\n" +
                             "• 内置音色：Apache-2.0（Nekochu）；训练语料：CSTR VCTK Corpus (CC-BY-4.0)，音色卡上有署名和许可链接\n" +
                             "• 安装包里没有高通 NPU 组件等专有库。",
                         fontSize = WhaleType.Caption,
@@ -823,10 +824,10 @@ fun GlassSettingsScreen(
                                     Column {
                                         for (kind in MissingModels.optional(baseModelStatus)) {
                                             NativeBaseModelRow(
+                                                status = baseModelStatus,
                                                 kind = kind,
-                                                ready = MissingModels.ready(baseModelStatus, kind),
                                                 downloading = downloading,
-                                                onDownload = if (kind.published) ({ vm.downloadBaseModel(kind) }) else null,
+                                                onDownload = { vm.downloadBaseModel(kind) },
                                                 onImport = { importingBaseModelKind = kind; baseModelPicker.launch(arrayOf("*/*")) },
                                             )
                                         }
@@ -983,13 +984,13 @@ private fun WorkshopRow(vm: RvcViewModel, onOpen: () -> Unit) {
 
 @Composable
 private fun NativeBaseModelRow(
+    status: RvcViewModel.BaseModelStatus,
     kind: NativeBaseModels.Kind,
-    ready: Boolean,
     downloading: Boolean,
-    /** null = 还没有地方可以下，只能导入。 */
-    onDownload: (() -> Unit)?,
+    onDownload: () -> Unit,
     onImport: () -> Unit,
 ) {
+    val offer = MissingModels.offer(status, kind)
     Row(
         // 组内只有一层底面：资源行直接铺在分组卡上，不再给每行套一个灰框。
         modifier = Modifier.fillMaxWidth().heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp),
@@ -1000,13 +1001,9 @@ private fun NativeBaseModelRow(
             Text(kind.title, fontSize = WhaleType.Body, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_REGULAR), color = GlassPalette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(MissingModels.use(kind), fontSize = WhaleType.Caption, color = GlassPalette.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        WhaleStatusTag(if (ready) "已就绪" else "待获取", if (ready) WhaleTone.OK else WhaleTone.WARN)
-        if (ready) {
-            GlassSmallActionButton("重新导入", onImport)
-        } else {
-            onDownload?.let { GlassSmallActionButton(if (downloading) "处理中" else "下载", it) }
-            GlassSmallActionButton("导入", onImport)
-        }
+        WhaleStatusTag(MissingModels.tag(status, kind), if (MissingModels.ready(status, kind)) WhaleTone.OK else WhaleTone.WARN)
+        if (offer != null) GlassSmallActionButton(if (downloading) "处理中" else offer, onDownload)
+        GlassSmallActionButton(if (offer != null) "导入" else "重新导入", onImport)
     }
 }
 
