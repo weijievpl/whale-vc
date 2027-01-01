@@ -876,6 +876,27 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         refreshBaseModelStatus()
     }
 
+    private val _streamEar = MutableStateFlow(com.rvc.app.nativeengine.StreamEarMode.of(core.prefs.getString(com.rvc.app.nativeengine.StreamEarMode.KEY, null)))
+    /** 流式新耳朵怎么用。「引擎与资源」的开关和开发者选项里的三选一看的是同一个值；引擎下次开始变声时读。 */
+    val streamEar: StateFlow<com.rvc.app.nativeengine.StreamEarMode> = _streamEar.asStateFlow()
+
+    fun setStreamEar(mode: com.rvc.app.nativeengine.StreamEarMode) {
+        _streamEar.value = mode
+        core.prefs.edit().putString(com.rvc.app.nativeengine.StreamEarMode.KEY, mode.key).apply()
+    }
+
+    init {
+        // 开过就一直摆着；展没展开不记。
+        if (core.prefs.getBoolean(DeveloperMode.KEY_SHOWN, false)) DeveloperMode.show()
+    }
+
+    /** 设置页最后摆不摆「开发者选项」。 */
+    fun setDeveloperOptionsShown(on: Boolean) {
+        if (on) DeveloperMode.show() else DeveloperMode.hide()
+        core.prefs.edit().putBoolean(DeveloperMode.KEY_SHOWN, on).apply()
+        _notice.value = if (on) "已开启开发者选项，在这一页最下面" else "已隐藏开发者选项"
+    }
+
     // ---------------- 动作 ----------------
 
     /**
@@ -2048,10 +2069,17 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val pitch: com.rvc.app.nativeengine.F0Plan,
         /** 防串麦用的比对模型。主线程上第一眼不看它，等后台核对过再说有。 */
         val ownerReady: Boolean = false,
-        /** 流式耳朵的模型。同上，第一眼不看它。[earOwn] = 有，但不是官方那份，是自己导入的。 */
+        /** 流式耳朵的模型。第一眼只看文件在不在，[earOwn]（不是官方那份，是自己导入的）要等后台核对过。 */
         val earReady: Boolean = false,
         val earOwn: Boolean = false,
     )
+
+    /** 单独下载或导入的那一个资源走到哪了。[failure] = 没装上，为什么。 */
+    data class ResourceWork(val kind: NativeBaseModels.Kind, val running: Boolean, val failure: String? = null)
+
+    private val _resourceWork = MutableStateFlow<ResourceWork?>(null)
+    /** [downloading] 只说有没有任务；这里说是哪一个，页面才能把进度和失败原因写在它自己那一行下面。 */
+    val resourceWork: StateFlow<ResourceWork?> = _resourceWork.asStateFlow()
 
     private val _baseModelStatus = MutableStateFlow(readBaseModels(NativeModelStore::glimpse))
     val baseModelStatus: StateFlow<BaseModelStatus> = _baseModelStatus.asStateFlow()
@@ -2060,7 +2088,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val ear = NativeModelStore().resolveStreamEar(core.filesDir)
         return readBaseModels(NativeModelStore::resolve).copy(
             ownerReady = NativeModelStore().resolveOwnerVoice(core.filesDir) != null,
-            earReady = ear != null,
             earOwn = ear != null && !NativeBaseModels.isGenuine(ear, NativeBaseModels.Kind.STREAM_EAR),
         )
     }
@@ -2074,6 +2101,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             vadReady = store.resolveSileroVad(core.filesDir) != null,
             pitchReady = ready,
             pitch = com.rvc.app.nativeengine.F0Choice.plan(core.prefs, ready),
+            earReady = store.resolveStreamEar(core.filesDir) != null,
         )
     }
 
@@ -2106,21 +2134,25 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _downloadProgress.value = 0
         _downloadState.value = "正在导入 ${kind.title}…"
         _importResult.value = null
+        _resourceWork.value = ResourceWork(kind, running = true)
         viewModelScope.launch {
-            val message = withContext(Dispatchers.IO) {
+            val failure = withContext(Dispatchers.IO) {
                 try {
                     val input = getApplication<Application>().contentResolver.openInputStream(uri)
                         ?: throw IllegalArgumentException("无法读取所选文件")
-                    NativeBaseModels.installFromStream(core.filesDir, kind, input).let { "${kind.title} 已导入" }
+                    NativeBaseModels.installFromStream(core.filesDir, kind, input)
+                    null
                 } catch (e: Throwable) {
                     "${kind.title} 导入失败：${PlainWords.why(e)}"
                 }
             }
+            val message = failure ?: "${kind.title} 已导入"
             _downloadState.value = message
             _importResult.value = message
             _downloadProgress.value = 100
             // 先换上新状态再说「下完了」：反过来会闪一下「还缺」。
             refreshBaseModelStatus().join()
+            _resourceWork.value = ResourceWork(kind, running = false, failure = failure)
             _downloading.value = false
         }
     }
@@ -2132,6 +2164,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _downloadProgress.value = 0
         _downloadState.value = "正在下载 ${kind.title}…"
         _importResult.value = null
+        _resourceWork.value = ResourceWork(kind, running = true)
         viewModelScope.launch {
             var stuck = ""
             val got = withContext(Dispatchers.IO) {
@@ -2150,6 +2183,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             _importResult.value = message
             _downloadProgress.value = if (got == NativeBaseModels.Fetched.READY) 100 else 0
             refreshBaseModelStatus().join()
+            _resourceWork.value = ResourceWork(kind, running = false, failure = message.takeIf { got != NativeBaseModels.Fetched.READY })
             _downloading.value = false
         }
     }

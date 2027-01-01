@@ -52,6 +52,7 @@ class SettingsDiagnosticsDevModeTest {
         val label = settings.indexOf("SectionLabel2(\"开发者选项\")")
         val fold = settings.indexOf("expanded = developerUnlocked,", label)
         assertTrue("先是折叠头", label >= 0 && fold > label)
+        assertTrue("没开过就整组不摆，标题也没有", settings.substring(0, label).substringAfterLast("// ===== 7.").contains("if (developerShown) StagedPart(built, 4) {"))
         val dev = settings.substring(fold)
         val opened = dev.indexOf("if (developerUnlocked) {")
         // 四组按 DeveloperGroups 的次序摆，每样东西都在自己那一组里，点开那一组才渲染。
@@ -66,7 +67,7 @@ class SettingsDiagnosticsDevModeTest {
         )
         belongs.forEachIndexed { i, parts -> for (part in parts) assertEquals("$part 只在第 ${i + 1} 组", listOf(i), bodies.indices.filter { part in bodies[it] }) }
         for (kept in listOf("PREF_GITHUB_CATALOG", "GitHubModelSource.fromRawCatalogUrl(", "GitHubModelSource.fromRepository(",
-            "ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL", "DeveloperSourceInput(")) {
+            "ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL", "DeveloperSourceInput(", "vm.setDeveloperOptionsShown(false)")) {
             assertTrue("开发者选项缺少 $kept", dev.contains(kept))
         }
         val debug = dev.indexOf("if (BuildConfig.DEBUG)")

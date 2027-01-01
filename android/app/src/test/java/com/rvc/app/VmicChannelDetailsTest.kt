@@ -60,11 +60,14 @@ class VmicChannelDetailsTest {
 
     @Test
     fun developerUnlockIsSharedFromSettings() {
+        DeveloperMode.hide()
+        DeveloperMode.show()
         val before = DeveloperMode.unlocked.value
         DeveloperMode.toggle()
         assertEquals("展开和收起是同一个开关", !before, DeveloperMode.unlocked.value)
         DeveloperMode.toggle()
         assertEquals("收起后别的页面也不再显示原始读数", before, DeveloperMode.unlocked.value)
+        DeveloperMode.hide()
         assertTrue("设置页自己不另存一份", source("GlassSettingsScreen.kt").contains("val developerUnlocked by DeveloperMode.unlocked.collectAsStateWithLifecycle()"))
         assertTrue("与设置页一致，不落盘", !source("DeveloperMode.kt").contains("SharedPreferences"))
     }
