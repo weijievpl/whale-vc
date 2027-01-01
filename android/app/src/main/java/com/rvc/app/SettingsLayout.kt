@@ -118,11 +118,11 @@ object SettingChoices {
         SettingChoice(VolumeKeyStateMachine.Key.VOLUME_UP.storageValue, VolumeKeyStateMachine.Key.VOLUME_UP.label, "下键切回原声"),
         SettingChoice(VolumeKeyStateMachine.Key.VOLUME_DOWN.storageValue, VolumeKeyStateMachine.Key.VOLUME_DOWN.label, "和旧版一样"),
     )
-    /** T-227：流式耳朵怎么用。[ready] = 模型导入过了。 */
+    /** 流式耳朵怎么用。[ready] = 手机里有模型，官方的或自己导入的都算。 */
     fun streamEar(ready: Boolean): List<SettingChoice> = listOf(
-        SettingChoice(StreamEarMode.OFF.key, StreamEarMode.OFF.label, if (ready) "照旧用原来的" else "还没导入模型，在「可选资源」里导入"),
-        SettingChoice(StreamEarMode.SHADOW.key, StreamEarMode.SHADOW.label, if (ready) "两个都算，出声的还是原来的，更费电" else "还没导入模型，照旧用原来的"),
-        SettingChoice(StreamEarMode.LIVE.key, StreamEarMode.LIVE.label, if (ready) "用它出声，算不成就换回原来的" else "还没导入模型，照旧用原来的"),
+        SettingChoice(StreamEarMode.OFF.key, StreamEarMode.OFF.label, if (ready) "照旧用原来的" else "还没有模型，在下面「可选资源」里下载"),
+        SettingChoice(StreamEarMode.SHADOW.key, StreamEarMode.SHADOW.label, if (ready) "两个都算，出声的还是原来的，更费电" else "还没有模型，照旧用原来的"),
+        SettingChoice(StreamEarMode.LIVE.key, StreamEarMode.LIVE.label, if (ready) "用它出声，算不成就换回原来的" else "还没有模型，照旧用原来的"),
     )
 
     const val GAP_DP = WhaleTokens.Spacing.md

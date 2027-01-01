@@ -52,6 +52,36 @@ class MissingModelTest {
         }
     }
 
+    /** T-228：流式耳朵有三种样子。自己导入的看得出来，随时能换成官方的；别的模型没有这一说。 */
+    @Test fun anEarYouBroughtYourselfIsLabelledAndCanBeSwappedForTheOfficialOne() {
+        val ear = NativeBaseModels.Kind.STREAM_EAR
+        val none = status(hubert = true, rmvpe = true)
+        fun row(status: RvcViewModel.BaseModelStatus, kind: NativeBaseModels.Kind) = MissingModels.tag(status, kind) to MissingModels.offer(status, kind)
+        assertEquals("待获取" to "下载", row(none, ear))
+        assertEquals("已就绪" to null, row(none.copy(earReady = true), ear))
+        assertEquals("自己导入" to "换成官方", row(none.copy(earReady = true, earOwn = true), ear))
+        assertEquals("文件都没有，就谈不上是谁的", "待获取" to "下载", row(none.copy(earOwn = true), ear))
+        for (kind in NativeBaseModels.Kind.entries - ear) {
+            val now = none.copy(earReady = true, earOwn = true)
+            assertEquals("$kind", if (MissingModels.ready(now, kind)) "已就绪" to null else "待获取" to "下载", row(now, kind))
+        }
+    }
+
+    /** 还在试验，没在真机上听过：不算必备，一键下载不带上它；没下载也能选，只是照旧用原来的。 */
+    @Test fun theNewEarIsNeverRequiredOrFetchedOnItsOwn() {
+        for (hubert in listOf(true, false)) for (rmvpe in listOf(true, false)) {
+            val now = status(hubert, rmvpe)
+            assertFalse(NativeBaseModels.Kind.STREAM_EAR in MissingModels.required(now))
+            assertFalse(NativeBaseModels.Kind.STREAM_EAR in MissingModels.missing(now))
+        }
+        assertEquals(117L, MissingModels.megabytes(listOf(NativeBaseModels.Kind.STREAM_EAR)))
+        assertEquals("没选过就是关", com.rvc.app.nativeengine.StreamEarMode.OFF, com.rvc.app.nativeengine.StreamEarMode.of(null))
+        val (without, with) = SettingChoices.streamEar(false) to SettingChoices.streamEar(true)
+        assertEquals("有没有模型，能选的都一样", without.map { it.value to it.label }, with.map { it.value to it.label })
+        assertEquals(com.rvc.app.nativeengine.StreamEarMode.entries.map { it.key }, with.map { it.value })
+        for ((a, b) in without.zip(with)) assertTrue("${a.label}：没有模型时说的不一样", a.note != b.note)
+    }
+
     @Test fun theWordsNameTheSizeAndNeverRelyOnColourAlone() {
         assertEquals("还缺 2 个必备文件", MissingModels.title(2))
         assertEquals("必备文件齐了", MissingModels.title(0))

@@ -11,7 +11,8 @@
  *   rot 第几次      这一次的每个小数状态里都有一个无穷大
  *   err 第几次      这一次直接报错
  *   nap 毫秒        每次都睡这么久
- * 次数从 1 数起，按整个会话累计。
+ * 次数从 1 数起，按整个会话累计。声音那个输入叫 source，或者名字里带 audio。
+ * 前面可以套一层真 .onnx 的外壳（第一个字节是 8），那一行跳过不看；装之前的检查要认得出它是模型文件。
  *
  * 算法是一条带记忆的递推，每个状态都参与、每个状态都会变，配错一对、少换一次、多吃一个样本，结果都不一样。
  */
@@ -117,6 +118,7 @@ Status* createSession(const Env*, const char* path, const SessionOptions*, Sessi
     auto* session = new Session();
     std::string line;
     while (std::getline(file, line)) {
+        if (!line.empty() && line[0] == 8) continue;
         std::istringstream words(line);
         std::string what;
         words >> what;
@@ -247,7 +249,7 @@ Status* run(Session* session, const RunOptions*, const char* const* inputNames, 
     for (std::size_t i = 0; i < inputCount; ++i) {
         const Port& port = session->inputs[i];
         if (port.name != inputNames[i] || port.shape != inputs[i]->shape || port.type != inputs[i]->type) return fail("输入对不上");
-        if (audio == nullptr && port.name.find("audio") != std::string::npos) audio = inputs[i];
+        if (audio == nullptr && (port.name == "source" || port.name.find("audio") != std::string::npos)) audio = inputs[i];
         for (std::size_t o = 0; o < outputCount; ++o) {
             const auto* a = static_cast<const char*>(inputs[i]->data);
             const auto* b = static_cast<const char*>(outputs[o]->data);

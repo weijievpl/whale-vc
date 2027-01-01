@@ -360,6 +360,13 @@ internal class StreamListener(private val ear: SteppingEar, private val trial: E
             t.message ?: "打不开"
         }
 
+        /**
+         * 用的是哪一份，[digest] 是它的 SHA-256。写进诊断报告，也用来认「上次量的用时还算不算数」：换了一份就得重新量。
+         * 自己练的几版大小往往一样，所以认内容，不认大小。
+         */
+        fun origin(digest: String): String =
+            if (digest.equals(NativeBaseModels.Kind.STREAM_EAR.sha256, ignoreCase = true)) "官方版" else "自己导入的 ${digest.take(8)}"
+
         /** 这一档、这个音色能不能用流式耳朵；null = 能。 */
         fun unfit(tier: NativeEngineConfig.Tier, dimension: Int): String? = when {
             tier != NativeEngineConfig.Tier.STANDARD -> "只支持标准档"

@@ -297,6 +297,95 @@ class StreamEarTest {
         assertTrue(refused(model(), "libno-such-runtime.so").contains("ONNX Runtime 打不开"))
     }
 
+    // ===== T-228：正式发布的那一份，和自己练的 =====
+
+    /** 发布页上那份 v6 的 28 个输入、28 个输出，名字、类型、长度、先后都照抄。 */
+    private fun released(): List<String> {
+        val kv = (0..11).flatMap { listOf("k_$it", "v_$it") }
+        return listOf("in source float 1,4880", "in conv_cache float 1,640", "in pos_cache float 1,64,768", "in past_length int64 1") +
+            kv.map { "in past_$it float 1,12,99,64" } +
+            listOf("out feat float 1,15,768", "out next_conv_cache float 1,640 conv_cache", "out next_pos_cache float 1,64,768 pos_cache", "out next_past_length int64 1 past_length") +
+            kv.map { "out next_$it float 1,12,99,64 past_$it" }
+    }
+
+    /** 套上真 .onnx 的外壳：导入时先查是不是模型文件，再拿去算。 */
+    private fun wrapped(lines: List<String>): ByteArray {
+        val body = ("\n" + lines.joinToString("\n") + "\n").padEnd(2_000, '\n').toByteArray()
+        val length = ArrayList<Byte>()
+        var rest = body.size
+        while (rest >= 0x80) { length += ((rest and 0x7f) or 0x80).toByte(); rest = rest ushr 7 }
+        length += rest.toByte()
+        return byteArrayOf(0x08, 0x08, 0x3a, 0x02, 0x08, 0x00, 0x12) + length.toByteArray() + body
+    }
+
+    /** 正式版的接口原样走一遍：二十七对状态全配得上，试算能过，连着听和清零以后都对。 */
+    @Test fun theReleasedModelsInputsAndOutputsAllPairUp() {
+        val file = folder.newFile().apply { writeBytes(wrapped(released())) }
+        assertNull(StreamListener.fileProblem(file, load = {}, library = library()))
+        val cold = FloatArray(StreamEar.ROWS * StreamEar.WIDTH)
+        StreamEar.open(file, 2, library()).use { it.step(voiced(0), StreamListener.AUDIO_AT, cold, 0) }
+        StreamListener.open(file, 2, load = {}, library = library()).use { listener ->
+            assertTrue(listener.describe(), listener.describe().startsWith("27 对状态，7.2 MB × 2"))
+            val voice = Any()
+            fun tail(flat: FloatArray?) = checkNotNull(flat).copyOfRange((StreamListener.ROWS - StreamEar.ROWS) * StreamEar.WIDTH, flat.size)
+            assertArrayEquals("试算过后和刚打开时一样", cold, tail(listener.hear(voiced(0), 0, 0, voice)), 0f)
+            for (hop in 1L until 12L) assertFalse("第 $hop 步带着前面的记忆", cold.contentEquals(tail(listener.hear(voiced(0), hop, 0, voice))))
+            listener.skipped(EarReset.QUIET)
+            assertArrayEquals("停顿以后从头开始", cold, tail(listener.hear(voiced(0), 20, 0, voice)), 0f)
+            assertNull(listener.retired)
+        }
+    }
+
+    /** 从手机里选一份自己练的：真的经过 C++ 那五条和试算。合格就装，不合格说出是哪一条，装着的那份不动。 */
+    @Test fun importingYourOwnEarRunsTheRealChecks() {
+        val root = folder.newFolder()
+        val kind = NativeBaseModels.Kind.STREAM_EAR
+        val store = NativeModelStore()
+        fun bring(lines: List<String>) = NativeBaseModels.installFromStream(root, kind, wrapped(lines).inputStream()) { StreamListener.fileProblem(it, load = {}, library = library()) }
+        // 名字和层数都不同，约定照守，就能用。
+        val mine = listOf(
+            "in audio float 1,4880", "in k_0_in float 1,8,50,96", "in v_0_in float 1,8,50,96", "in conv_cache float 1,640",
+            "out feat float 1,15,768", "out k_0_out float 1,8,50,96 k_0_in", "out v_0_out float 1,8,50,96 v_0_in", "out new_conv_cache float 1,640 conv_cache",
+        )
+        bring(mine)
+        assertArrayEquals(wrapped(mine), checkNotNull(store.resolveStreamEar(root)).readBytes())
+
+        fun without(name: String) = released().filterNot { it.split(' ')[1] == name }
+        fun swap(from: String, to: String) = released().map { it.replace(from, to) }
+        val bad = mapOf(
+            "一步吃的不是 4,880 个样本" to (swap("source float 1,4880", "source float 1,4800") to "[1,4880]"),
+            "一步吐的不是十五行" to (swap("feat float 1,15,768", "feat float 1,16,768") to "[1,15,768]"),
+            "状态会越来越长" to (swap("1,12,99,64", "1,12,-1,64") to "长度不固定"),
+            "只进不出" to (without("next_pos_cache") to "只进不出"),
+            "只出不进" to (without("past_length") to "没有对应的输入"),
+            "一个状态都没有" to (listOf("in source float 1,4880", "out feat float 1,15,768") to "不是流式模型"),
+            "试算时算出来的不是数" to (released() + "nan 4" to "算不出来"),
+        )
+        for ((what, case) in bad) {
+            val said = assertThrows(what, IllegalArgumentException::class.java) { bring(case.first) }.message.orEmpty()
+            assertTrue("$what：$said", said.contains(case.second))
+            assertArrayEquals("$what，原来那份还在", wrapped(mine), checkNotNull(store.resolveStreamEar(root)).readBytes())
+        }
+        bring(released())
+        assertArrayEquals("合格的顶替上去", wrapped(released()), checkNotNull(store.resolveStreamEar(root)).readBytes())
+        assertEquals(listOf(kind.targetName), NativeModelStore.nativeModelsDir(root).list().orEmpty().toList())
+    }
+
+    /** 换了一份模型，上次量的用时就不算数了：在同一个位置换上一份同样大小的也认得出来。 */
+    @Test fun aDifferentEarIsTimedAgainEvenWhenItWeighsTheSame() {
+        val file = folder.newFile()
+        fun installed(bytes: ByteArray) = StreamListener.origin(NativeBaseModels.digestOf(file.apply { writeBytes(bytes) }))
+        val first = ByteArray(4_096) { it.toByte() }
+        val second = first.copyOf().also { it[2_000] = 1 }
+        val mine = installed(first)
+        val saved = DeviceTierAutoTuner.rememberFit("phone/ear-live-$mine", 180)
+        val later = installed(second)
+        val official = StreamListener.origin(NativeBaseModels.Kind.STREAM_EAR.sha256)
+        assertEquals("官方版", official)
+        for (other in listOf(later, official)) assertNull(other, DeviceTierAutoTuner.recallFit(saved, "phone/ear-live-$other"))
+        assertEquals("换回原来那份，用时还算数", 180L, DeviceTierAutoTuner.recallFit(saved, "phone/ear-live-${installed(first)}"))
+    }
+
     @Test fun theTrialCatchesModelsWhoseStateDoesNothing() {
         StreamEar.open(model(), 2, library()).use { ear ->
             val trial = EarTrial.of(ear)

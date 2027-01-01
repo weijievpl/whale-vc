@@ -67,11 +67,11 @@ class NativeModelStore(
     fun resolveAstraF0(filesDir: File): File? =
         candidates(filesDir).map { File(it, NativeBaseModels.Kind.ASTRAF0.targetName) }.firstOrNull { NativeBaseModels.isGenuine(it, NativeBaseModels.Kind.ASTRAF0) }
 
-    /** T-227：流式耳朵。发布以前只有手动导入的，装之前试算过；发布以后同样只认官方那一份。 */
-    fun resolveStreamEar(filesDir: File): File? = NativeBaseModels.Kind.STREAM_EAR.let { kind ->
-        if (!kind.published) find(filesDir, kind.targetName)
-        else candidates(filesDir).map { File(it, kind.targetName) }.firstOrNull { NativeBaseModels.isGenuine(it, kind) }
-    }
+    /**
+     * 流式耳朵。可以是官方的，也可以是自己导入的，所以这里不比 SHA-256：两条路装上之前都试算过，每次开始变声还会再试算一遍，
+     * 不行就换回原来的 HuBERT。是不是官方那一份，问 [NativeBaseModels.isGenuine]。
+     */
+    fun resolveStreamEar(filesDir: File): File? = find(filesDir, NativeBaseModels.Kind.STREAM_EAR.targetName)
 
     /** 防串麦用的比对模型。同样只认官方那一份。 */
     fun resolveOwnerVoice(filesDir: File): File? = NativeBaseModels.Kind.OWNER_VOICE.let { kind ->

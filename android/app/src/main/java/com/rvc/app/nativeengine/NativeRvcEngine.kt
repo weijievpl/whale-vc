@@ -1191,6 +1191,8 @@ class NativeRvcEngine(
     @Volatile private var earMode = StreamEarMode.OFF
     /** 选了却没用上的原因。 */
     @Volatile private var earWhy = ""
+    /** 用的是哪一份，见 [StreamListener.origin]。 */
+    @Volatile private var earOrigin = ""
     /** T-216：说话时按实测换线程的摆法（合成线程写）；null = 一直用开启时定的那种。 */
     @Volatile private var steady: SteadySchedule? = null
     /** 工作线程不收紧、收紧各待在哪些核上，以及全部的核；开启时排好。 */
@@ -1904,7 +1906,7 @@ class NativeRvcEngine(
                     append(" · SoC ").append(QnnPack.deviceSoc() ?: "未知").append(" · 精度 ").append(LivePrecisionPolicy.describe(config.precision, precisionInUse, tail19Note))
                     if (synthReport.inUse) append(" · 声码器 FAST_CONV_FP16")
                     append(" · 音高 ").append(pitchNote())
-                    if (earMode != StreamEarMode.OFF) append(" · 流式耳朵（").append(earMode.label).append("）").append(ear?.describe() ?: earWhy)
+                    if (earMode != StreamEarMode.OFF) append(" · 流式耳朵（").append(earMode.label).append("）").append(ear?.let { "$earOrigin · ${it.describe()}" } ?: earWhy)
                     if (placement != null) append(" · 放置 ").append(placement.summary())
                     if (qnnOpenInfo.isNotBlank()) append(" · 建会话 ").append(qnnOpenInfo)
                     routes.summary()?.let { append(" · ").append(it) }
@@ -2379,9 +2381,11 @@ class NativeRvcEngine(
             model == null -> "手机里没有 ${NativeBaseModels.Kind.STREAM_EAR.targetName}"
             freeMemoryBytes(context) < StreamListener.memoryNeeded(model.length()) -> "手机剩的内存不够"
             else -> try {
+                val origin = StreamListener.origin(NativeBaseModels.digestOf(model))
                 val opened = inferenceThreads.creating(InferenceStage.FEATURE) { StreamListener.open(model, effF, beside = earMode == StreamEarMode.SHADOW) }
                 val slow = opened.tooSlow
                 if (slow == null) {
+                    earOrigin = origin
                     ear = opened
                     return
                 }
@@ -2423,7 +2427,7 @@ class NativeRvcEngine(
     private fun measureFit(listener: StrainListener, generator: GeneratorSession) {
         val prefs = appContext?.let { com.rvc.app.AppPrefs.main(it) }
         val key = "realtime_fit_${config.tier.name}"
-        val setup = "${android.os.Build.MODEL}/$f0KindInUse/$netGEmb/${generator.outputSampleRate}/${generator.frames}/$effF+$effS${if (serial) "s" else ""}${if (synthReport.inUse) "/fast" else ""}${if (ear != null) "/ear-${earMode.key}" else ""}"
+        val setup = "${android.os.Build.MODEL}/$f0KindInUse/$netGEmb/${generator.outputSampleRate}/${generator.frames}/$effF+$effS${if (serial) "s" else ""}${if (synthReport.inUse) "/fast" else ""}${if (ear != null) "/ear-${earMode.key}-$earOrigin" else ""}"
         val before = DeviceTierAutoTuner.recallFit(prefs?.getString(key, null), setup)
         val work = before ?: run {
             var feat = Long.MAX_VALUE

@@ -95,7 +95,7 @@ class MaterialConsistencyGuardTest {
         }
         val uses = mapOf(
             "GlassBusScreen.kt" to listOf("WhaleStatusTag(it.label, it.tone.tag)", "WhaleStatusTag(badge, tone)", "WhaleStatusTag(text, tone)"),
-            "GlassSettingsScreen.kt" to listOf("WhaleStatusTag(if (ready) \"已就绪\" else \"待获取\"", "WhaleStatusTag(badge, WhaleTone.NEUTRAL)"),
+            "GlassSettingsScreen.kt" to listOf("WhaleStatusTag(MissingModels.tag(status, kind)", "WhaleStatusTag(badge, WhaleTone.NEUTRAL)"),
             "GlassOfflineConvert.kt" to listOf("WhaleStatusTag(tag.first, tag.second)"),
         )
         for ((file, calls) in uses) for (call in calls) assertTrue("$file 缺少 $call", src(file).contains(call))

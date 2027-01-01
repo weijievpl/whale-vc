@@ -93,6 +93,7 @@ The WhaleVC liquid-glass navigation and floating-island UI are independently imp
 - `fcpe_q8.onnx`（SHA-256 `46c0e81a0d115e068f49df8d957fb29cc19d7e101b23013ce933e190de84f7e6`）：[CNChTu/FCPE](https://github.com/CNChTu/FCPE)（MIT，Copyright (c) 2023 CN_ChiTu）。
 - `astraf0.onnx`（SHA-256 `914c3765b8bea770a9b4ea6ea5536b9f30f6e01a4d10ce45334211263b7566db`）：[KdaiP/AstraF0](https://github.com/KdaiP/AstraF0)（MIT，Copyright (c) 2026 AstraF0 contributors，commit `f1b4d62dc9e71cae825133b83aad1dfa58d81478`）。鲸变把它的 `PitchNetwork` 导出成固定大小的 ONNX，权重没有量化；`AstraF0.kt` 里的频谱和解码按上游 `mel.py`、`model.py` 改写。许可全文见下，也附在托管它的发布页上。
 - `speaker_gate_campplus_weightonly_int8.onnx`（SHA-256 `e2a2ec3670972e25a589dc1852c078b770414b9d7bd982dab21bab3ab7cac65d`，手机上叫 `speaker_gate_campplus.onnx`）：阿里巴巴 [3D-Speaker](https://github.com/modelscope/3D-Speaker) 的 CAM++ 说话人模型（Apache-2.0），由 [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 导出为 `3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx`。改动：权重按通道量化成 INT8，运算仍是浮点。许可全文 `LICENSE-CAMPP-Apache-2.0.txt` 和 `NOTICE-CAMPP.txt` 附在托管它的发布页上。只有打开「防串麦」才需要下载。
+- `contentvec_stream_15f.onnx`（122,281,711 字节，SHA-256 `29f3aa2663f33e3aff49721eee998cf440ed872fd532200da040d6a4e88a8d06`）：流式新耳朵，鲸变 Stage B v6，按 **CC BY-SA 4.0** 提供。以 [ContentVec](https://github.com/auspicious3000/contentvec)（MIT）为底重新训练，不是原样转换。来源、语料署名和许可见下面「流式新耳朵的来源与署名」。
 - `hubert-feat9-v1.onnx`（SHA-256 `8b7b62da634853c0ece834336509aa549070ddec1f9c1a53bceb7008f47cf53c`）：目前无公开下载地址；v1 角色缺失该特征头时给出友好错误并拒绝启动，该权重不随 APK 分发。
 
 ### AstraF0 许可全文
@@ -101,6 +102,49 @@ The WhaleVC liquid-glass navigation and floating-island UI are independently imp
 MIT License
 
 Copyright (c) 2026 AstraF0 contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### 流式新耳朵的来源与署名
+
+`contentvec_stream_15f.onnx`（Stage B v6），Copyright (C) 2026-2027 WhaleVC contributors，按 [Creative Commons Attribution-ShareAlike 4.0 International（CC BY-SA 4.0）](https://creativecommons.org/licenses/by-sa/4.0/) 提供。拿它改出来的模型要再分发，也得用 CC BY-SA 4.0 或它认可的兼容许可（GPL-3.0 是其中之一），并保留下面的署名。
+
+做了哪些改动：把 ContentVec 改成一次听 300 毫秒、带着状态接着往下听的结构，用下面三份语料蒸馏，再把矩阵乘法的权重按通道量化成 INT8。
+
+| 来源 | 作者或提供方 | 许可 |
+|---|---|---|
+| [ContentVec](https://github.com/auspicious3000/contentvec)，网络结构和教师模型；权重取自转换版 [lengyue233/content-vec-best](https://huggingface.co/lengyue233/content-vec-best)，版本 `ab04aa7067b99ee05cc82499bc64916b980a1967` | Kaizhi Qian 等 | MIT，全文见下 |
+| [AISHELL-3（OpenSLR 93）](https://www.openslr.org/93/) | 北京希尔贝壳科技有限公司（Beijing Shell Shell Technology Co., Ltd.） | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| [AliMeeting（OpenSLR 119）](https://www.openslr.org/119/)，只用头戴麦近讲的部分 | 阿里巴巴集团（Alibaba Group） | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| [FLEURS](https://huggingface.co/datasets/google/fleurs)，`en_us` 和 `ja_jp` | Google | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+
+AliMeeting 要求同样许可共享，所以整个模型用 CC BY-SA 4.0。应用和模型都不含这些语料的录音。发布页上另附 `NOTICE-ContentVec-Stream-v6.txt` 和 `contentvec-stream-15f-manifest.json`。
+
+自己导入的流式耳朵不是鲸变提供的，许可由导入的人自己负责。
+
+ContentVec 许可全文（版权行照抄上游，上游没有写名字）：
+
+```text
+MIT License
+
+Copyright (c) 2019
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

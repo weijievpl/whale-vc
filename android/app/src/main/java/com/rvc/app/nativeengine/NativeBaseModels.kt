@@ -13,9 +13,8 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 /**
  * 基础模型：只在用户主动点下载时才联网，不随 APK 分发。
  *
- * 权重都来自 MIT 或 Apache-2.0 的上游，允许再分发，条件是带上版权声明和许可全文，Apache-2.0 还要写明改过什么；
- * 这里的改动只有「导出 ONNX + int8 量化」，由 MicMask 完成。逐项来源见 THIRD_PARTY_NOTICES.md，
- * 自己托管用的文件清单见 docs/BASE_MODELS_V1.md。
+ * 权重的许可都允许再分发，条件是带上版权声明和许可全文，改过的要写明改了什么；流式耳朵是拿 CC BY-SA 4.0 的语料练的，
+ * 署名以外还要按同样的许可共享。逐项来源和改动见 THIRD_PARTY_NOTICES.md，自己托管用的文件清单见 docs/BASE_MODELS_V1.md。
  */
 object NativeBaseModels {
     private const val OWN_RELEASES = "https://github.com/weijievpl/whale-vc-models/releases/download/"
@@ -26,7 +25,8 @@ object NativeBaseModels {
     /**
      * [assetName] 是自己发布页（标签 [release]）上的文件名，和原始地址里的同名同内容；
      * [origin] 是最初的下载地址，只兜底，本来就是我们自己发布的没有这一项。
-     * [exact]：只认这一份，手动导入也要核对 SHA-256。[tried]：装上之前还要在这部手机上真的算一遍，过了才替换旧的。
+     * 下载来的永远要大小、SHA-256 都对。[exact]：手动导入也一样，只认这一份。[tried]：装上之前还要在这部手机上真的算一遍，过了才替换旧的。
+     * [ownWelcome]：官方的只有这一份，但手动导入可以换成自己练的，不比 SHA-256，只看试算过不过。
      */
     enum class Kind(
         val targetName: String,
@@ -39,6 +39,7 @@ object NativeBaseModels {
         private val release: String = "base-v1",
         val exact: Boolean = false,
         val tried: Boolean = false,
+        val ownWelcome: Boolean = false,
     ) {
         HUBERT(
             "hubert.onnx", 123_262_434L,
@@ -77,18 +78,13 @@ object NativeBaseModels {
             "speaker_gate_campplus_weightonly_int8.onnx", null,
             "Apache-2.0（3D-Speaker CAM++）", "CAM++", release = "base-v2", exact = true, tried = true,
         ),
-        /**
-         * T-227：流式耳朵还没发布，只能从手机里导入。发布时填上大小和 SHA-256、把 exact 改成 true，
-         * 下载按钮、核对和加速地址就都有了，别处不用改。
-         */
+        /** T-228：鲸变自己练的。接口是公开的，照着练一份自己的也能导入，要求见 docs/BASE_MODELS_V1.md。 */
         STREAM_EAR(
-            "contentvec_stream_15f.onnx", 0L, "",
+            "contentvec_stream_15f.onnx", 122_281_711L,
+            "29f3aa2663f33e3aff49721eee998cf440ed872fd532200da040d6a4e88a8d06",
             "contentvec_stream_15f.onnx", null,
-            "还没发布", "流式新耳朵", release = "base-v2", tried = true,
+            "CC BY-SA 4.0（鲸变 Stage B v6；上游 ContentVec 为 MIT）", "流式新耳朵", release = "base-v2", exact = true, tried = true, ownWelcome = true,
         );
-
-        /** 有没有放到发布页上。没有的不给下载，只能导入。 */
-        val published: Boolean get() = sha256.isNotEmpty()
 
         /** 自己的发布页、它的国内加速，最后才是原始地址。 */
         val mirrors: BaseModelMirrors.Plan by lazy {
@@ -136,9 +132,10 @@ object NativeBaseModels {
                 }
             }
             // 选错文件：几个基础模型大小各不相同，正好等于另一个的，就不装进这个位置（否则要到开始变声才报错）。
-            val other = Kind.entries.firstOrNull { it != kind && it.published && it.size == part.length() }
+            val other = Kind.entries.firstOrNull { it != kind && it.size == part.length() }
             require(other == null) { "选的是 ${other?.targetName}，请在它自己那一行导入" }
-            val wrong = if (kind.exact) contentProblem(part, kind.title, kind.size, kind.sha256) else modelProblem(part)
+            // 自己练的那份和官方的结构一样时，连字节数都会一样，所以大小也不能拿来当依据。
+            val wrong = if (kind.exact && !kind.ownWelcome) contentProblem(part, kind.title, kind.size, kind.sha256) else modelProblem(part)
             wrong?.let { throw IllegalArgumentException(it) }
             trial(part)?.let { throw IllegalArgumentException("${kind.title} 在这部手机上算不了：$it") }
             publish(part, target)
@@ -186,9 +183,12 @@ object NativeBaseModels {
     /** 算过的先记着，文件动过才重算，见 [DigestMemo]。 */
     private val digests = DigestMemo(hash = ::sha256)
 
+    /** 手机里这份的 SHA-256。读不出来就抛。 */
+    internal fun digestOf(file: File): String = digests.digest(file)
+
     /** 手机里的这份是不是 [kind] 的官方原件。 */
     internal fun isGenuine(file: File, kind: Kind): Boolean = file.isFile && file.length() == kind.size &&
-        runCatching { digests.digest(file).equals(kind.sha256, ignoreCase = true) }.getOrDefault(false)
+        runCatching { digestOf(file).equals(kind.sha256, ignoreCase = true) }.getOrDefault(false)
 
     private fun sha256(file: File): String {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -212,7 +212,7 @@ object NativeBaseModels {
 
     /**
      * 下载 [kind]。下载器自己写 `.part`、核对大小和 SHA-256。要试算的先落在候选文件上，过了才顶替正式的那份，
-     * 所以坏包、断网、算不了都碰不到手机里原来能用的。[pick] 选最快的地址，[get] 去取。
+     * 所以坏包、断网、算不了都碰不到手机里原来能用的。[pick] 选最快的地址，[get] 去取；算不了的原因交给 [stuck]。
      */
     internal fun fetch(
         filesDir: File, kind: Kind, onProgress: (Long, Long?) -> Unit,
@@ -221,8 +221,8 @@ object NativeBaseModels {
             SharedDownloader.download(source, into, kind.size, kind.sha256, progress)
         },
         trial: (File) -> String? = { trialProblem(kind, it) },
+        stuck: (String) -> Unit = {},
     ): Fetched {
-        if (!kind.published) return Fetched.FAILED
         val dir = NativeModelStore.nativeModelsDir(filesDir)
         if (!dir.isDirectory && !dir.mkdirs()) return Fetched.FAILED
         val target = File(dir, kind.targetName)
@@ -230,7 +230,7 @@ object NativeBaseModels {
         val plan = kind.mirrors
         val order = BaseModelMirrors.order(plan, pick(plan.own), resumable(kind, dest))
         BaseModelMirrors.run(plan, order, { System.nanoTime() / 1_000_000 }, onProgress) { source, progress -> get(source, dest, progress) } ?: return Fetched.FAILED
-        if (kind.tried) return synchronized(kind) { settle(dest, target, kind.title, kind.size, kind.sha256, trial) }
+        if (kind.tried) return synchronized(kind) { settle(dest, target, kind.title, kind.size, kind.sha256, trial, stuck) }
         if (ModelCheck.onnxProblem(dest) == null) return Fetched.READY
         dest.delete()
         return Fetched.FAILED
@@ -238,15 +238,17 @@ object NativeBaseModels {
 
     /**
      * 下载好的候选 [dest] 怎么才算装上：先把落在盘上的这一份再核对一遍（下载器说成了不算），再在这部手机上试算 [trial]，
-     * 都过了才一步顶替 [target]。哪一步不过，[target] 都原样留着；候选无论如何不留下。
+     * 都过了才一步顶替 [target]。哪一步不过，[target] 都原样留着；候选无论如何不留下。试算没过的原因交给 [stuck]。
      */
-    internal fun settle(dest: File, target: File, title: String, size: Long, digest: String, trial: (File) -> String?): Fetched = try {
+    internal fun settle(
+        dest: File, target: File, title: String, size: Long, digest: String, trial: (File) -> String?, stuck: (String) -> Unit = {},
+    ): Fetched = try {
         val wrong = contentProblem(dest, title, size, digest)
-        val stuck = if (wrong == null) trial(dest) else null
-        (wrong ?: stuck)?.let { android.util.Log.w("WhaleBaseModel", "$title 没有装上：$it") }
+        val unable = if (wrong == null) trial(dest) else null
+        (wrong ?: unable)?.let { android.util.Log.w("WhaleBaseModel", "$title 没有装上：$it") }
         when {
             wrong != null -> Fetched.FAILED
-            stuck != null -> Fetched.UNUSABLE
+            unable != null -> Fetched.UNUSABLE.also { stuck(unable) }
             else -> {
                 publish(dest, target)
                 Fetched.READY
