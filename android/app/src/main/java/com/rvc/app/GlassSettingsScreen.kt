@@ -33,6 +33,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -723,7 +724,9 @@ fun GlassSettingsScreen(
                     onDismissRequest = { showOpenSourceNotices = false },
                     secondary = WhaleDialogAction("关闭") { showOpenSourceNotices = false },
                 ) {
+                    // 屏幕矮的时候只有名单能滚，下面三个按钮一直在。
                     Text(
+                        modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                         text = "用到的开源项目和素材：\n" +
                             "• 鲸变：GPL-3.0-only\n" +
                             "• ONNX Runtime / Oboe / DPDFNet (MIT / Apache-2.0)\n" +

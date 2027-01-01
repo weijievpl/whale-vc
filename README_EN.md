@@ -34,7 +34,7 @@
 ## New in v1.0.0
 
 - **Streaming ear** (trial, off by default): our own model for recognising what you say. It only processes the newly heard audio in each step. Download and turn it on under 设置 → 引擎与资源 (Settings → Engine and resources); the original model takes over whenever it can't be used.
-- **No more forced voice**: record your own pitch once, pick one of two presets, and the app widens a flat intonation for you.
+- **No more forced voice**: record your own pitch once, pick one of two presets, and the app amplifies the rises and falls already in your speech. A flat voice stays flat.
 - **Owner gate**: record 7 seconds so the app knows you, and other people's speech is turned down. Your voiceprint is stored encrypted on the phone and never uploaded. Off by default.
 - **Reference pitch and recipe codes**: measures how high a voice usually speaks and suggests a shift; a full set of tuning values can be shared as one short text code.
 - **A lighter interface**: the rack has three sections, and everything is one size smaller.
