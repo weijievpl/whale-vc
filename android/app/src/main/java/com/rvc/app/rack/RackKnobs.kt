@@ -61,12 +61,12 @@ internal object RackKnobs {
 
     fun plainCut(p: EchidnaRack.Params): EchidnaRack.Params = p.split().copy(highpassHz = plain.highpassHz)
 
-    fun plainTone(p: EchidnaRack.Params): EchidnaRack.Params = p.copy(eqHz = plain.eqHz, eqGains = plain.eqGains, eqQ = plain.eqQ)
+    fun plainTone(p: EchidnaRack.Params): EchidnaRack.Params = p.fiveBands().copy(eqHz = plain.eqHz, eqGains = plain.eqGains, eqQ = plain.eqQ)
 
     fun plainSoften(p: EchidnaRack.Params): EchidnaRack.Params =
         p.copy(deesserHz = plain.deesserHz, deesserThresholdDb = plain.deesserThresholdDb, deesserMaxCutDb = plain.deesserMaxCutDb)
 
-    fun plainSqueeze(p: EchidnaRack.Params): EchidnaRack.Params = p.copy(
+    fun plainSqueeze(p: EchidnaRack.Params): EchidnaRack.Params = p.withPro { it.copy(kneeDb = ProRack.KNEE_DB) }.copy(
         compThresholdDb = plain.compThresholdDb, compRatio = plain.compRatio, compMakeupDb = plain.compMakeupDb,
         compAttackMs = plain.compAttackMs, compReleaseMs = plain.compReleaseMs,
     )

@@ -26,8 +26,11 @@ internal object McpSchema {
     fun flag(about: String): Map<String, Any?> = linkedMapOf("type" to "boolean", "description" to about)
     fun word(allowed: Collection<String>, about: String): Map<String, Any?> = linkedMapOf("type" to "string", "enum" to allowed.toList(), "description" to about)
     fun text(most: Int, about: String): Map<String, Any?> = linkedMapOf("type" to "string", "maxLength" to most, "description" to about)
-    fun list(of: Map<String, Any?>, about: String, most: Int? = null): Map<String, Any?> =
-        linkedMapOf<String, Any?>("type" to "array", "items" to of, "description" to about).apply { most?.let { put("maxItems", it) } }
+    fun list(of: Map<String, Any?>, about: String, most: Int? = null, least: Int? = null): Map<String, Any?> =
+        linkedMapOf<String, Any?>("type" to "array", "items" to of, "description" to about).apply {
+            least?.let { put("minItems", it) }
+            most?.let { put("maxItems", it) }
+        }
 
     /** 有时候没有的东西。 */
     fun maybe(type: String, about: String): Map<String, Any?> = linkedMapOf("type" to listOf(type, "null"), "description" to about)

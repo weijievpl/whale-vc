@@ -4,10 +4,16 @@
  */
 package com.rvc.app.mcp
 
+import com.rvc.app.EchidnaRack
 import com.rvc.app.EngineMode
 import com.rvc.app.nativeengine.F0Core
 import com.rvc.app.nativeengine.StreamEarMode
+import com.rvc.app.rack.Band
+import com.rvc.app.rack.BandShape
+import com.rvc.app.rack.EqLimits
+import com.rvc.app.rack.Exciter
 import com.rvc.app.rack.RackPreset
+import com.rvc.app.rack.bands
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -99,7 +105,9 @@ class McpToolsTest {
         for (bad in listOf("""{"pitch":12,"formnt":1}""", """{"pitch":"12"}""", """{"pitch":12,"vitality":{"preset":"loud"}}""", """{"pitch":12,"vitality":{}}""", """{"pitch":true}""", "{}", """{"pitch":null}""")) {
             assertEquals(bad, McpNo.ARGUMENT, refused("wv_tuning_set", bad).code)
         }
-        for (bad in listOf("""{"preset":"clear","scene":"m2f"}""", """{"eq":{"bands":[{"gainDb":3}]}}""", """{"eq":{"bands":[{"band":1,"gainDb":3},{"band":1,"gainDb":2}]}}""", """{"reverb":5}""", """{"reverb":{}}""", """{"preset":"loud"}""")) {
+        for (bad in listOf("""{"preset":"clear","scene":"m2f"}""", """{"eq":{"bands":[{"gainDb":3}]}}""", """{"eq":{"on":true,"bands":[]}}""", """{"eq":{"bands":[{"band":1,"gainDb":3},{"band":1,"gainDb":2}]}}""",
+            """{"master":true,"eq":{"bands":[{"band":1,"gainDb":3},{"hz":900}]}}""", """{"master":true,"eq":{"bands":[{"band":7,"hz":9000}]}}""", """{"preset":"near","eq":{"bands":[{"band":6,"gainDb":2}]}}""",
+            """{"eq":{"bands":[{"hz":900,"type":"notch"}]}}""", """{"eq":{"bands":[${List(11) { """{"hz":900}""" }.joinToString(",")}]}}""", """{"exciter":{}}""", """{"exciter":{"wet":5}}""", """{"reverb":5}""", """{"reverb":{}}""", """{"preset":"loud"}""")) {
             assertEquals(bad, McpNo.ARGUMENT, refused("wv_rack_apply", bad).code)
         }
         assertEquals(was, phone.tuning)
@@ -147,13 +155,80 @@ class McpToolsTest {
         assertEquals(was, phone.tuning.rack.split())
     }
 
+    /** 手上拖到挨着邻居的地方，频率会带小数：看一眼再交回来，还是那个数，五个点也还拖得动。 */
+    @Test fun aBandDraggedAgainstItsNeighbourSurvivesTheRoundTrip() {
+        val dragged = EqLimits.set(EqLimits.set(phone.tuning.rack, 0, hz = 220f, gainDb = 2.5f), 1, hz = 180f)
+        assertEquals(246.4f, dragged.eqHz[1], 1e-3f)
+        phone.tuning = phone.tuning.copy(rack = dragged)
+        val back = call("wv_rack_apply", """{"eq":${McpJson.write(call("wv_status").at("rack", "eq"))}}""")
+        assertEquals(emptyList<Any?>(), back["adjusted"])
+        assertEquals(dragged.split(), phone.tuning.rack.split())
+        call("wv_rack_apply", """{"eq":{"bands":[{"band":5,"gainDb":-1.25}]}}""")
+        assertNull(phone.tuning.rack.pro)
+        assertEquals(dragged.eqHz to -1.25f, phone.tuning.rack.eqHz to phone.tuning.rack.eqGains[4])
+    }
+
+    /** 激励混 0% 等于没开：别的也都关着，就还是「不加工」。 */
+    @Test fun anExciterThatMixesNothingIsNotProcessing() {
+        phone.tuning = phone.tuning.copy(rack = EchidnaRack.Params(masterEnabled = true, highpassOn = false))
+        assertEquals("不加工", call("wv_rack_apply", """{"exciter":{"on":true,"mix":0}}""")["rackName"])
+        assertEquals("自定义", call("wv_rack_apply", """{"exciter":{"mix":5}}""")["rackName"])
+    }
+
     @Test fun fourBandsCanMovePastWhereTheirNeighboursWere() {
         call("wv_rack_apply", """{"eq":{"on":true,"bands":[{"band":1,"hz":210},{"band":2,"hz":640},{"band":3,"hz":1700}]}}""")
         assertEquals(listOf(210f, 640f, 1700f), phone.tuning.rack.eqHz.take(3))
         call("wv_rack_apply", """{"eq":{"bands":[{"band":3,"hz":700},{"band":2,"hz":250},{"band":1,"hz":60}]}}""")
         assertEquals(listOf(60f, 250f, 700f), phone.tuning.rack.eqHz.take(3))
+        assertNull("都还在页面上拖得动的范围里", phone.tuning.rack.pro)
         val crowded = call("wv_rack_apply", """{"eq":{"bands":[{"band":1,"hz":220},{"band":2,"hz":180}]}}""")
-        assertTrue("挨得太近放不下，要说放在了哪", (crowded["adjusted"] as List<*>).isNotEmpty())
+        assertEquals("页面上摆不下也照要的来，并说清楚", listOf(220f, 180f, 700f, 3_000f, 8_000f), phone.tuning.rack.bands().map { it.hz })
+        assertEquals(emptyList<Any?>(), crowded["adjusted"])
+        assertTrue((crowded["notes"] as List<*>).any { "只能看" in it as String })
+    }
+
+    /** T-236：十段、搁架、激励、软拐弯一次写全。 */
+    @Test fun aWholeEqualizerCanBeWrittenAtOnce() {
+        val bands = List(10) { """{"hz":${100 * (it + 1)},"gainDb":${it - 5},"q":1.55}""" }.toMutableList()
+        bands[0] = """{"hz":60,"gainDb":2.5,"q":0.7,"type":"lowshelf"}"""
+        bands[9] = """{"hz":9000,"gainDb":20,"type":"highshelf"}"""
+        val said = call("wv_rack_apply", """{"master":true,"eq":{"on":true,"bands":[${bands.joinToString(",")}]},"exciter":{"freqHz":5200,"drive":35},"compressor":{"on":true,"kneeDb":9.5}}""")
+        val pro = checkNotNull(phone.tuning.rack.pro)
+        assertEquals(10, pro.bands.size)
+        assertEquals(Band(60f, 2.5f, 0.7f, BandShape.LOW_SHELF), pro.bands.first())
+        assertEquals("超过 12 dB 收回来；没写的窄度是 0.9", Band(9_000f, 12f, 0.9f, BandShape.HIGH_SHELF), pro.bands.last())
+        assertEquals(listOf("eq.bands[9].gainDb"), (said["adjusted"] as List<*>).map { (it as Map<*, *>)["field"] })
+        assertEquals("没写混多少就用默认的", Exciter(5_200f, 35f, 20f) to 9.5f, pro.exciter to pro.kneeDb)
+        assertEquals("自定义", said["rackName"])
+
+        // 看一眼再整份交回来，一样都不变；手机上自己换过一套以后再交回来，也还是这一份。
+        val was = phone.tuning.rack.split()
+        val face = McpJson.write(call("wv_status")["rack"])
+        for (now in listOf(was, RackPreset.LIVE.on(was))) {
+            phone.tuning = phone.tuning.copy(rack = now)
+            assertEquals(emptyList<Any?>(), call("wv_rack_apply", face)["adjusted"])
+            val back = phone.tuning.rack.split()
+            assertEquals(was, back.copy(eqGains = was.eqGains, eqHz = was.eqHz, eqQ = was.eqQ))
+            assertEquals("停着的那五段是手机上最后用的：去掉十段以后回到它", now.eqGains, back.eqGains)
+            assertEquals(face, McpJson.write(call("wv_status")["rack"]))
+        }
+    }
+
+    @Test fun oneBandOfTenCanBeTouchedAlone() {
+        call("wv_rack_apply", """{"eq":{"on":true,"bands":[{"hz":80,"gainDb":1,"type":"lowshelf"},{"hz":900,"gainDb":-2,"q":3}]}}""")
+        call("wv_rack_apply", """{"eq":{"bands":[{"band":3,"hz":5000,"gainDb":4},{"band":2,"q":6},{"band":1,"gainDb":-1}]}}""")
+        assertEquals("改两段、往后加一段，没写的都留着", listOf(Band(80f, -1f, 0.9f, BandShape.LOW_SHELF), Band(900f, -2f, 6f), Band(5_000f, 4f, 0.9f)), phone.tuning.rack.proBands)
+        val off = call("wv_rack_apply", """{"master":true,"eq":{"on":false,"bands":[{"band":1,"gainDb":0}]},"exciter":{"on":true}}""")
+        assertTrue("写了又没打开，说一声", (off["notes"] as List<*>).any { "eq.on" in it as String })
+        assertEquals(Exciter(), phone.tuning.rack.pro?.exciter)
+        call("wv_rack_apply", """{"exciter":{"mix":7}}""")
+        assertEquals("只改一样，别的留着", Exciter(mix = 7f), phone.tuning.rack.pro?.exciter)
+        call("wv_rack_apply", """{"exciter":{"on":false,"drive":90}}""")
+        assertNull(phone.tuning.rack.pro?.exciter)
+        call("wv_rack_apply", """{"air":"soft"}""")
+        assertNull("空气感配的是五段均衡", phone.tuning.rack.pro)
+        call("wv_rack_apply", """{"preset":"clear","eq":{"bands":[{"band":6,"hz":12000,"gainDb":1}]}}""")
+        assertEquals("先换预设，再接着往后加", RackPreset.CLEAR.on(phone.tuning.rack).bands() + Band(12_000f, 1f, 0.9f), phone.tuning.rack.proBands)
     }
 
     @Test fun aSceneAlsoMovesTheVoiceSoItNeedsBothRights() {

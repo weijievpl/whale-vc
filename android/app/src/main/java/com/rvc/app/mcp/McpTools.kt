@@ -22,11 +22,16 @@ import com.rvc.app.mcp.McpSchema.table
 import com.rvc.app.mcp.McpSchema.text
 import com.rvc.app.mcp.McpSchema.whole
 import com.rvc.app.mcp.McpSchema.word
-import com.rvc.app.rack.EqLimits
+import com.rvc.app.rack.Band
+import com.rvc.app.rack.Exciter
+import com.rvc.app.rack.ProLimits
 import com.rvc.app.rack.PostRackUnfit
 import com.rvc.app.rack.RackKnob
 import com.rvc.app.rack.RackKnobs
 import com.rvc.app.rack.RackPreset
+import com.rvc.app.rack.bands
+import com.rvc.app.rack.withBands
+import com.rvc.app.rack.withPro
 import java.util.concurrent.atomic.AtomicReference
 
 /** 这一刻给了对方什么。[epoch] 一变，之前排着队的都作废。 */
@@ -332,11 +337,14 @@ internal object McpTools {
             change.on(phone)
             phone.now()
         }
-        change.squeezed(after.tuning.rack, args)
         McpDone(
             linkedMapOf(
                 "rackName" to McpFaces.rackName(after.tuning.rack), "rack" to McpFaces.rack(after.tuning.rack), "tuning" to McpFaces.tuning(after.tuning, after.vitality),
-                "adjusted" to args.adjusted, "notes" to listOfNotNull("机架总开关关着，现在听不到这些效果；要打开就写 master: true".takeIf { !after.tuning.rack.masterEnabled && change.master != false }),
+                "adjusted" to args.adjusted, "notes" to listOfNotNull(
+                    "机架总开关关着，现在听不到这些效果；要打开就写 master: true".takeIf { !after.tuning.rack.masterEnabled && change.master != false },
+                    change.unheard(after.tuning.rack),
+                    "均衡现在这个样子，在手机上只能看、不能拖；用户在机架页点「去掉」就回到原来的五段".takeIf { after.tuning.rack.proBands != null },
+                ),
             ),
             "机架：${McpFaces.rackName(after.tuning.rack)}",
         )
@@ -494,10 +502,12 @@ private typealias RackStep = (EchidnaRack.Params) -> EchidnaRack.Params
 /** 要改的机架，一样一样先看懂；真动手时一次换上。 */
 internal class RackAsk private constructor(
     private val preset: RackPreset?, val scene: EchidnaRackPresets.Preset?, private val steps: List<RackStep>, val master: Boolean?,
-    /** 点名要的均衡频率，第几段 → 多少。 */
-    private val hz: Map<Int, Float>,
+    /** 写了均衡的哪几段。 */
+    private val shaped: Boolean,
 ) {
     fun on(phone: McpPhone) {
+        // 先算一遍：有一段写不上去就整份不做，不留下改了一半的声音。
+        over(scene?.params ?: phone.now().tuning.rack)
         scene?.let { phone.scene(it) }
         preset?.let { phone.rack(it) }
         if (steps.isNotEmpty() || master != null) phone.rack(::turned)
@@ -509,10 +519,9 @@ internal class RackAsk private constructor(
     /** 只算，不动手机。场景会连人声一起改，不在这里算。 */
     fun over(live: EchidnaRack.Params): EchidnaRack.Params = turned(preset?.on(live) ?: live)
 
-    /** 相邻两段不能挨得太近，最后停在哪可能和要的不一样。 */
-    fun squeezed(after: EchidnaRack.Params, args: McpArgs) = hz.forEach { (band, to) ->
-        if (kotlin.math.abs(after.eqHz[band] - to) >= 1f) args.note("eq.bands.${band + 1}.hz", to, after.eqHz[band])
-    }
+    /** 写了均衡却没打开。 */
+    fun unheard(after: EchidnaRack.Params): String? =
+        "均衡没有打开，写的这几段听不到；要打开就写 eq.on: true".takeIf { shaped && after.masterEnabled && !after.eqOn }
 
     companion object {
         fun of(args: McpArgs): RackAsk {
@@ -521,7 +530,7 @@ internal class RackAsk private constructor(
             val scene = args.word("scene", McpFaces.scenes.keys)?.let(McpFaces.scenes::get)
             if (preset != null && scene != null) throw args.bad("preset 和 scene 只能写一个")
             val steps = ArrayList<RackStep>()
-            val hz = sortedMapOf<Int, Float>()
+            var shaped = false
             fun then(step: RackStep) {
                 steps.add(step)
             }
@@ -533,7 +542,11 @@ internal class RackAsk private constructor(
             }
             args.table("eq")?.only("on", "bands")?.run {
                 flag("on")?.let { on -> then { it.copy(eqOn = on) } }
-                bands(tables("bands", EqLimits.HZ.size).orEmpty(), hz, ::then)
+                tables("bands", ProLimits.BANDS)?.let {
+                    if (it.isEmpty()) throw bad("「eq.bands」至少写一段；只想开关均衡就只写 eq.on")
+                    then(bands(it))
+                    shaped = true
+                }
             }
             args.table("deesser")?.only("on", "hz", "thresholdDb", "maxCutDb")?.run {
                 flag("on")?.let { on -> then { it.copy(deesserOn = on) } }
@@ -541,13 +554,28 @@ internal class RackAsk private constructor(
                 turn("thresholdDb", RackKnobs.SOFTEN_AT)
                 turn("maxCutDb", RackKnobs.SOFTEN_MOST)
             }
-            args.table("compressor")?.only("on", "thresholdDb", "ratio", "attackMs", "releaseMs", "makeupDb")?.run {
+            args.table("compressor")?.only("on", "thresholdDb", "ratio", "attackMs", "releaseMs", "makeupDb", "kneeDb")?.run {
                 flag("on")?.let { on -> then { it.copy(compOn = on) } }
                 turn("thresholdDb", RackKnobs.SQUEEZE_AT)
                 turn("ratio", RackKnobs.SQUEEZE_RATIO)
                 turn("attackMs", RackKnobs.SQUEEZE_ATTACK)
                 turn("releaseMs", RackKnobs.SQUEEZE_RELEASE)
                 turn("makeupDb", RackKnobs.SQUEEZE_LIFT)
+                number("kneeDb", ProLimits.KNEE_DB, 0.1f)?.let { to -> then { it.withPro { pro -> pro.copy(kneeDb = to) } } }
+            }
+            args.table("exciter")?.only("on", "freqHz", "drive", "mix")?.run {
+                val on = flag("on")
+                val hz = number("freqHz", ProLimits.AIR_HZ, 1f)
+                val drive = number("drive", ProLimits.DRIVE, 0.1f)
+                val mix = number("mix", ProLimits.MIX, 0.1f)
+                // 和收麦滤低频一样，关着的时候没有「先记着数」这回事。
+                if (on == false) then { it.withPro { pro -> pro.copy(exciter = null) } }
+                else if (!empty) then {
+                    it.withPro { pro ->
+                        val was = pro.exciter ?: Exciter()
+                        pro.copy(exciter = Exciter(hz ?: was.hz, drive ?: was.drive, mix ?: was.mix))
+                    }
+                }
             }
             args.table("reverb")?.only("on", "wetPercent")?.run {
                 flag("on")?.let { on -> then { it.copy(reverbOn = on) } }
@@ -567,25 +595,42 @@ internal class RackAsk private constructor(
             }
             val master = args.flag("master")
             if (preset == null && scene == null && steps.isEmpty() && master == null) throw args.bad("至少写一个参数")
-            return RackAsk(preset, scene, steps, master, hz)
+            return RackAsk(preset, scene, steps, master, shaped)
         }
 
-        /** 频率一起写：先都看完，再从低到高、从高到低各放一遍，免得先动的那段被还没动的邻居挡住。 */
-        private fun bands(asked: List<McpArgs>, hz: MutableMap<Int, Float>, then: (RackStep) -> Unit) {
-            val seen = HashSet<Int>()
-            for (each in asked) {
-                each.only("band", "hz", "gainDb", "q")
-                val band = (each.whole("band", 1..EqLimits.HZ.size) ?: throw each.bad("均衡的每一段都要写 band")) - 1
-                if (!seen.add(band)) throw each.bad("第 ${band + 1} 段写了两次")
-                each.number("hz", EqLimits.HZ[band], 1f)?.let { hz[band] = it }
-                each.number("gainDb", -EqLimits.GAIN_DB..EqLimits.GAIN_DB, EqLimits.GAIN_STEP)?.let { to -> then { EqLimits.set(it, band, gainDb = to) } }
-                each.number("q", EqLimits.Q_MIN..EqLimits.Q_MAX, EqLimits.Q_STEP)?.let { to -> then { EqLimits.set(it, band, q = to) } }
+        private class BandAsk(each: McpArgs) {
+            val band = each.only("band", "hz", "gainDb", "q", "type").whole("band", 1..ProLimits.BANDS)
+            private val hz = each.exact("hz", ProLimits.HZ)
+            private val gainDb = each.exact("gainDb", ProLimits.GAIN_DB)
+            private val q = each.exact("q", ProLimits.Q)
+            private val shape = each.word("type", McpFaces.shapes.keys)?.let(McpFaces.shapes::get)
+
+            fun over(was: Band): Band = Band(hz ?: was.hz, gainDb ?: was.gainDb, q ?: was.q, shape ?: was.shape)
+
+            /** 新的一段；没写 hz 就不知道放哪，null。 */
+            fun fresh(): Band? = hz?.let { over(Band(it, 0f, 0.9f)) }
+        }
+
+        /** 每段都写了 band 就只改那几段，都没写就是整套换掉。 */
+        private fun bands(asked: List<McpArgs>): RackStep {
+            val read = asked.map(::BandAsk)
+            val at = asked.first()
+            if (read.all { it.band == null }) {
+                val whole = read.map { it.fresh() ?: throw at.bad("均衡整套换掉的话，每一段都要写 hz；只想改其中几段就每段都写上 band") }
+                return { it.withBands(whole) }
             }
-            if (hz.isEmpty()) return
-            then { live ->
-                val order = hz.toList()
-                val up = order.fold(live) { now, (band, to) -> EqLimits.set(now, band, hz = to) }
-                order.asReversed().fold(up) { now, (band, to) -> EqLimits.set(now, band, hz = to) }
+            val numbered = read.sortedBy { it.band ?: throw at.bad("band 要么每一段都写，要么都不写") }
+            numbered.zipWithNext().firstOrNull { (one, next) -> one.band == next.band }?.let { (one, _) -> throw at.bad("第 ${one.band} 段写了两次") }
+            return { live ->
+                val now = live.bands().toMutableList()
+                for (each in numbered) {
+                    val i = checkNotNull(each.band) - 1
+                    val more = each.fresh()
+                    if (i < now.size) now[i] = each.over(now[i])
+                    else if (i == now.size && more != null) now += more
+                    else throw McpNo(McpNo.ARGUMENT, "现在只有 ${now.size} 段，写不到第 ${i + 1} 段；加一段要接着往下数，并写上 hz")
+                }
+                live.withBands(now)
             }
         }
     }

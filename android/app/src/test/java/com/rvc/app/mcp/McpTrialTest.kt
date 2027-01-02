@@ -13,6 +13,9 @@ import com.rvc.app.audio.TuningLedger
 import com.rvc.app.audio.VitalityDesk
 import com.rvc.app.audio.VitalityPreset
 import com.rvc.app.rack.MemoryPrefs
+import com.rvc.app.rack.Band
+import com.rvc.app.rack.BandShape
+import com.rvc.app.rack.Exciter
 import com.rvc.app.rack.RackPreset
 import com.rvc.app.rack.RackVoice
 import java.util.Base64
@@ -126,6 +129,16 @@ class McpTrialTest {
         assertEquals("搬走以后不留第二份", 0, desk.room.sandbox.workDir().list().orEmpty().size)
         assertNull("租约还回去了", PreviewSession.exclusiveHolder())
         assertEquals("同一段、同一套参数，再来一遍指标一样", said["metrics"], convert(more, clip)["metrics"])
+    }
+
+    /** T-236：十段均衡和激励也走离线这条路，手机上正用着的那台不动。 */
+    @Test fun aProfessionalRackIsTriedWithoutPuttingItOn() {
+        val was = phone.tuning
+        val said = convert(""","rackOverride":{"master":true,"eq":{"on":true,"bands":[{"hz":100,"gainDb":2,"type":"lowshelf"},{"hz":7000,"gainDb":9}]},"exciter":{"drive":50}}""")
+        val rack = phone.orders.single().rack
+        assertEquals(listOf(Band(100f, 2f, 0.9f, BandShape.LOW_SHELF), Band(7_000f, 9f, 0.9f)) to Exciter(drive = 50f), rack.proBands to rack.pro?.exciter)
+        assertEquals("没写就是峰", "peak", said.at("used", "rack", "eq", "bands", 1, "type"))
+        assertEquals(was, phone.tuning)
     }
 
     @Test fun anotherVoiceIsTriedWithoutPuttingItOn() {

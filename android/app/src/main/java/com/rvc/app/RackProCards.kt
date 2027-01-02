@@ -368,7 +368,8 @@ internal fun AirTouchSteps(settled: State<EchidnaRack.Params>, hand: RackHand) {
             AirTouch.entries.forEach { step ->
                 GlassSelectableCapsule(step.title, selected = step == now, onClick = {
                     haptics.picked(already = step == now)
-                    hand.edit(step::on)
+                    // AI 调的那几段均衡会换回五段，这一下得能撤销。
+                    if (settled.value.proBands == null) hand.edit(step::on) else hand.editUndoable(RackSpot.PRO, "均衡已换回五段", step::on)
                 }, modifier = each)
             }
         }
@@ -415,6 +416,22 @@ internal fun RackGroupFoot(view: State<RackView>, hand: RackHand, spot: RackSpot
         Text(undo?.text.orEmpty(), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
         if (undo != null) WhaleButton("撤销", onClick = hand::undo, style = WhaleButtonStyle.TONAL)
         else WhaleButton("复位", onClick = { hand.editUndoable(spot, "${name}已复位", reset) }, onClickLabel = "${name}复位")
+    }
+}
+
+/** AI 加的、这一页上没有的那几样：说清楚有什么，一下就能全去掉。平时没有，就什么都不显示。 */
+@Composable
+internal fun ProNote(view: State<RackView>, hand: RackHand) {
+    val undo by remember(view) { derivedStateOf { view.value.undo?.takeIf { it.spot == RackSpot.PRO } } }
+    val pro by remember(view) { derivedStateOf { view.value.settled.pro } }
+    val back = undo
+    val now = pro
+    if (back != null) WhaleRow(back.text, note = "5 秒内可以撤销", value = "撤销", onClick = hand::undo, last = true)
+    else if (now != null) {
+        WhaleRow(
+            "AI 加了${now.say()}", note = "只有 AI 连接能细调，这里可以整个去掉", value = "去掉", onClickLabel = "去掉 AI 加的这几样",
+            onClick = { hand.editUndoable(RackSpot.PRO, "AI 加的这几样已去掉") { it.copy(pro = null) } }, last = true,
+        )
     }
 }
 

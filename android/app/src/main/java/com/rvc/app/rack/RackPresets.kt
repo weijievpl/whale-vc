@@ -7,9 +7,6 @@ package com.rvc.app.rack
 import com.rvc.app.EchidnaRack
 import kotlin.math.pow
 
-/** 五段均衡里的一段。 */
-internal data class Band(val hz: Float, val gainDb: Float, val q: Float)
-
 /**
  * T-205：六套出厂的人声预设（Astra T-204 §1.1）。只管变声后的那一级：麦克风那一头的高通、门限和降噪都用你自己的。
  *
@@ -78,6 +75,7 @@ internal enum class RackPreset(
         compOn = true, compThresholdDb = compThresholdDb, compRatio = compRatio,
         compAttackMs = compAttackMs, compReleaseMs = compReleaseMs, compMakeupDb = compMakeupDb,
         reverbOn = wetPercent > 0f, reverbWetPercent = if (wetPercent > 0f) wetPercent else EchidnaRack.Params().reverbWetPercent,
+        pro = null,
     )
 
     /** 现在变声后的那一级是不是正好就是这一套；麦克风那一头不看。 */
@@ -103,12 +101,15 @@ internal fun heard(p: EchidnaRack.Params): EchidnaRack.Params {
     )
 }
 
-/** 正增益加补偿一共推高多少；超过 6 dB 的部分，后级在滤波之前就先让掉，你调的数不改。 */
+/**
+ * 均衡加补偿一共推高多少；超过 6 dB 的部分，后级在滤波之前就先让掉，你调的数不改。
+ * 五段是把正增益加起来；十段常常叠在一处，也会一抬一压抵消，看真正抬得最高的地方。两种算法都和 C++ 那边一样。
+ */
 internal object RackHeadroom {
     const val FREE_DB = 6f
 
     fun boostDb(p: EchidnaRack.Params): Float =
-        (if (p.eqOn) p.eqGains.sumOf { it.coerceAtLeast(0f).toDouble() }.toFloat() else 0f) +
+        (if (!p.eqOn) 0f else p.proBands?.let(::highestBoostDb) ?: p.eqGains.sumOf { it.coerceAtLeast(0f).toDouble() }.toFloat()) +
             (if (p.compOn) p.compMakeupDb.coerceAtLeast(0f) else 0f)
 
     /** 已经自动让掉多少 dB；0 = 不用让。 */

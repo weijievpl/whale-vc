@@ -6,6 +6,8 @@ package com.rvc.app.rack
 
 import com.rvc.app.EchidnaRack
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.ln
@@ -45,6 +47,9 @@ internal object EqLimits {
     /** 相邻两段的频率至少差这么多倍：点不会叠在一起，也不会换了次序。 */
     const val APART = 1.12f
 
+    /** 离得够不够开。先除再乘，小数会差最末一位，不能因为这个就说挨着了。 */
+    fun apart(low: Float, high: Float): Boolean = high >= low * APART * (1f - 1e-5f)
+
     /** 第 [band] 段想去 [wanted]，实际能去哪里。 */
     fun hzFor(p: EchidnaRack.Params, band: Int, wanted: Float): Float {
         val low = maxOf(HZ[band].start, if (band > 0) p.eqHz[band - 1] * APART else 0f)
@@ -69,8 +74,8 @@ internal object EqLimits {
         else -> 50f
     }
 
-    /** 改第 [band] 段；没给的那几样原样留着。 */
-    fun set(p: EchidnaRack.Params, band: Int, hz: Float? = null, gainDb: Float? = null, q: Float? = null): EchidnaRack.Params = p.copy(
+    /** 改第 [band] 段；没给的那几样原样留着。手上拖的永远是页面上这五段，所以换掉它们的那几段也就不要了。 */
+    fun set(p: EchidnaRack.Params, band: Int, hz: Float? = null, gainDb: Float? = null, q: Float? = null): EchidnaRack.Params = p.fiveBands().copy(
         eqHz = if (hz == null) p.eqHz else p.eqHz.with(band, hzFor(p, band, hz)),
         eqGains = if (gainDb == null) p.eqGains else p.eqGains.with(band, gainFor(p, band, gainDb)),
         eqQ = if (q == null) p.eqQ else p.eqQ.with(band, qFor(q)),
@@ -86,8 +91,92 @@ internal object EqLimits {
     private fun List<Float>.with(at: Int, value: Float): List<Float> = List(size) { if (it == at) value else this[it] }
 }
 
+/** 一节滤波器的系数，没有除以 a0。和 C++ 的 designBand、makeHighpass 是同一组公式。 */
+private class Section {
+    var b0 = 1.0
+    var b1 = 0.0
+    var b2 = 0.0
+    var a0 = 1.0
+    var a1 = 0.0
+    var a2 = 0.0
+
+    fun highpass(hz: Double): Section {
+        val w = 2 * PI * hz / RATE
+        val alpha = sin(w) / sqrt(2.0)
+        val open = (1 + cos(w)) / 2
+        return put(open, -2 * open, open, 1 + alpha, -2 * cos(w), 1 - alpha)
+    }
+
+    fun band(shape: BandShape, hz: Double, gainDb: Double, q: Double): Section {
+        val w = 2 * PI * hz / RATE
+        val alpha = sin(w) / (2 * q)
+        val level = 10.0.pow(gainDb / 40)
+        if (shape == BandShape.PEAK) {
+            val turn = -2 * cos(w)
+            return put(1 + alpha * level, turn, 1 - alpha * level, 1 + alpha / level, turn, 1 - alpha / level)
+        }
+        // 高搁架就是把低搁架的频率轴倒过来：余弦变号，奇数项也变号。
+        val side = if (shape == BandShape.LOW_SHELF) 1.0 else -1.0
+        val turned = side * cos(w)
+        val up = level + 1
+        val down = level - 1
+        val slope = 2 * sqrt(level) * alpha
+        return put(
+            level * (up - down * turned + slope), side * 2 * level * (down - up * turned), level * (up - down * turned - slope),
+            up + down * turned + slope, -side * 2 * (down + up * turned), up + down * turned - slope,
+        )
+    }
+
+    private fun put(b0: Double, b1: Double, b2: Double, a0: Double, a1: Double, a2: Double): Section {
+        this.b0 = b0
+        this.b1 = b1
+        this.b2 = b2
+        this.a0 = a0
+        this.a1 = a1
+        this.a2 = a2
+        return this
+    }
+
+    /** 在这个频率上抬了多少 dB；给的是它一倍、两倍角的正弦余弦。 */
+    fun db(cos: Double, sin: Double, cos2: Double, sin2: Double): Double {
+        val above = hypot(b0 + b1 * cos + b2 * cos2, b1 * sin + b2 * sin2)
+        val below = hypot(a0 + a1 * cos + a2 * cos2, a1 * sin + a2 * sin2)
+        return 20 * log10(maxOf(above / below, 1e-6))
+    }
+
+    /** 这一节自己最响的角频率（极点的角度）；不会鼓起来的没有。 */
+    fun ring(): Double? = (-a1 / (2 * sqrt(a0 * a2))).takeIf { abs(it) < 1 }?.let { acos(it) }
+
+    companion object {
+        const val RATE = 48_000.0
+    }
+}
+
 /**
- * 五段均衡加变声后高通的真实频响：256 个点按对数排开，照 C++ 那一份的公式算 |H(z)|。
+ * 这几段合起来最多把哪里抬高多少 dB，一处也没抬就是 0。画布的 256 个点里鼓起来的地方，再往两点之间细找；
+ * 每一段自己最响的频率另外看一眼，窄的不会漏过去。和 C++ 的 highestBoostDb 是同一种找法。
+ */
+internal fun highestBoostDb(bands: List<Band>): Float {
+    val sections = bands.map { Section().band(it.shape, it.hz.toDouble(), it.gainDb.toDouble(), it.q.toDouble()) }
+    fun at(w: Double) = sections.sumOf { it.db(cos(w), sin(w), cos(2 * w), sin(2 * w)) }
+    val w = DoubleArray(EqResponse.POINTS) { 2 * PI * EqResponse.hzAt(it) / Section.RATE }
+    val db = DoubleArray(w.size) { at(w[it]) }
+    var highest = maxOf(0.0, db.max())
+    for (one in sections) one.ring()?.let { highest = maxOf(highest, at(it)) }
+    for (i in 1 until w.lastIndex) if (db[i] >= db[i - 1] && db[i] >= db[i + 1]) {
+        var low = w[i - 1]
+        var high = w[i + 1]
+        repeat(24) {
+            val third = (high - low) / 3
+            if (at(low + third) < at(high - third)) low += third else high -= third
+        }
+        highest = maxOf(highest, at((low + high) / 2))
+    }
+    return highest.toFloat()
+}
+
+/**
+ * 均衡加变声后高通的真实频响：256 个点按对数排开，照 C++ 那一份的公式算 |H(z)|。平时是页面上那五段，换掉了就是换上的那几段。
  *
  * 每个点要用的正弦余弦开页面时算好一次；拖一个点只重算那一段，再把几段加起来。算的时候不建新对象，绘制里可以直接调。
  * 不含去齿音、压缩这些跟着声音走的，也不含自动让出来的余量。
@@ -95,9 +184,11 @@ internal object EqLimits {
 internal class EqResponse {
     val total = FloatArray(POINTS)
 
-    /** 第 0 份是高通，后面五份是五段。 */
-    private val parts = Array(1 + BANDS) { FloatArray(POINTS) }
-    private val seen = FloatArray(1 + 3 * BANDS) { Float.NaN }
+    /** 第 0 份是高通，后面一段一份。 */
+    private val parts = Array(1 + ProLimits.BANDS) { FloatArray(POINTS) }
+    private val seen = FloatArray(1 + SEEN * ProLimits.BANDS) { Float.NaN }
+    private val section = Section()
+    private var count = 0
     private var bandsOn = false
     private var drawn = false
 
@@ -106,67 +197,53 @@ internal class EqResponse {
 
     /** 照 [p] 重算。true = 有变化。 */
     fun update(p: EchidnaRack.Params): Boolean {
-        var changed = !drawn || bandsOn != p.eqOn
+        val pro = p.proBands
+        val now = pro?.size ?: p.eqHz.size
+        var changed = !drawn || bandsOn != p.eqOn || count != now
         bandsOn = p.eqOn
+        count = now
         drawn = true
         val cut = p.postHz
         if (seen[0] != cut) {
             seen[0] = cut
-            if (cut > 0f) highpass(cut.toDouble(), parts[0]) else parts[0].fill(0f)
+            if (cut > 0f) trace(section.highpass(cut.toDouble()), parts[0]) else parts[0].fill(0f)
             changed = true
         }
-        for (band in 0 until BANDS) {
-            val hz = p.eqHz[band]
-            val gain = p.eqGains[band]
-            val q = p.eqQ[band]
-            val at = 1 + 3 * band
-            if (seen[at] == hz && seen[at + 1] == gain && seen[at + 2] == q) continue
+        for (band in 0 until count) {
+            val one = if (pro != null) pro[band] else null
+            val hz = if (one != null) one.hz else p.eqHz[band]
+            val gain = if (one != null) one.gainDb else p.eqGains[band]
+            val q = if (one != null) one.q else p.eqQ[band]
+            val shape = if (one != null) one.shape else BandShape.PEAK
+            val at = 1 + SEEN * band
+            if (seen[at] == hz && seen[at + 1] == gain && seen[at + 2] == q && seen[at + 3] == shape.ordinal.toFloat()) continue
             seen[at] = hz
             seen[at + 1] = gain
             seen[at + 2] = q
-            if (gain == 0f) parts[1 + band].fill(0f) else peaking(hz.toDouble(), gain.toDouble(), q.toDouble(), parts[1 + band])
+            seen[at + 3] = shape.ordinal.toFloat()
+            if (gain == 0f) parts[1 + band].fill(0f) else trace(section.band(shape, hz.toDouble(), gain.toDouble(), q.toDouble()), parts[1 + band])
             changed = true
         }
         if (changed) for (i in 0 until POINTS) {
             var sum = parts[0][i]
-            if (bandsOn) for (band in 1..BANDS) sum += parts[band][i]
+            if (bandsOn) for (band in 1..count) sum += parts[band][i]
             total[i] = sum
         }
         return changed
     }
 
-    private fun highpass(hz: Double, into: FloatArray) {
-        val w = 2 * PI * hz / RATE
-        val alpha = sin(w) / sqrt(2.0)
-        val open = (1 + cos(w)) / 2
-        trace(open, -2 * open, open, 1 + alpha, -2 * cos(w), 1 - alpha, into)
-    }
-
-    private fun peaking(hz: Double, gainDb: Double, q: Double, into: FloatArray) {
-        val w = 2 * PI * hz / RATE
-        val alpha = sin(w) / (2 * q)
-        val level = 10.0.pow(gainDb / 40)
-        val turn = -2 * cos(w)
-        trace(1 + alpha * level, turn, 1 - alpha * level, 1 + alpha / level, turn, 1 - alpha / level, into)
-    }
-
-    private fun trace(b0: Double, b1: Double, b2: Double, a0: Double, a1: Double, a2: Double, into: FloatArray) {
-        for (i in 0 until POINTS) {
-            val above = hypot(b0 + b1 * COS[i] + b2 * COS2[i], b1 * SIN[i] + b2 * SIN2[i])
-            val below = hypot(a0 + a1 * COS[i] + a2 * COS2[i], a1 * SIN[i] + a2 * SIN2[i])
-            into[i] = (20 * log10(maxOf(above / below, 1e-6))).toFloat()
-        }
+    private fun trace(of: Section, into: FloatArray) {
+        for (i in 0 until POINTS) into[i] = of.db(COS[i], SIN[i], COS2[i], SIN2[i]).toFloat()
     }
 
     companion object {
         const val POINTS = 256
-        private const val BANDS = 5
-        private const val RATE = 48_000.0
+        private const val SEEN = 4
 
         /** 第 [i] 个点是多少赫兹。 */
         fun hzAt(i: Int): Float = EqAxis.hz(i.toFloat(), (POINTS - 1).toFloat())
 
-        private val ANGLE = DoubleArray(POINTS) { 2 * PI * EqAxis.LOW_HZ * (EqAxis.HIGH_HZ / EqAxis.LOW_HZ).toDouble().pow(it / (POINTS - 1.0)) / RATE }
+        private val ANGLE = DoubleArray(POINTS) { 2 * PI * EqAxis.LOW_HZ * (EqAxis.HIGH_HZ / EqAxis.LOW_HZ).toDouble().pow(it / (POINTS - 1.0)) / Section.RATE }
         private val COS = DoubleArray(POINTS) { cos(ANGLE[it]) }
         private val SIN = DoubleArray(POINTS) { sin(ANGLE[it]) }
         private val COS2 = DoubleArray(POINTS) { cos(2 * ANGLE[it]) }
@@ -199,6 +276,8 @@ internal class EqTouch(private val slopPx: Float, private val reachPx: Float, pr
     fun down(x: Float, y: Float, width: Float, height: Float, p: EchidnaRack.Params, selected: Int): Int {
         band = NONE
         moving = false
+        // 换上的那几段不在这五个点上，没有东西可拖。
+        if (p.proBands != null) return NONE
         var best = reachPx
         for (i in p.eqHz.indices) {
             val away = hypot(x - EqAxis.x(p.eqHz[i], width), y - pointY(p.eqGains[i], height))

@@ -6,6 +6,10 @@ package com.rvc.app.mcp
 
 import com.rvc.app.EchidnaRack
 import com.rvc.app.audio.Tuning
+import com.rvc.app.rack.Band
+import com.rvc.app.rack.BandShape
+import com.rvc.app.rack.Exciter
+import com.rvc.app.rack.ProRack
 import java.io.File
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -103,7 +107,7 @@ class McpBookTest {
     }
 
     @Test fun everythingOutlivesTheApp() {
-        val rack = EchidnaRack.Params().copy(masterEnabled = true, reverbOn = true, reverbWetPercent = 12f)
+        val rack = EchidnaRack.Params().copy(masterEnabled = true, reverbOn = true, reverbWetPercent = 12f, pro = ProRack(listOf(Band(95.5f, -3.3f, 1.25f, BandShape.LOW_SHELF)), Exciter(3_000f), 2f))
         val tuned = Tuning(7, 0.61f, 0.2f, 0.45f, 0.37f, rack, formantExact = true, vitality = 80)
         val page = BookPage("备注", "领夹麦", "宿舍", "c_12345678", listOf(BookShot("唱歌", "a", "小鲸", "WV1.码", 99L)))
         open().turn("改个人档案", "e1", page, listOf(PastTuning("a", "小鲸", tuned)))

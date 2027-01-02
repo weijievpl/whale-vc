@@ -16,7 +16,12 @@ import kotlinx.coroutines.flow.asStateFlow
 internal enum class RackSpot(
     /** 在「专业参数」里面；那张卡收起来的时候，撤销得挪到卡面上。 */
     val inExpert: Boolean = true,
-) { VOICE(inExpert = false), CUT, TONE, SOFTEN, SQUEEZE, ROOM }
+) {
+    VOICE(inExpert = false), CUT, TONE, SOFTEN, SQUEEZE, ROOM,
+
+    /** AI 加的那几样。 */
+    PRO,
+}
 
 internal data class RackUndo(val id: Int, val spot: RackSpot, val text: String)
 

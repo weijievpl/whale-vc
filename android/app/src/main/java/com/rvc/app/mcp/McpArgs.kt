@@ -42,8 +42,7 @@ internal class McpArgs private constructor(private val given: Map<*, *>, private
     }
 
     /** 收进 [range]、对齐到 [step]。 */
-    fun number(name: String, range: ClosedFloatingPointRange<Float>, step: Float): Float? = given[name]?.let {
-        val asked = (it as? Number)?.toDouble()?.takeIf(Double::isFinite) ?: throw bad("「$at$name」要写一个数")
+    fun number(name: String, range: ClosedFloatingPointRange<Float>, step: Float): Float? = figure(name)?.let { asked ->
         val low = range.start.plain()
         val high = range.endInclusive.plain()
         val grid = step.plain()
@@ -51,6 +50,15 @@ internal class McpArgs private constructor(private val given: Map<*, *>, private
         if (abs(used.plain() - asked) > grid * 1e-3) note(name, asked, used)
         used
     }
+
+    /** 只收进 [range]，不取整：从状态里看到的是多少，交回来还是多少。 */
+    fun exact(name: String, range: ClosedFloatingPointRange<Float>): Float? = figure(name)?.let { asked ->
+        val kept = asked.coerceIn(range.start.plain(), range.endInclusive.plain())
+        kept.toFloat().also { if (kept != asked) note(name, asked, it) }
+    }
+
+    private fun figure(name: String): Double? =
+        given[name]?.let { (it as? Number)?.toDouble()?.takeIf(Double::isFinite) ?: throw bad("「$at$name」要写一个数") }
 
     fun whole(name: String, range: IntRange): Int? = number(name, range.first.toFloat()..range.last.toFloat(), 1f)?.toInt()
 
@@ -65,8 +73,7 @@ internal class McpArgs private constructor(private val given: Map<*, *>, private
         list.mapIndexed { i, each -> McpArgs(each as? Map<*, *> ?: throw bad("「$at$name」的第 ${i + 1} 项要写成一组参数"), "$at$name[$i].", moved) }
     }
 
-    /** 机架自己还有规矩（相邻两段不能挨太近），最后用的和给的不一样也说一声。 */
-    fun note(name: String, asked: Number, used: Number) {
+    private fun note(name: String, asked: Number, used: Number) {
         moved += linkedMapOf("field" to "$at$name", "asked" to asked, "used" to used)
     }
 

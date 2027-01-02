@@ -87,6 +87,11 @@ class McpProfileTest {
         call("wv_rack_apply", """{"preset":"near","master":true}""")
         assertEquals("调机架", McpStudio.rollback(desk).past.say)
         assertEquals(was, phone.tuning)
+        // T-236：专业的那几样也一起退。
+        call("wv_rack_apply", """{"master":true,"eq":{"on":true,"bands":[{"hz":500,"gainDb":8}]},"exciter":{"mix":33},"compressor":{"kneeDb":1.5}}""")
+        assertNotNull(phone.tuning.rack.pro)
+        McpStudio.rollback(desk)
+        assertEquals(was, phone.tuning)
         // 动手的那个音色后来删掉了：说清楚，不崩。
         call("wv_tuning_set", """{"pitch":5}""")
         phone.shelf.removeAt(0)

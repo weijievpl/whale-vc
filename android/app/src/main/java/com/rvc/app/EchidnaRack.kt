@@ -1,6 +1,9 @@
 package com.rvc.app
 
 import com.rvc.app.nativeengine.RmsEnvelopeMix
+import com.rvc.app.rack.Band
+import com.rvc.app.rack.ProRack
+import com.rvc.app.rack.RackCodec
 
 /**
  * Native, allocation-free DSP rack.
@@ -240,7 +243,12 @@ object EchidnaRack {
         val compReleaseMs: Float = COMP_RELEASE_MS,
         /** 麦克风那一头的高通单独记（0 = 关）；null = 按旧规矩，从 [highpassHz] 里分一份。 */
         val captureHighpassHz: Float? = null,
+        /** T-236：机架页上没有的那几样；null = 没有，和以前一样。 */
+        val pro: ProRack? = null,
     ) {
+        /** 换掉了那五段的均衡；null = 用的就是 [eqHz]、[eqGains]、[eqQ] 那五段。 */
+        val proBands: List<Band>? get() = pro?.bands?.takeIf { it.isNotEmpty() }
+
         /** 麦克风那一头真正用的高通，0 = 关。 */
         val captureHz: Float
             get() = captureHighpassHz ?: if (highpassOn) minOf(highpassHz, PRE_HIGHPASS_MAX_HZ) else 0f
@@ -267,7 +275,7 @@ object EchidnaRack {
          */
         fun toPreJson(sampleRate: Int = 48000): String =
             copy(
-                eqOn = false, compOn = false, reverbOn = false, deesserOn = false,
+                eqOn = false, compOn = false, reverbOn = false, deesserOn = false, pro = null,
                 highpassOn = captureHz > 0f, highpassHz = if (captureHz > 0f) captureHz else minOf(highpassHz, EchidnaRack.PRE_HIGHPASS_MAX_HZ),
             ).toJson(sampleRate)
 
@@ -292,6 +300,7 @@ object EchidnaRack {
                 append("\"reverb_wet\":${reverbWetPercent / 100f},")
                 append("\"deesser\":{\"enabled\":$deesserOn,\"threshold_db\":$deesserThresholdDb,\"frequency_hz\":$deesserHz,\"max_cut_db\":$deesserMaxCutDb},")
                 captureHighpassHz?.let { append("\"capture_highpass_hz\":$it,") }
+                pro?.let { append("\"pro\":${it.toJson()},") }
                 append("\"sample_rate\":$sampleRate")
                 append('}')
             }
@@ -303,6 +312,7 @@ object EchidnaRack {
     const val GATE_RELEASE_MIN_MS = 5f
     const val GATE_RELEASE_MAX_MS = 2000f
     const val PREF_GATE_RELEASE = "rack_gate_rel"
+    private const val PREF_PRO = "rack_pro"
 
     /**
      * T-107 R1（Astra 规格 P2）：`rack_gate_rel` 的唯一解码口径。缺键 / 读不出 / 非有限值用 120 ms，
@@ -335,6 +345,7 @@ object EchidnaRack {
         edit.putFloat("rack_deess_hz", p.deesserHz).putFloat("rack_deess_cut", p.deesserMaxCutDb)
         edit.putFloat("rack_comp_att", p.compAttackMs).putFloat("rack_comp_rel", p.compReleaseMs)
         if (p.captureHighpassHz == null) edit.remove("rack_cap_hz") else edit.putFloat("rack_cap_hz", p.captureHighpassHz)
+        if (p.pro == null) edit.remove(PREF_PRO) else edit.putString(PREF_PRO, p.pro.toJson())
     }
 
     fun fromPreferences(prefs: android.content.SharedPreferences): Params = Params(
@@ -361,5 +372,6 @@ object EchidnaRack {
             compAttackMs = prefs.getFloat("rack_comp_att", COMP_ATTACK_MS),
             compReleaseMs = prefs.getFloat("rack_comp_rel", COMP_RELEASE_MS),
             captureHighpassHz = if (prefs.contains("rack_cap_hz")) prefs.getFloat("rack_cap_hz", 0f) else null,
+            pro = RackCodec.decodePro(prefs.getString(PREF_PRO, null)),
         )
 }

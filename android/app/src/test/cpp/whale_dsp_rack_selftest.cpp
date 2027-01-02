@@ -19,6 +19,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace {
@@ -80,7 +81,7 @@ public:
         highpass_ = detail::makeHighpass(config_.highpassHz, sampleRate_);
         gateThreshold_ = detail::dbToLinear(config_.gateThresholdDb);
         gateRelease_ = detail::smoothingCoefficient(config_.gateReleaseMs, sampleRate_);
-        for (std::size_t i = 0; i < whale_dsp::kMaxEqBands; ++i)
+        for (std::size_t i = 0; i < whale_dsp::kEqBands; ++i)
             equalizers_[i] = detail::makePeaking(config_.eqFrequencyHz[i], config_.eqGainDb[i], config_.eqQ[i], sampleRate_);
         deesserBand_ = detail::makeHighpass(config_.deesserFrequencyHz, sampleRate_);
         deesserApplyBand_ = detail::makeFirstOrderHighpass(config_.deesserFrequencyHz, sampleRate_);
@@ -99,7 +100,7 @@ public:
             if (config_.highpassEnabled)
                 sample = detail::runBiquad(sample, highpass_, state.highpass);
             if (config_.eqEnabled) {
-                for (std::size_t band = 0; band < whale_dsp::kMaxEqBands; ++band)
+                for (std::size_t band = 0; band < whale_dsp::kEqBands; ++band)
                     sample = detail::runBiquad(sample, equalizers_[band], state.eq[band]);
             }
             if (config_.gateEnabled) {
@@ -195,7 +196,7 @@ public:
 private:
     struct ChannelState {
         detail::BiquadState highpass{};
-        std::array<detail::BiquadState, whale_dsp::kMaxEqBands> eq{};
+        std::array<detail::BiquadState, whale_dsp::kEqBands> eq{};
         bool gateOpen = false;
         float gateEnvelope = 0.0f;
         float gateGain = 1.0f;
@@ -215,7 +216,7 @@ private:
     RackConfig config_{};
     std::vector<ChannelState> state_;
     detail::BiquadCoefficients highpass_{};
-    std::array<detail::BiquadCoefficients, whale_dsp::kMaxEqBands> equalizers_{};
+    std::array<detail::BiquadCoefficients, whale_dsp::kEqBands> equalizers_{};
     detail::BiquadCoefficients deesserBand_{};
     detail::BiquadCoefficients deesserApplyBand_{};
     std::array<std::size_t, whale_dsp::kReverbLines> reverbDelays_{};
@@ -368,6 +369,68 @@ void checkRejections() {
     require(detail::peakMagnitude(peaks.data(), 0) == 0.0f, "empty peak");
 }
 
+// ---------------------------------------------------------------- T-236：配置里多出来的那一节
+
+RackConfig parsed(const char* json) {
+    RackConfig config;
+    require(detail::parseConfig(json, std::strlen(json), &config), "the settings parse");
+    return config;
+}
+
+void checkProSettings() {
+    const RackConfig old = parsed(R"({"master_enabled":true,"eq":{"enabled":true,"bands":[{"freq_hz":100,"gain_db":2,"q":1}]}})");
+    require(old.proCount == 0 && !old.airEnabled && old.compressorKneeDb == 6.0f, "older settings keep the old rack");
+
+    const RackConfig full = parsed(R"({"master_enabled":true,"eq":{"enabled":true,"bands":[{"freq_hz":100,"gain_db":2,"q":1}]},
+        "compressor":{"enabled":true,"threshold_db":-20},
+        "pro":{"bands":[{"freq_hz":90,"gain_db":-3.5,"q":0.7,"type":"lowshelf"},{"freq_hz":2500,"gain_db":4,"q":2.5,"type":"peak"},
+                        {"freq_hz":9000,"gain_db":11,"q":0.5,"type":"highshelf"},{"freq_hz":500,"gain_db":1,"q":1}],
+               "exciter":{"enabled":true,"freq_hz":5500,"drive":40,"mix":25},"knee_db":9.5}})");
+    require(full.proCount == 4 && full.eqFrequencyHz[0] == 100.0f && full.eqFrequencyHz[1] == 400.0f, "the two equalizers do not mix");
+    require(full.proBands[0].shape == whale_dsp::BandShape::kLowShelf && full.proBands[0].frequencyHz == 90.0f &&
+            full.proBands[0].gainDb == -3.5f && full.proBands[0].q == 0.7f, "first band");
+    require(full.proBands[1].shape == whale_dsp::BandShape::kPeak && full.proBands[2].shape == whale_dsp::BandShape::kHighShelf &&
+            full.proBands[3].shape == whale_dsp::BandShape::kPeak, "a band without a type is a peak");
+    require(full.airEnabled && full.airFrequencyHz == 5500.0f && std::fabs(full.airDrive - 0.4f) < 1.0e-6f &&
+            std::fabs(full.airMix - 0.25f) < 1.0e-6f && full.compressorKneeDb == 9.5f && full.compressorThresholdDb == -20.0f, "exciter and knee");
+
+    std::string crowded = R"({"pro":{"bands":[)";
+    for (int i = 0; i < 14; ++i) crowded += std::string(i == 0 ? "" : ",") + R"({"freq_hz":1000,"gain_db":1,"q":1})";
+    require(parsed((crowded + "]}}").c_str()).proCount == whale_dsp::kMaxProBands, "ten bands at most");
+    for (const char* const broken : {R"({"pro":{"bands":[{"freq_hz":)", R"({"pro":{"bands":[{"type":"lowsh)", R"({"pro":{"exciter":{"mix":)", R"({"pro":)"})
+        parsed(broken);
+
+    // 五段、十段、有没有空气感来回换：一直有声音，也一直收得住；离谱的数收回范围里。
+    RackConfig wild = full;
+    wild.proBands[0] = {std::numeric_limits<float>::quiet_NaN(), 900.0f, 0.0f, whale_dsp::BandShape::kPeak};
+    wild.proCount = 99;
+    wild.airDrive = wild.airMix = 50.0f;
+    wild.compressorKneeDb = -3.0f;
+    for (const std::uint32_t channels : {1u, 2u}) {
+        const auto rack = std::make_unique<RackEngine>(kRate, channels, std::size_t{960}, full);
+        for (int turn = 0; turn < 40; ++turn) {
+            rack->updateConfiguration(turn % 4 == 0 ? configOf(63) : turn % 4 == 1 ? full : turn % 4 == 2 ? wild : configOf(kHighpass));
+            Samples audio = make(960 * channels, turn % 2 == 0 ? Kind::kSpeech : Kind::kBroken);
+            require(rack->process(audio.data(), audio.data(), 960) == whale_dsp::kStatusOk, "block accepted");
+            for (const float v : audio) require(std::isfinite(v) && std::fabs(v) <= 1.0f, "finite and limited");
+        }
+    }
+
+    // 空气感关了再开，从安静里开始：上一次留在滤波器里的那一点不会冒出来。
+    RackConfig air;
+    air.airEnabled = true;
+    const auto rack = std::make_unique<RackEngine>(kRate, 1u, std::size_t{960}, air);
+    Samples noise = make(960, Kind::kNoise);
+    const Samples before = noise;
+    rack->process(noise.data(), noise.data(), 960);
+    require(!same(noise, before), "the exciter does something");
+    rack->updateConfiguration(RackConfig{});
+    rack->updateConfiguration(air);
+    Samples silence(960, 0.0f);
+    rack->process(silence.data(), silence.data(), 960);
+    require(same(silence, Samples(960, 0.0f)), "nothing is left from before");
+}
+
 // ---------------------------------------------------------------- 耗时
 
 template <typename Rack>
@@ -414,6 +477,7 @@ int main(int argc, char** argv) {
         for (const Kind kind : kKinds) checkStream(modules, kind, 2);
     checkThresholdEdges();
     checkRejections();
+    checkProSettings();
     std::printf("rack selftest OK: %d checks\n", checks);
     return 0;
 }

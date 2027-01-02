@@ -4,6 +4,7 @@
  */
 package com.rvc.app
 
+import com.rvc.app.rack.RackCodec
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -25,6 +26,7 @@ internal object ClearVoice {
         .put("deessHz", p.deesserHz.toDouble()).put("deessCut", p.deesserMaxCutDb.toDouble())
         .put("attackMs", p.compAttackMs.toDouble()).put("releaseMs", p.compReleaseMs.toDouble())
         .also { o -> p.captureHighpassHz?.let { o.put("capHz", it.toDouble()) } }
+        .also { o -> p.pro?.let { o.put("pro", it.toJson()) } }
         .toString()
 
     private fun numbers(values: List<Float>) = JSONArray().also { a -> values.forEach { a.put(it.toDouble()) } }
@@ -50,6 +52,7 @@ internal object ClearVoice {
             deesserHz = number("deessHz"), deesserMaxCutDb = number("deessCut"),
             compAttackMs = number("attackMs"), compReleaseMs = number("releaseMs"),
             captureHighpassHz = if (o.has("capHz")) number("capHz") else null,
+            pro = if (o.has("pro")) requireNotNull(RackCodec.decodePro(o.getString("pro"))) else null,
         )
     }.getOrNull()
 }

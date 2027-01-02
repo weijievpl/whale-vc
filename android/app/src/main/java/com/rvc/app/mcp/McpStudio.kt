@@ -165,7 +165,6 @@ internal object McpStudio {
         val now = picked.tuning
         val voice = picked.role.voice
         val reach = picked.role.reach
-        rack?.squeezed(now.rack, args)
         val face = linkedMapOf(
             "voice" to McpFaces.voice(voice), "tuning" to McpFaces.tuning(now, VitalityLook(now.vitality ?: 0)), "rackName" to McpFaces.rackName(now.rack), "rack" to McpFaces.rack(now.rack),
         )
@@ -174,6 +173,7 @@ internal object McpStudio {
             "这个音色没有索引文件，音色度和辅音保护对它不起作用".takeIf { !reach.indexed && tuning != null },
             "还没在手机上录过自己的音高，免夹嗓不起作用".takeIf { reach.pitched && !reach.profiled && (now.vitality ?: 0) > 0 },
             "机架总开关关着，这一遍没有经过机架".takeIf { !now.rack.masterEnabled },
+            rack?.unheard(now.rack),
         )
         return room.bench.start(voice.name) { job ->
             // 刚才到现在之间急停过、断开过、用户自己点了开始的，也不开始。

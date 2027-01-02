@@ -17,10 +17,14 @@ import com.rvc.app.nativeengine.F0Core
 import com.rvc.app.nativeengine.LiveVoiceParams
 import com.rvc.app.nativeengine.VoiceParamDefaults
 import com.rvc.app.rack.AirTouch
-import com.rvc.app.rack.EqLimits
+import com.rvc.app.rack.BandShape
+import com.rvc.app.rack.Exciter
+import com.rvc.app.rack.ProLimits
+import com.rvc.app.rack.ProRack
 import com.rvc.app.rack.RackKnob
 import com.rvc.app.rack.RackKnobs
 import com.rvc.app.rack.RackPreset
+import com.rvc.app.rack.bands
 
 /** 手机上的东西写成回答里的样子。调音和机架写出来的字段，原样就能再交给改它们的工具。 */
 internal object McpFaces {
@@ -36,6 +40,7 @@ internal object McpFaces {
     val scenes: Map<String, EchidnaRackPresets.Preset> = EchidnaRackPresets.all
         .filter { it.id != EchidnaRackPresets.Id.BYPASS && it.id != EchidnaRackPresets.Id.CLEAR }.associateBy { it.id.name.lowercase() }
     val cores: Map<String, F0Core> = F0Core.entries.associateBy { it.key }
+    val shapes: Map<String, BandShape> = BandShape.entries.associateBy { it.key }
 
     fun engine(mode: EngineMode): String = when (mode) {
         EngineMode.OFF, EngineMode.BYPASS -> OFF
@@ -77,18 +82,21 @@ internal object McpFaces {
 
     fun rack(live: EchidnaRack.Params): Map<String, Any?> {
         val p = live.split()
+        val air = p.pro?.exciter
         return linkedMapOf(
             "master" to p.masterEnabled,
             "highpass" to linkedMapOf("on" to p.highpassOn, "hz" to p.highpassHz.coerceIn(RackKnobs.HIGHPASS.range)),
             "eq" to linkedMapOf(
                 "on" to p.eqOn,
-                "bands" to p.eqHz.indices.map { linkedMapOf("band" to it + 1, "hz" to p.eqHz[it], "gainDb" to p.eqGains[it], "q" to p.eqQ[it]) },
+                // 不写是第几段：整份交回来就是整套换成这几段，不会和当时机架上的混在一起。
+                "bands" to p.bands().map { linkedMapOf("hz" to it.hz, "gainDb" to it.gainDb, "q" to it.q, "type" to it.shape.key) },
             ),
             "deesser" to linkedMapOf("on" to p.deesserOn, "hz" to p.deesserHz, "thresholdDb" to p.deesserThresholdDb, "maxCutDb" to p.deesserMaxCutDb),
             "compressor" to linkedMapOf(
                 "on" to p.compOn, "thresholdDb" to p.compThresholdDb, "ratio" to p.compRatio, "attackMs" to p.compAttackMs,
-                "releaseMs" to p.compReleaseMs, "makeupDb" to p.compMakeupDb,
+                "releaseMs" to p.compReleaseMs, "makeupDb" to p.compMakeupDb, "kneeDb" to (p.pro?.kneeDb ?: ProRack.KNEE_DB),
             ),
+            "exciter" to (air ?: Exciter()).let { linkedMapOf("on" to (air != null), "freqHz" to it.hz, "drive" to it.drive, "mix" to it.mix) },
             "reverb" to linkedMapOf("on" to p.reverbOn, "wetPercent" to p.reverbWetPercent),
             "gate" to linkedMapOf("on" to p.gateOn, "thresholdDb" to p.gateThresholdDb),
             "micLowCut" to linkedMapOf("on" to (p.captureHz > 0f), "hz" to (if (p.captureHz > 0f) p.captureHz else EchidnaRack.PRE_HIGHPASS_MAX_HZ)),
@@ -133,26 +141,25 @@ internal object McpFaces {
         ),
     )
 
-    private val eqAbout = EqLimits.HZ.mapIndexed { i, hz -> "${i + 1}: ${hz.start.toInt()}–${hz.endInclusive.toInt()}" }.joinToString("，")
     val rackFields: Array<Pair<String, Map<String, Any?>>> = arrayOf(
         "master" to McpSchema.flag("机架总开关。关着时别的都听不到"),
         "preset" to McpSchema.word(presets.keys, presets.entries.joinToString("，", "先换成这一套，再照别的参数改：") { "${it.key} ${it.value.title}" }),
         "scene" to McpSchema.word(scenes.keys, scenes.entries.joinToString("，", "场景会连音调、音色度这些一起改，还需要 voice.write：") { "${it.key} ${it.value.title}" }),
-        "air" to McpSchema.word(airs.keys, airs.entries.joinToString("，", "空气感：") { "${it.key} ${it.value.title}" }),
+        "air" to McpSchema.word(airs.keys, airs.entries.joinToString("，", "空气感，动的是五段均衡的第五段和去齿音；均衡换成过别的几段的话，先回到五段：") { "${it.key} ${it.value.title}" }),
         "highpass" to McpSchema.table("on" to McpSchema.flag("开关"), "hz" to RackKnobs.HIGHPASS.field(), about = "变声后切掉低频"),
         "eq" to McpSchema.table(
             "on" to McpSchema.flag("开关"),
             "bands" to McpSchema.list(
                 McpSchema.table(
-                    "band" to McpSchema.whole(1..EqLimits.HZ.size, "第几段"),
-                    "hz" to McpSchema.number(EqLimits.HZ.first().start..EqLimits.HZ.last().endInclusive, "中心频率 Hz，每段的范围：$eqAbout"),
-                    "gainDb" to McpSchema.number(-EqLimits.GAIN_DB..EqLimits.GAIN_DB, "增益 dB"),
-                    "q" to McpSchema.number(EqLimits.Q_MIN..EqLimits.Q_MAX, "窄度 Q"),
-                    need = listOf("band"),
+                    "band" to McpSchema.whole(1..ProLimits.BANDS, "改现在的第几段，从 1 数。比现有的多一段就是加一段"),
+                    "hz" to McpSchema.number(ProLimits.HZ, "频率 Hz：peak 是中心，搁架是抬到一半的地方。新的一段必须写"),
+                    "gainDb" to McpSchema.number(ProLimits.GAIN_DB, "增益 dB，新的一段不写是 0"),
+                    "q" to McpSchema.number(ProLimits.Q, "窄度 Q，新的一段不写是 0.9。搁架超过 0.7 拐弯处会鼓起来"),
+                    "type" to McpSchema.word(shapes.keys, "peak 峰，lowshelf 低处整片，highshelf 高处整片。新的一段不写是 peak"),
                 ),
-                "只写要改的那几段", EqLimits.HZ.size,
+                "每段都写 band 是只改那几段；都不写 band 是整套换成这几段", ProLimits.BANDS, least = 1,
             ),
-            about = "变声后的五段均衡",
+            about = "变声后的均衡，平时五段，最多十段。抬得太多会自动让出余量。手机页面上只拖得动五段、±6 dB 以内的，超出的在那里只能看",
         ),
         "deesser" to McpSchema.table(
             "on" to McpSchema.flag("开关"), "hz" to RackKnobs.SOFTEN_HZ.field(), "thresholdDb" to RackKnobs.SOFTEN_AT.field(), "maxCutDb" to RackKnobs.SOFTEN_MOST.field(),
@@ -161,7 +168,15 @@ internal object McpFaces {
         "compressor" to McpSchema.table(
             "on" to McpSchema.flag("开关"), "thresholdDb" to RackKnobs.SQUEEZE_AT.field(), "ratio" to RackKnobs.SQUEEZE_RATIO.field(),
             "attackMs" to RackKnobs.SQUEEZE_ATTACK.field(), "releaseMs" to RackKnobs.SQUEEZE_RELEASE.field(), "makeupDb" to RackKnobs.SQUEEZE_LIFT.field(),
+            "kneeDb" to McpSchema.number(ProLimits.KNEE_DB, "拐弯有多软，dB。平时 6，0 是硬拐弯"),
             about = "压缩：音量更稳",
+        ),
+        "exciter" to McpSchema.table(
+            "on" to McpSchema.flag("开关。写了下面的数、没写关，就是打开"),
+            "freqHz" to McpSchema.number(ProLimits.AIR_HZ, "从哪里往上加，Hz"),
+            "drive" to McpSchema.number(ProLimits.DRIVE, "推多狠，%"),
+            "mix" to McpSchema.number(ProLimits.MIX, "混回去多少，%"),
+            about = "谐波激励：给高处添一点新的泛音，适合发闷、缺气的音色",
         ),
         "reverb" to McpSchema.table("on" to McpSchema.flag("开关"), "wetPercent" to RackKnobs.ROOM.field(), about = "混响"),
         "gate" to McpSchema.table("on" to McpSchema.flag("开关"), "thresholdDb" to RackKnobs.GATE.field(), about = "噪声门，在麦克风那一头，所有音色共用"),

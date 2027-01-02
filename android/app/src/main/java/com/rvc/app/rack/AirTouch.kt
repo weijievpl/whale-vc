@@ -26,13 +26,14 @@ internal enum class AirTouch(
     OPEN("通透空气感", "最高的一截打开，不再像隔着一层", Band(12_000f, 4f, 0.60f), -33f, 10f),
     ;
 
-    /** 换到这一档。点两次和点一次一样，从哪一档换过来也一样。 */
+    /** 换到这一档。点两次和点一次一样，从哪一档换过来也一样。它动的是页面上的第五段，均衡被整个换掉过的话先回到五段。 */
     fun on(live: EchidnaRack.Params): EchidnaRack.Params {
         val top = EchidnaRack.EQ_HZ.lastIndex
-        // 均衡本来关着的话，前四段写着的数现在听不见，别因为开了空气感就冒出来。
-        val rest = live.split().copy(
+        // 均衡本来关着、或者被换掉过的话，前四段写着的数现在听不见，别因为开了空气感就冒出来。
+        val heard = live.eqOn && live.proBands == null
+        val rest = live.split().fiveBands().copy(
             masterEnabled = true, eqOn = true,
-            eqGains = List(top + 1) { if (it < top && live.eqOn) live.eqGains[it] else 0f },
+            eqGains = List(top + 1) { if (it < top && heard) live.eqGains[it] else 0f },
         )
         val room = (RackHeadroom.FREE_DB - RackHeadroom.boostDb(rest)).coerceAtLeast(0f)
         // 余量不够时两档按比例一起少提，不会挤成一样。

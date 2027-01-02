@@ -74,6 +74,7 @@ import com.rvc.app.rack.RackKnob
 import com.rvc.app.rack.RackKnobs
 import com.rvc.app.rack.RackSpot
 import com.rvc.app.rack.RackView
+import com.rvc.app.rack.bands
 import com.rvc.app.ui.design.PressRebound
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
@@ -238,6 +239,7 @@ private fun RackExpertModules(view: State<RackView>, settled: State<EchidnaRack.
     ) { KnobRow(RackKnobs.MIC_LOW_CUT, view, hand) }
     RackDivider()
     StageNote("变声以后，跟着这个音色走")
+    ProNote(view, hand)
     GlassModuleSection(
         kind = "hpf",
         title = "高通滤波",
@@ -252,22 +254,26 @@ private fun RackExpertModules(view: State<RackView>, settled: State<EchidnaRack.
         RackGroupFoot(view, hand, RackSpot.CUT, "高通", RackKnobs::plainCut)
     }
     RackDivider()
+    val drawn = p.proBands != null
     GlassModuleSection(
         kind = "eq",
         title = "均衡器",
-        sub = "按住圆点拖：左右是频率，上下是高低",
-        summary = { "5 段" },
+        sub = if (drawn) "AI 调的曲线，这里只能看" else "按住圆点拖：左右是频率，上下是高低",
+        summary = { "${live().bands().size} 段" },
         on = p.eqOn,
         enabled = p.masterEnabled,
         onToggle = { on -> hand.edit { it.copy(eqOn = on) } },
     ) {
         EqCanvas(view, settled, hand, band) { band = it }
-        BandReading { EqWords.reading(band, live()) }
-        Text("滤波响应，不含动态与自动补偿。双击一个圆点，那一段就复位", fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
-        KnobRow(remember(band) { RackKnobs.bandHz(band) }, view, hand)
-        KnobRow(remember(band) { RackKnobs.bandGain(band) }, view, hand)
-        KnobRow(remember(band) { RackKnobs.bandQ(band) }, view, hand, nudge = true)
-        RackGroupFoot(view, hand, RackSpot.TONE, "均衡", RackKnobs::plainTone)
+        if (drawn) Text("滤波响应，不含动态与自动补偿。点上面的「去掉」，就回到原来的五段", fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+        else {
+            BandReading { EqWords.reading(band, live()) }
+            Text("滤波响应，不含动态与自动补偿。双击一个圆点，那一段就复位", fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+            KnobRow(remember(band) { RackKnobs.bandHz(band) }, view, hand)
+            KnobRow(remember(band) { RackKnobs.bandGain(band) }, view, hand)
+            KnobRow(remember(band) { RackKnobs.bandQ(band) }, view, hand, nudge = true)
+            RackGroupFoot(view, hand, RackSpot.TONE, "均衡", RackKnobs::plainTone)
+        }
     }
     RackDivider()
     // 【声学 B2】去齿音：只压高处的齿音带，作用在变声后的声音上。

@@ -6,7 +6,8 @@
 
 // T-205：人声后级，跑在播放线程上。处理的是已经变完声的那一路，伴奏、音效、环境音都不进来。
 //
-// 链路：余量 → 高通 → 五段均衡 → 去齿音 → 压缩 → 空间 → 与干声混合 → 共同保护（不超过 -1 dBFS）。
+// 链路：余量 → 高通 → 均衡（机架页五段；T-236 专业十段）→ 去齿音 → 压缩 → 空气感 → 空间 → 与干声混合
+//       → 共同保护（不超过 -1 dBFS）。
 //
 // 三条线程各管各的：
 //   控制线程  design() 算好整套系数，publish() 交进三槽池；compare() / shed() 各写一个原子数；
@@ -49,9 +50,6 @@ inline constexpr double kMatchFloorPower = 1.0e-5;
 inline constexpr float kMatchMaxCutDb = 6.0f;
 inline constexpr float kMatchToleranceDb = 1.0f;
 
-/** 手调的正增益加补偿超过这么多，先把多出来的让掉。 */
-inline constexpr double kHeadroomDb = 6.0;
-
 // ---------------------------------------------------------------- 参数
 
 /** 控制线程送来的一串数，次序与 Kotlin 的 RackStage 一致。开关写 0 / 1。 */
@@ -64,7 +62,7 @@ enum Value : std::size_t {
     kSpaceOn,
     kHighpassHz,
     kBands,  // 五段，每段：频率、增益、Q
-    kDeesserHz = kBands + 3 * kMaxEqBands,
+    kDeesserHz = kBands + 3 * kEqBands,
     kDeesserThresholdDb,
     kDeesserMaxCutDb,
     kCompressorThresholdDb,
@@ -73,11 +71,20 @@ enum Value : std::size_t {
     kCompressorReleaseMs,
     kCompressorMakeupDb,
     kSpaceWet,  // 0..0.5
-    kValueCount,
+    // T-236：机架页上没有的那几样，接在后面。
+    kCompressorKneeDb,
+    kAirOn,
+    kAirHz,
+    kAirDrive,  // 0..1
+    kAirMix,    // 0..0.5
+    kProCount,  // 0 = 用上面那五段
+    kProBands,  // 十段，每段：频率、增益、Q、样子；没用到的也要是合法的数
+    kValueCount = kProBands + 4 * kMaxProBands,
 };
 
-/** 高通 1 节 + 均衡 5 节 + 去齿音的检测与分频各 1 节。 */
-inline constexpr std::size_t kEqualizerSections = 1 + kMaxEqBands;
+/** 高通 1 节 + 均衡最多 10 节 + 去齿音的检测与分频各 1 节。多数人只有五段，那时后五节不跑。 */
+inline constexpr std::size_t kOrdinarySections = 1 + kEqBands;
+inline constexpr std::size_t kEqualizerSections = 1 + kMaxProBands;
 inline constexpr std::size_t kDetect = kEqualizerSections;
 inline constexpr std::size_t kSplit = kDetect + 1;
 inline constexpr std::size_t kSections = kSplit + 1;
@@ -92,13 +99,17 @@ struct Knobs {
     float compressorThresholdDb = -24.0f;
     float compressorSlope = 0.0f;
     float compressorMakeupDb = 0.0f;
+    float compressorKneeDb = 6.0f;
 };
 
 /** 一份算好的参数，固定大小，按值拷贝。 */
 struct Program {
     bool enabled = false;
     Sections sections{};
+    /** 均衡用到了第五段以后。 */
+    bool wide = false;
     Knobs knobs{};
+    detail::AirKnobs air{};
     float compressorAttack = 0.0f;
     float compressorRelease = 0.0f;
     float wet = 0.0f;
@@ -109,36 +120,19 @@ struct Program {
 
 namespace design_math {
 
-inline constexpr double kPi = 3.14159265358979323846;
+using detail::kPi;
 
-inline detail::BiquadCoefficients narrow(double b0, double b1, double b2, double a1, double a2) {
-    return {static_cast<float>(b0), static_cast<float>(b1), static_cast<float>(b2),
-            static_cast<float>(a1), static_cast<float>(a2)};
-}
-
-inline detail::BiquadCoefficients highpass(double hz) {
-    const double w = 2.0 * kPi * hz / static_cast<double>(kSampleRate);
-    const double cosine = std::cos(w);
-    const double alpha = std::sin(w) / std::sqrt(2.0);
-    const double a0 = 1.0 + alpha;
-    return narrow((1.0 + cosine) * 0.5 / a0, -(1.0 + cosine) / a0, (1.0 + cosine) * 0.5 / a0,
-                  -2.0 * cosine / a0, (1.0 - alpha) / a0);
-}
+inline detail::BiquadCoefficients highpass(double hz) { return detail::designHighpass(hz, static_cast<double>(kSampleRate)); }
 
 inline detail::BiquadCoefficients firstOrderHighpass(double hz) {
     const double k = std::tan(kPi * hz / static_cast<double>(kSampleRate));
     const double norm = 1.0 / (1.0 + k);
-    return narrow(norm, -norm, 0.0, (k - 1.0) * norm, 0.0);
+    return detail::narrow(norm, -norm, 0.0, (k - 1.0) * norm, 0.0);
 }
 
-inline detail::BiquadCoefficients peaking(double hz, double gainDb, double q) {
-    const double w = 2.0 * kPi * hz / static_cast<double>(kSampleRate);
-    const double cosine = std::cos(w);
-    const double alpha = std::sin(w) / (2.0 * q);
-    const double amplitude = std::pow(10.0, gainDb / 40.0);
-    const double a0 = 1.0 + alpha / amplitude;
-    return narrow((1.0 + alpha * amplitude) / a0, -2.0 * cosine / a0, (1.0 - alpha * amplitude) / a0,
-                  -2.0 * cosine / a0, (1.0 - alpha / amplitude) / a0);
+inline detail::BiquadCoefficients equalizer(BandShape shape, float hz, float gainDb, float q) {
+    return detail::designBand(shape, static_cast<double>(hz), static_cast<double>(gainDb), static_cast<double>(q),
+                              static_cast<double>(kSampleRate));
 }
 
 inline float smoothing(double milliseconds) {
@@ -157,19 +151,23 @@ inline bool within(float value, float low, float high) { return value >= low && 
 inline bool design(const float* v, std::size_t count, Program* out) {
     using namespace design_math;
     if (v == nullptr || out == nullptr || count != kValueCount) return false;
-    for (const Value flag : {kEnabled, kHighpassOn, kEqualizerOn, kDeesserOn, kCompressorOn, kSpaceOn})
+    for (const Value flag : {kEnabled, kHighpassOn, kEqualizerOn, kDeesserOn, kCompressorOn, kSpaceOn, kAirOn})
         if (v[flag] != 0.0f && v[flag] != 1.0f) return false;
     constexpr float kTopHz = 0.45f * kSampleRate;
     if (!within(v[kHighpassHz], 10.0f, 2000.0f)) return false;
-    for (std::size_t band = 0; band < kMaxEqBands; ++band) {
-        const float* const b = v + kBands + 3 * band;
+    for (std::size_t band = 0; band < kEqBands + kMaxProBands; ++band) {
+        const bool pro = band >= kEqBands;
+        const float* const b = pro ? v + kProBands + 4 * (band - kEqBands) : v + kBands + 3 * band;
         if (!within(b[0], 10.0f, kTopHz) || !within(b[1], -24.0f, 24.0f) || !within(b[2], 0.1f, 10.0f)) return false;
+        if (pro && b[3] != 0.0f && b[3] != 1.0f && b[3] != 2.0f) return false;
     }
     if (!within(v[kDeesserHz], 2000.0f, 12000.0f) || !within(v[kDeesserThresholdDb], -60.0f, 0.0f) ||
         !within(v[kDeesserMaxCutDb], 0.0f, 24.0f) || !within(v[kCompressorThresholdDb], -60.0f, 0.0f) ||
         !within(v[kCompressorRatio], 1.0f, 20.0f) || !within(v[kCompressorAttackMs], 1.0f, 500.0f) ||
         !within(v[kCompressorReleaseMs], 1.0f, 5000.0f) || !within(v[kCompressorMakeupDb], -24.0f, 24.0f) ||
-        !within(v[kSpaceWet], 0.0f, 0.5f))
+        !within(v[kSpaceWet], 0.0f, 0.5f) || !within(v[kCompressorKneeDb], 0.0f, 24.0f) ||
+        !within(v[kAirHz], 1000.0f, 16000.0f) || !within(v[kAirDrive], 0.0f, 1.0f) || !within(v[kAirMix], 0.0f, 0.5f) ||
+        !within(v[kProCount], 0.0f, static_cast<float>(kMaxProBands)) || v[kProCount] != std::floor(v[kProCount]))
         return false;
 
     Program p;
@@ -177,12 +175,16 @@ inline bool design(const float* v, std::size_t count, Program* out) {
     double boostDb = 0.0;
     if (v[kHighpassOn] != 0.0f) p.sections[0] = highpass(static_cast<double>(v[kHighpassHz]));
     if (v[kEqualizerOn] != 0.0f) {
-        for (std::size_t band = 0; band < kMaxEqBands; ++band) {
-            const float* const b = v + kBands + 3 * band;
+        const std::size_t pro = static_cast<std::size_t>(v[kProCount]);
+        for (std::size_t band = 0; band < (pro > 0 ? pro : kEqBands); ++band) {
+            const float* const b = pro > 0 ? v + kProBands + 4 * band : v + kBands + 3 * band;
             if (b[1] == 0.0f) continue;
-            p.sections[1 + band] = peaking(static_cast<double>(b[0]), static_cast<double>(b[1]), static_cast<double>(b[2]));
+            p.sections[1 + band] = equalizer(pro > 0 ? static_cast<BandShape>(static_cast<std::uint8_t>(b[3])) : BandShape::kPeak, b[0], b[1], b[2]);
             boostDb += std::max(0.0, static_cast<double>(b[1]));
         }
+        // 五段照旧把正增益加起来算。十段常常叠在一处，也可能一抬一压抵消掉：看真正抬得最高的地方。
+        if (pro > 0) boostDb = detail::highestBoostDb(&p.sections[1], pro, static_cast<double>(kSampleRate));
+        p.wide = pro > kEqBands;
     }
     p.sections[kDetect] = highpass(static_cast<double>(v[kDeesserHz]));
     p.sections[kSplit] = firstOrderHighpass(static_cast<double>(v[kDeesserHz]));
@@ -193,13 +195,15 @@ inline bool design(const float* v, std::size_t count, Program* out) {
     p.knobs.compressorThresholdDb = v[kCompressorThresholdDb];
     p.knobs.compressorSlope = 1.0f / v[kCompressorRatio] - 1.0f;
     p.knobs.compressorMakeupDb = v[kCompressorMakeupDb];
+    p.knobs.compressorKneeDb = v[kCompressorKneeDb];
     if (v[kCompressorOn] != 0.0f) boostDb += std::max(0.0, static_cast<double>(v[kCompressorMakeupDb]));
     p.compressorAttack = smoothing(static_cast<double>(v[kCompressorAttackMs]));
     p.compressorRelease = smoothing(static_cast<double>(v[kCompressorReleaseMs]));
+    p.air = detail::designAir(v[kAirOn] != 0.0f, static_cast<double>(v[kAirHz]), v[kAirDrive], v[kAirMix], static_cast<double>(kSampleRate));
     p.wet = v[kSpaceOn] != 0.0f ? v[kSpaceWet] : 0.0f;
     // 多出来的提升在进第一节滤波器之前就让掉，后面每一级看到的都是让过之后的电平。
-    if (boostDb > kHeadroomDb) {
-        const float trim = static_cast<float>(std::pow(10.0, (kHeadroomDb - boostDb) / 20.0));
+    if (boostDb > detail::kHeadroomDb) {
+        const float trim = static_cast<float>(detail::headroomTrim(boostDb));
         p.sections[0].b0 *= trim;
         p.sections[0].b1 *= trim;
         p.sections[0].b2 *= trim;
@@ -545,7 +549,6 @@ private:
         std::array<detail::BiquadState, kSections> state{};
     };
     using Span = std::array<float, kSpan>;
-    static constexpr float kKneeDb = 6.0f;
 
     template <std::size_t N>
     static void fillCurve(std::array<float, N>& curve) {
@@ -618,8 +621,10 @@ private:
             } else {
                 // 新的一套先把刚过去的 10 毫秒走一遍，再和旧的那套一起往前走、慢慢换过去。
                 incomingFront_ = Front{};
-                filter(target_.sections, incomingFront_, history_.data(), voice2_.data(), band2_.data(), high2_.data(), kSpan);
+                filter(target_, incomingFront_, history_.data(), voice2_.data(), band2_.data(), high2_.data(), kSpan);
             }
+            airKept_ = detail::sameAir(program_.air, target_.air);
+            airNext_ = detail::AirState{};
             if (newVoice) space_.flush();
             space_.aim(target_.wet);
         } else {
@@ -654,6 +659,7 @@ private:
             knobsFrom_.compressorThresholdDb = to.compressorThresholdDb;
             knobsFrom_.compressorSlope = to.compressorSlope;
             knobsFrom_.compressorMakeupDb = to.compressorMakeupDb;
+            knobsFrom_.compressorKneeDb = to.compressorKneeDb;
             compressorEnvelope_ = 0.0f;
             compressorGain_ = 1.0f;
         }
@@ -672,10 +678,12 @@ private:
         deesserGain_ = 1.0f;
         compressorEnvelope_ = 0.0f;
         compressorGain_ = 1.0f;
+        air_ = detail::AirState{};
         space_.reset(program_.wet, !fresh_);
         if (fresh_) return;
-        filter(program_.sections, front_, history_.data(), voice_.data(), band_.data(), high_.data(), kSpan);
+        filter(program_, front_, history_.data(), voice_.data(), band_.data(), high_.data(), kSpan);
         shape(kSpan);
+        brighten(kSpan);
     }
 
     void forget() {
@@ -748,9 +756,9 @@ private:
 
     /** dry_ → voice_。 */
     void polish(std::size_t count) {
-        filter(program_.sections, front_, dry_.data(), voice_.data(), band_.data(), high_.data(), count);
+        filter(program_, front_, dry_.data(), voice_.data(), band_.data(), high_.data(), count);
         if (fading_) {
-            filter(target_.sections, incomingFront_, dry_.data(), voice2_.data(), band2_.data(), high2_.data(), count);
+            filter(target_, incomingFront_, dry_.data(), voice2_.data(), band2_.data(), high2_.data(), count);
             for (std::size_t i = 0; i < count; ++i) {
                 const float w = parameterCurve_[fadeAt_ + i];
                 voice_[i] = (1.0f - w) * voice_[i] + w * voice2_[i];
@@ -759,12 +767,14 @@ private:
             }
         }
         shape(count);
+        brighten(count);
         space_.run(voice_.data(), count);
         if (fading_) {
             fadeAt_ += count;
             if (fadeAt_ == kParameterFade) {
                 program_ = target_;
                 front_ = incomingFront_;
+                if (!airKept_) air_ = airNext_;
                 knobs_ = program_.knobs;
                 fading_ = false;
             }
@@ -772,13 +782,20 @@ private:
     }
 
     /** 高通、均衡、去齿音的检测与分频，一个循环走完；系数与历史先取到局部，编译器才敢留在寄存器里。 */
-    static void filter(const Sections& sections, Front& front, const float* in,
+    static void filter(const Program& program, Front& front, const float* in,
                        float* voice, float* band, float* high, std::size_t count) {
+        if (program.wide) filterThrough<kEqualizerSections>(program.sections, front, in, voice, band, high, count);
+        else filterThrough<kOrdinarySections>(program.sections, front, in, voice, band, high, count);
+    }
+
+    template <std::size_t N>
+    static void filterThrough(const Sections& sections, Front& front, const float* in,
+                              float* voice, float* band, float* high, std::size_t count) {
         const Sections c = sections;
         std::array<detail::BiquadState, kSections> s = front.state;
         for (std::size_t i = 0; i < count; ++i) {
             float sample = in[i];
-            for (std::size_t k = 0; k < kEqualizerSections; ++k) sample = detail::runBiquad(sample, c[k], s[k]);
+            for (std::size_t k = 0; k < N; ++k) sample = detail::runBiquad(sample, c[k], s[k]);
             voice[i] = sample;
             band[i] = detail::runBiquad(sample, c[kDetect], s[kDetect]);
             high[i] = detail::runBiquad(sample, c[kSplit], s[kSplit]);
@@ -803,6 +820,7 @@ private:
                 k.compressorThresholdDb = between(from.compressorThresholdDb, to.compressorThresholdDb);
                 k.compressorSlope = between(from.compressorSlope, to.compressorSlope);
                 k.compressorMakeupDb = between(from.compressorMakeupDb, to.compressorMakeupDb);
+                k.compressorKneeDb = between(from.compressorKneeDb, to.compressorKneeDb);
                 return k;
             };
             if (from.deesserAmount > 0.0f || to.deesserAmount > 0.0f) softenSibilance(count, moving, 0.0f);
@@ -815,7 +833,7 @@ private:
             if (still.deesserAmount > 0.0f)
                 softenSibilance(count, constant, detail::dbToLinear(still.deesserThresholdDb) * kMargin);
             if (still.compressorAmount > 0.0f)
-                compress(count, constant, program_, detail::dbToLinear(still.compressorThresholdDb - 0.5f * kKneeDb) * kMargin,
+                compress(count, constant, program_, detail::dbToLinear(still.compressorThresholdDb - 0.5f * still.compressorKneeDb) * kMargin,
                          detail::dbToLinear(still.compressorMakeupDb));
         }
     }
@@ -867,12 +885,13 @@ private:
             float target = rest;
             if (envelope >= quiet) {
                 const float over = decibels(envelope) - k.compressorThresholdDb;
+                const float half = 0.5f * k.compressorKneeDb;
                 float reduction = 0.0f;
-                if (over >= 0.5f * kKneeDb) {
+                if (over >= half) {
                     reduction = over * k.compressorSlope;
-                } else if (over > -0.5f * kKneeDb) {
-                    const float knee = over + 0.5f * kKneeDb;
-                    reduction = k.compressorSlope * knee * knee / (2.0f * kKneeDb);
+                } else if (over > -half) {
+                    const float knee = over + half;
+                    reduction = k.compressorSlope * knee * knee / (2.0f * k.compressorKneeDb);
                 }
                 deepest = std::min(deepest, reduction);
                 target = detail::dbToLinear(k.compressorMakeupDb + reduction);
@@ -883,6 +902,29 @@ private:
         compressorEnvelope_ = envelope;
         compressorGain_ = gain;
         compression_ = std::min(compression_, deepest);
+    }
+
+    /** 空气感。换参数时新旧两套都听同一路声音，按同一条曲线换过去；没开就一个样本也不碰。 */
+    void brighten(std::size_t count) {
+        const detail::AirKnobs now = program_.air;
+        detail::AirState state = air_;
+        if (!fading_ || airKept_) {
+            if (!(now.mix > 0.0f)) return;
+            for (std::size_t i = 0; i < count; ++i) voice_[i] += detail::runAir(voice_[i], now, state);
+            air_ = state;
+            return;
+        }
+        const detail::AirKnobs next = target_.air;
+        detail::AirState fresh = airNext_;
+        for (std::size_t i = 0; i < count; ++i) {
+            const float w = parameterCurve_[fadeAt_ + i];
+            const float sample = voice_[i];
+            const float leaving = now.mix > 0.0f ? detail::runAir(sample, now, state) : 0.0f;
+            const float coming = next.mix > 0.0f ? detail::runAir(sample, next, fresh) : 0.0f;
+            voice_[i] = sample + (1.0f - w) * leaving + w * coming;
+        }
+        air_ = state;
+        airNext_ = fresh;
     }
 
     // ---- 盲听配平
@@ -991,6 +1033,9 @@ private:
     float deesserGain_ = 1.0f;
     float compressorEnvelope_ = 0.0f;
     float compressorGain_ = 1.0f;
+    detail::AirState air_{};
+    detail::AirState airNext_{};
+    bool airKept_ = true;
     Space space_;
 
     Glide mix_;
