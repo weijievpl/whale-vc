@@ -74,12 +74,13 @@ internal object McpLink {
     /** 等它把引擎放干净；刚才那一瞬又起来的也请它停。不在主线程上叫。 */
     fun awaitTrialGone() {
         yieldTrial()
+        val bench = made?.desk?.room?.bench
         val until = SystemClock.elapsedRealtime() + HALT_MS
-        while (PreviewSession.exclusiveHolder() == PreviewSession.AI_HOLDER && SystemClock.elapsedRealtime() < until) Thread.sleep(20)
+        while ((bench?.quiet() == false || PreviewSession.exclusiveHolder() == PreviewSession.AI_HOLDER) && SystemClock.elapsedRealtime() < until) Thread.sleep(20)
     }
 
-    /** 手机上点的「回滚上次 AI 调音」。返回回到了哪一步之前；不在主线程上叫。 */
-    fun rollback(context: Context): BookPast = McpStudio.rollback(host(context).desk)
+    /** 手机上点的「回滚上次 AI 调音」，[seen] 是点的时候看到的那一次。不在主线程上叫。 */
+    fun rollback(context: Context, seen: BookPast): Rolled = McpStudio.rollback(host(context).desk, seen)
 
     /** 手机这边按下的急停。等到声音真的停了才回来，不在主线程上叫。 */
     fun halt(context: Context): PhoneHalt = host(context).desk.halt()
@@ -238,7 +239,7 @@ internal class McpPhoneOfApp(private val vm: RvcViewModel) : McpPhone {
         )
     }
 
-    override fun busy(): PhoneBusy? = PhoneBusy.now() ?: PhoneBusy.STARTING.takeIf { vm.turning == true }
+    override fun busy(): PhoneBusy? = PhoneBusy.now() ?: PhoneBusy.STARTING.takeIf { vm.turning == true } ?: PhoneBusy.CONVERTING.takeIf { vm.offlineConvert.value.running }
 
     override fun order(id: String, tuning: Tuning): PhoneOrder = vm.orderOf(id, tuning) ?: throw McpNo(McpNo.MISSING, "没有这个音色，先用 wv_catalog 看看装了哪些")
 

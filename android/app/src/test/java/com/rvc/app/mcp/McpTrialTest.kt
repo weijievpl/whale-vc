@@ -16,6 +16,7 @@ import com.rvc.app.rack.MemoryPrefs
 import com.rvc.app.rack.RackPreset
 import com.rvc.app.rack.RackVoice
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -75,6 +76,28 @@ class McpTrialTest {
         desk.before = {}
         phone.starting = false
         assertEquals("用户停了以后照常", "done", convert(clip = clip)["state"])
+    }
+
+    /** 叫停了不等于停下了：用引擎的那一段真的过去，才轮到用户。 */
+    @Test fun theBenchIsQuietOnlyAfterTheEngineIsDone() {
+        val bench = McpBench()
+        val engine = CountDownLatch(1)
+        val rest = CountDownLatch(1)
+        assertTrue(bench.quiet())
+        val job = bench.start("小鲸") {
+            engine.await()
+            it.quiet = true
+            rest.await()
+            emptyMap()
+        }
+        bench.drop()
+        assertTrue(job.cancel.get())
+        assertFalse(bench.quiet())
+        engine.countDown()
+        until("剩下的只是量一量，不用等") { bench.quiet() }
+        assertNull(job.await(0))
+        rest.countDown()
+        assertNotNull(job.await(5_000))
     }
 
     /** 最短的那一种换过采样率会少一个点，不能转完了又嫌它短。 */

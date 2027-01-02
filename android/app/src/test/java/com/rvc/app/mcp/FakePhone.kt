@@ -23,8 +23,12 @@ import com.rvc.app.nativeengine.StreamEarMode
 import com.rvc.app.rack.RackPreset
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.Callable
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import org.junit.Assert.assertEquals
 
 /** 一台假手机：参数真的记得住、机架和配方用真的规矩算，声音只记开没开。 */
 internal class FakePhone : McpPhone {
@@ -189,6 +193,21 @@ internal class FakePhone : McpPhone {
             PhoneTake(File(into, "made-${orders.size}.wav").apply { writeBytes(SoundKit.wav(half, facts.rate)) }, 0)
         }
     }
+}
+
+/** 在另一条线程上做 [work]，等它真的卡在锁上了才往下走；没卡住就是没排队。 */
+internal class Queued<T>(work: () -> T) {
+    private val task = FutureTask(Callable { work() })
+
+    init {
+        val thread = Thread(task).apply { isDaemon = true }
+        thread.start()
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (thread.state != Thread.State.WAITING && thread.state != Thread.State.TERMINATED && System.nanoTime() < end) Thread.sleep(1)
+        assertEquals("该等前一个做完的", Thread.State.WAITING, thread.state)
+    }
+
+    fun get(): T = task.get(5, TimeUnit.SECONDS)
 }
 
 /** 当场就做，不换线程。[before] 在轮到它之前叫，单测拿来模拟「排队时用户按了停」。 */

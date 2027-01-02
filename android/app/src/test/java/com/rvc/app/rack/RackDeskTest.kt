@@ -6,6 +6,9 @@ package com.rvc.app.rack
 
 import com.rvc.app.EchidnaRack
 import com.rvc.app.RoleTags
+import com.rvc.app.audio.RackMove
+import com.rvc.app.audio.Tuning
+import com.rvc.app.audio.TuningLedger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -37,6 +40,36 @@ class RackDeskTest {
     }
 
     private fun EchidnaRack.Params.bass(db: Float) = copy(eqOn = true, eqGains = listOf(db) + eqGains.drop(1))
+
+    /** T-235：参数记上了、机架还没存上就被关掉：没选中它的时候算出来的，和选中它以后补上的是同一台。只看，不领走。 */
+    @Test fun anUnfinishedMoveIsWhatTheVoiceWillWear() {
+        val phone = phone()
+        val desk = phone.desk()
+        desk.open(a)
+        desk.edit { it.bass(4f) }
+        val mine = desk.rack
+        val t = Tuning(0, 0.3f, 0.33f, 1f, 0f, RackPreset.RADIO.on(mine))
+        val before = TuningLedger(phone.prefs)
+        before.adopt("a", t, lasting = true)
+        phone.prefs.edit().also { before.save(it, "a", t, RackMove.Wear(t.rack)) }.apply()
+        assertNull("这次开着时记的，机架那头自己知道", before.due("a"))
+
+        desk.open(b)
+        val heard = desk.rack
+        val ledger = TuningLedger(phone.prefs)
+        val told = desk.rackOf(a, ledger.due("a"))
+        assertEquals("看几遍都在", told, desk.rackOf(a, ledger.due("a")))
+        assertEquals("没算上那一笔就还是旧的", mine, desk.rackOf(a))
+        assertEquals("现在听到的不变", heard, desk.rack)
+        val plain = desk.rackOf(a, RackMove.Follow)
+        desk.open(a)
+        desk.wear((ledger.unfinished("a") as RackMove.Wear).rack)
+        assertEquals(desk.rack, told)
+        assertEquals(RackPreset.RADIO, RackPreset.matching(told))
+        desk.follow()
+        assertEquals(desk.rack, plain)
+        assertNull("领走了就没有了", ledger.due("a"))
+    }
 
     @Test fun everyVoiceKeepsItsOwnRackThroughSwitchesAndRestarts() {
         val phone = phone()

@@ -5,11 +5,6 @@
 package com.rvc.app.mcp
 
 import com.rvc.app.rack.RackPreset
-import java.util.concurrent.Callable
-import java.util.concurrent.Executors
-import java.util.concurrent.Future
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -90,14 +85,13 @@ class McpProfileTest {
     @Test fun thePhoneCanTakeItBackWithoutAnyone() {
         val was = phone.tuning
         call("wv_rack_apply", """{"preset":"near","master":true}""")
-        assertEquals("调机架", McpStudio.rollback(desk).say)
+        assertEquals("调机架", McpStudio.rollback(desk).past.say)
         assertEquals(was, phone.tuning)
         // 动手的那个音色后来删掉了：说清楚，不崩。
         call("wv_tuning_set", """{"pitch":5}""")
         phone.shelf.removeAt(0)
-        val skipped = ArrayList<Map<String, Any?>>()
-        McpStudio.rollback(desk, skipped)
-        assertEquals("没有这个音色", skipped.single()["reason"])
+        assertEquals("没有这个音色", McpStudio.rollback(desk).skipped.single()["reason"])
+        assertEquals("再也退不成的不留着挡路", 0, book.depth())
     }
 
     @Test fun voicesThisPhoneDoesNotHaveAreSkippedAndNamed() {
@@ -132,21 +126,86 @@ class McpProfileTest {
 
     /** 两边同时改档案：后到的等前一个改完再读，谁也不盖掉谁。 */
     @Test fun twoChangesAtOnceBothCount() {
-        val other = Executors.newSingleThreadExecutor()
-        lateinit var second: Future<Map<*, *>>
+        lateinit var second: Queued<Map<*, *>>
         desk.before = {
             desk.before = {}
-            second = other.submit(Callable { call("wv_profile", """{"action":"update","microphone":"领夹麦"}""") })
-            assertThrows(TimeoutException::class.java) { second.get(200, TimeUnit.MILLISECONDS) }
+            second = Queued { call("wv_profile", """{"action":"update","microphone":"领夹麦"}""") }
         }
         call("wv_profile", """{"action":"update","note":"唱歌用","saveSnapshot":{"name":"一"}}""")
-        second.get(5, TimeUnit.SECONDS)
-        other.shutdown()
+        second.get()
         val page = book.page()
         assertEquals("唱歌用", page.note)
         assertEquals("领夹麦", page.microphone)
         assertEquals("一", page.shots.single().name)
         assertEquals(2, book.depth())
+    }
+
+    /** 留好退路、还没动手，用户先换了音色或者拨了滑杆：这一步不做，也不留一笔。 */
+    @Test fun whatTheUserDidMeanwhileStopsTheStep() {
+        for (meanwhile in listOf<() -> Unit>({ phone.tuning = phone.tuning.copy(pitch = 3) }, { phone.wearVoice("b") })) {
+            phone.did.clear()
+            desk.before = { if (book.depth() > 0) meanwhile() }
+            val no = assertThrows(McpNo::class.java) { call("wv_tuning_set", """{"pitch":7}""") }
+            desk.before = {}
+            assertEquals(McpNo.BUSY, no.code)
+            assertFalse("tune" in phone.did)
+            assertEquals(0, book.depth())
+        }
+        assertEquals("用户拨的还在", 3, phone.tuning.pitch)
+    }
+
+    /** 导入也一样：看懂到动手之间用户动过，整份不换，档案也退回去。 */
+    @Test fun anImportStepsAsideForTheUser() {
+        call("wv_tuning_set", """{"pitch":7}""")
+        val saved = export().but("about" to mapOf("note" to "新的"))
+        McpStudio.rollback(desk)
+        desk.before = { if (book.depth() > 0) phone.tuning = phone.tuning.copy(pitch = 3) }
+        assertEquals(McpNo.BUSY, refused(carried(saved)).code)
+        desk.before = {}
+        assertEquals(3, phone.tuning.pitch)
+        assertNull(book.page().note)
+        assertEquals(0, book.depth())
+    }
+
+    /** 这会儿退不回去的，退路还在；能退的时候再退。 */
+    @Test fun aRefusedRollbackCanBeTriedAgain() {
+        call("wv_tuning_set", """{"pitch":7}""")
+        phone.wearRefusal = "只能在用着它的时候调"
+        val said = call("wv_profile", """{"action":"rollback"}""")
+        assertEquals(emptyList<Any?>(), said["applied"])
+        assertTrue("只能在用着它的时候调" in said.at("skipped", 0, "reason") as String)
+        assertEquals(1, book.depth())
+        assertTrue("小鲸" in checkNotNull(McpStudio.rollback(desk).trouble))
+        phone.wearRefusal = null
+        assertNull(McpStudio.rollback(desk).trouble)
+        assertEquals(0, phone.tuning.pitch)
+        assertEquals(0, book.depth())
+    }
+
+    /** 收回权限那一刻还在排队、还在拼的，一个字都不交出去；已经改好的照样说改了。 */
+    @Test fun aPermissionTakenBackStopsWhatIsBeingRead() {
+        val full = grant
+        for (nth in 1..3) {
+            grant = full
+            var left = nth
+            desk.before = { if (--left == 0) grant = full.copy(epoch = "e2", scopes = emptySet()) }
+            assertEquals("第 $nth 次读的时候", McpNo.CLOSED, refused("""{"action":"export"}""").code)
+        }
+        grant = full
+        desk.before = { grant = full.copy(epoch = "e2", scopes = emptySet()) }
+        val said = call("wv_profile", """{"action":"update","note":"写好了"}""")
+        assertEquals(listOf("备注"), said["applied"])
+        assertFalse("profile" in said)
+        assertEquals("写好了", book.page().note)
+    }
+
+    /** 导出来是什么样，导入的表里就得收什么样，空着的也算。 */
+    @Test fun whatComesOutFitsTheFormForGoingIn() {
+        val form = checkNotNull(McpTools.named("wv_profile")).card(grant.scopes)["inputSchema"] as Map<*, *>
+        assertEquals(emptyList<String>(), SchemaCheck.wrong(form, McpJson.read(carried(export()))))
+        call("wv_profile", """{"action":"update","note":"有字的","saveSnapshot":{"name":"一"}}""")
+        phone.facts = linkedMapOf("f0MedianHz" to 132.5f)
+        assertEquals(emptyList<String>(), SchemaCheck.wrong(form, McpJson.read(carried(export()))))
     }
 
     /** 档案先存好了、调音还在排队，这时用户按了断开：两样都不算。 */
@@ -167,9 +226,11 @@ class McpProfileTest {
         val saved = export()
         call("wv_tuning_set", """{"pitch":0}""")
         phone.wearRefusal = "这个音色正在更新"
+        val depth = book.depth()
         val said = call("wv_profile", carried(saved))
         assertEquals("这个音色正在更新", said.at("skipped", 0, "reason"))
         assertEquals(0, phone.tuning.pitch)
+        assertEquals("什么都没换上，就不留一步", depth, book.depth())
     }
 
     /** 能带走的就这几样，多一样都不行。备注里万一写了配对码，也擦掉。 */

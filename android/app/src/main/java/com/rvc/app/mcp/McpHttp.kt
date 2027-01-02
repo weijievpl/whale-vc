@@ -59,7 +59,9 @@ internal class HttpReader(
     private val clock: () -> Long,
 ) {
     private val input = input.buffered(4_096)
-    private var headBytes = 0
+
+    /** 头和分块的长度行还能再收多少个字节。 */
+    private var room = MOST_HEAD
 
     fun head(): HttpHead {
         val first = line().split(' ')
@@ -112,6 +114,8 @@ internal class HttpReader(
     private fun chunks(most: Int, out: OutputStream) {
         var got = 0L
         while (true) {
+            // 一行一行地限，不和头合起来算：正文大、每块又小的，光长度行加起来就不少。
+            room = MOST_CHUNK_LINE
             val size = line().substringBefore(';').trim()
             if (size.isEmpty() || size.length > 8 || !size.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) throw HttpTrouble(400, "分块长度不对")
             val n = size.toLong(16)
@@ -121,6 +125,7 @@ internal class HttpReader(
             got += n
             if (line().isNotEmpty()) throw HttpTrouble(400, "分块没收尾")
         }
+        room = MOST_HEAD
         while (line().isNotEmpty()) Unit
     }
 
@@ -135,7 +140,7 @@ internal class HttpReader(
         }
     }
 
-    /** 一行，必须以回车换行收尾。头和分块长度合起来不超过 [MOST_HEAD]。 */
+    /** 一行，必须以回车换行收尾。整个头不超过 [MOST_HEAD]，分块的长度行各不超过 [MOST_CHUNK_LINE]。 */
     private fun line(): String {
         val out = StringBuilder()
         while (true) {
@@ -150,7 +155,7 @@ internal class HttpReader(
     }
 
     private fun next(): Int {
-        if (++headBytes > MOST_HEAD) throw HttpTrouble(431, "请求头太长")
+        if (--room < 0) throw HttpTrouble(431, "请求头太长")
         val c = waiting { input.read() }
         if (c < 0) throw HttpTrouble(400, "没发完就断了")
         return c
@@ -172,6 +177,7 @@ internal class HttpReader(
     companion object {
         const val MOST_HEAD = 16 * 1024
         const val MOST_FIELDS = 64
+        private const val MOST_CHUNK_LINE = 1024
         private const val PART = 32 * 1024
         private fun token(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in "!#$%&'*+-.^_`|~"
     }

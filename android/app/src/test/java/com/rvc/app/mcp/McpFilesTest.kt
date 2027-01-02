@@ -100,6 +100,16 @@ class McpFilesTest {
         assertEquals("没有列目录这回事", 404, send("/mcp/outputs", null).status)
     }
 
+    /** 按了停、端口还没关上的那一瞬：权限都还写着，也什么都不给、不收。 */
+    @Test fun aDoorBeingClosedGivesNothing() {
+        val id = desk.room.sandbox.keep(File(desk.room.sandbox.workDir(), "made.wav").apply { writeBytes(hum) })
+        assertEquals(200, send("${McpFiles.OUTPUTS}$id", null).status)
+        grant = grant.copy(open = false)
+        assertEquals(403, send("${McpFiles.OUTPUTS}$id", null).status)
+        assertEquals(403, send(McpFiles.CLIPS, hum).status)
+        assertEquals(0, kept().size)
+    }
+
     @Test fun theKeyAndThePermissionBothCount() {
         assertEquals(401, send(McpFiles.CLIPS, hum, secret = McpKey.fresh().secret).status)
         grant = grant.copy(scopes = McpScope.entries.toSet() - McpScope.OFFLINE)

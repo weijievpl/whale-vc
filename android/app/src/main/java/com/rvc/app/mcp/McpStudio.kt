@@ -13,6 +13,7 @@ import com.rvc.app.mcp.McpSchema.flag
 import com.rvc.app.mcp.McpSchema.given
 import com.rvc.app.mcp.McpSchema.list
 import com.rvc.app.mcp.McpSchema.maybe
+import com.rvc.app.mcp.McpSchema.orNull
 import com.rvc.app.mcp.McpSchema.plain
 import com.rvc.app.mcp.McpSchema.table
 import com.rvc.app.mcp.McpSchema.text
@@ -31,6 +32,14 @@ internal class McpRoom(
     val sandbox = McpSandbox({ File(dir(), "mcp_sandbox") })
     val bench = McpBench()
     val book = McpBook({ File(dir(), "mcp_book.json") })
+}
+
+/** 退了一步。[skipped] 是没退成的，一条一条说明。 */
+internal class Rolled(val past: BookPast, val skipped: List<Map<String, Any?>>) {
+    val moved: Boolean get() = past.page != null || skipped.size < past.tunings.size
+
+    /** 给用户看的；都退成了是 null。 */
+    val trouble: String? get() = skipped.joinToString("；") { "${it["what"]}没有退回：${it["reason"]}" }.ifEmpty { null }
 }
 
 /** T-235：录音素材、离线试变声、个人档案。 */
@@ -170,11 +179,15 @@ internal object McpStudio {
             // 刚才到现在之间急停过、断开过、用户自己点了开始的，也不开始。
             call.still()
             call.desk.aside { it.busy() }?.let { throw it.refuse() }
-            val take = call.desk.aside { phone ->
-                phone.convert(picked.order, room.sandbox.clipFile(clip.id), room.sandbox.workDir(), job.cancel) { stage, done ->
-                    job.stage = stage
-                    job.progress = done * 0.95f
+            val take = try {
+                call.desk.aside { phone ->
+                    phone.convert(picked.order, room.sandbox.clipFile(clip.id), room.sandbox.workDir(), job.cancel) { stage, done ->
+                        job.stage = stage
+                        job.progress = done * 0.95f
+                    }
                 }
+            } finally {
+                job.quiet = true
             }
             try {
                 job.stage = "正在量"
@@ -237,7 +250,7 @@ internal object McpStudio {
                 "dropSnapshot" to table("name" to text(McpSandbox.MOST_NAME, "名字"), "roleId" to text(ROLE_CHARS, "哪个音色，不写就是现在这个"), need = listOf("name"), about = "删掉存过的一份"),
                 "profile" to table(
                     "schema" to word(listOf(SCHEMA), "固定写法"), "version" to whole(VERSION..VERSION, "版本"), "exportedAt" to plain("integer", "导出时间，不看"),
-                    "about" to table(*about), "baseline" to plain("object", "音高统计，只给人看，不会导入"), "defaultClipId" to maybe("string", "默认试音录音"),
+                    "about" to table(*about.map { (name, each) -> name to orNull(each) }.toTypedArray()), "baseline" to maybe("object", "音高统计，只给人看，不会导入"), "defaultClipId" to maybe("string", "默认试音录音"),
                     "roles" to list(table("roleId" to text(ROLE_CHARS, "音色"), "name" to text(ROLE_CHARS, "名字"), "recipe" to maybe("string", "配方码"), need = listOf("roleId")), "每个音色的调音", MOST_ROLES),
                     "snapshots" to list(
                         table(
@@ -267,19 +280,32 @@ internal object McpStudio {
             "import" -> call.desk.room.book.alone { bring(call, args) }
             else -> {
                 call.need(McpScope.PROFILE_WRITE)
-                val skipped = ArrayList<Map<String, Any?>>()
-                val past = rollback(call.desk, skipped) { call.still() }
-                McpDone(linkedMapOf("applied" to listOf("退回到「${past.say}」之前"), "skipped" to skipped, "rollback" to way(call)), "退回到「${past.say}」之前")
+                val done = rollback(call.desk) { call.still() }
+                val said = if (done.moved) "退回到「${done.past.say}」之前" else "没能退回「${done.past.say}」"
+                McpDone(linkedMapOf("applied" to listOfNotNull(said.takeIf { done.moved }), "skipped" to done.skipped, "rollback" to way(call)), said)
             }
         }
     }
 
-    /** 退回 AI 上次动手之前。手机上的按钮走的也是这一条。 */
-    fun rollback(desk: McpDesk, skipped: MutableList<Map<String, Any?>> = ArrayList(), still: () -> Unit = {}): BookPast = desk.room.book.back { past ->
-        if (past.tunings.isEmpty()) still() else desk.onMain { phone ->
-            still()
-            for (each in past.tunings) phone.wearOn(each.roleId, each.tuning)?.let { skipped += skip("音色「${each.roleName}」", it) }
+    /** 退回 AI 上次动手之前。手机上的按钮走的也是这一条，[only] 是用户点头时看到的那一次。 */
+    fun rollback(desk: McpDesk, only: BookPast? = null, still: () -> Unit = {}): Rolled {
+        val skipped = ArrayList<Map<String, Any?>>()
+        val past = desk.room.book.back(only) { past ->
+            if (past.tunings.isEmpty()) {
+                still()
+                emptyList()
+            } else desk.onMain { phone ->
+                still()
+                past.tunings.filter { each ->
+                    val gone = phone.role(each.roleId) == null
+                    val no = if (gone) "没有这个音色" else phone.wearOn(each.roleId, each.tuning)
+                    if (no != null) skipped += skip("音色「${each.roleName}」", if (gone) no else "$no。这一步还留着，之后可以再退")
+                    // 删掉了的再也退不成，不留着挡路；别的以后还能再退。
+                    no != null && !gone
+                }
+            }
         }
+        return Rolled(past, skipped)
     }
 
     private fun skip(what: String, why: String) = linkedMapOf("what" to what, "reason" to why)
@@ -299,7 +325,7 @@ internal object McpStudio {
     /** [outside] = 要带出手机：只留导入时用得上的。 */
     private fun sheet(call: McpCall, outside: Boolean): Map<String, Any?> {
         val page = call.desk.room.book.page()
-        val (baseline, current) = call.desk.onMain { it.baseline() to it.now().voice?.id }
+        val (baseline, current) = call.look { it.baseline() to it.now().voice?.id }
         val out = linkedMapOf<String, Any?>()
         if (outside) out += linkedMapOf("schema" to SCHEMA, "version" to VERSION, "exportedAt" to System.currentTimeMillis())
         out["about"] = linkedMapOf("note" to page.note, "microphone" to page.microphone, "environment" to page.environment)
@@ -307,7 +333,7 @@ internal object McpStudio {
         out["defaultClipId"] = page.clipId
         if (!outside) out["clips"] = call.desk.room.sandbox.clips().map { it.face() }
         // 一个一个问，免得音色多的时候把界面卡住。
-        out["roles"] = call.desk.aside { it.shelf() }.mapNotNull { item -> call.desk.onMain { it.role(item.voice.id) } }.map { role ->
+        out["roles"] = call.desk.aside { it.shelf() }.mapNotNull { item -> call.look { it.role(item.voice.id) } }.map { role ->
             val (code, why) = code(role)
             linkedMapOf<String, Any?>("roleId" to role.voice.id, "name" to role.voice.name, "recipe" to code).apply {
                 if (outside) return@apply
@@ -316,7 +342,17 @@ internal object McpStudio {
             }
         }
         out["snapshots"] = page.shots.map { linkedMapOf("name" to it.name, "roleId" to it.roleId, "roleName" to it.roleName, "recipe" to it.code, "savedAt" to it.at) }
+        // 拼好的工夫里收回了权限，就不交出去了。
+        call.still()
         return out
+    }
+
+    /** 改完以后的样子。改都改了，这时才断开的话照样说改了什么，只是档案不再给看。 */
+    private fun sheetAfter(call: McpCall): Map<String, Any?> = try {
+        linkedMapOf("profile" to sheet(call, outside = false))
+    } catch (no: McpNo) {
+        if (no.code != McpNo.CLOSED) throw no
+        emptyMap()
     }
 
     /** 备注是对方写的：去掉看不见的字，也擦掉像配对码、手机号这样的东西。没写是 null，写空的是清掉。 */
@@ -342,7 +378,7 @@ internal object McpStudio {
         fun named(field: String): Pair<String, PhoneRole>? = args.table(field)?.only("name", "roleId")?.let { from ->
             val name = from.words("name", McpSandbox.MOST_NAME)?.ifEmpty { null } ?: throw from.bad("「$field.name」要写")
             val id = from.text("roleId", ROLE_CHARS)
-            name to (call.desk.onMain { it.role(id) } ?: throw McpNo(McpNo.MISSING, if (id == null) "还没选音色，写上 roleId" else "没有这个音色，先用 wv_catalog 看看装了哪些"))
+            name to (call.look { it.role(id) } ?: throw McpNo(McpNo.MISSING, if (id == null) "还没选音色，写上 roleId" else "没有这个音色，先用 wv_catalog 看看装了哪些"))
         }
         named("dropSnapshot")?.let { (name, role) ->
             val rest = next.shots.filterNot { it.name == name && it.roleId == role.voice.id }
@@ -361,7 +397,7 @@ internal object McpStudio {
         }
         val epoch = call.still()
         if (next != was) book.turn("改个人档案", epoch, next)
-        return McpDone(linkedMapOf("profile" to sheet(call, outside = false), "applied" to applied, "skipped" to emptyList<Any>(), "rollback" to way(call)), "改了个人档案：${applied.joinToString("、").ifEmpty { "和原来一样" }}")
+        return McpDone(sheetAfter(call) + linkedMapOf("applied" to applied, "skipped" to emptyList<Any>(), "rollback" to way(call)), "改了个人档案：${applied.joinToString("、").ifEmpty { "和原来一样" }}")
     }
 
     private fun List<BookShot>.with(shot: BookShot): List<BookShot> {
@@ -407,7 +443,7 @@ internal object McpStudio {
         }
         if (tunings.distinctBy { it.first }.size != tunings.size) throw from.bad("同一个音色写了两次")
 
-        val here = (tunings.map { it.first } + shots.map { it.roleId }).distinct().mapNotNull { id -> call.desk.onMain { it.role(id) } }.associateBy { it.voice.id }
+        val here = (tunings.map { it.first } + shots.map { it.roleId }).distinct().mapNotNull { id -> call.look { it.role(id) } }.associateBy { it.voice.id }
         val plans = ArrayList<Plan>()
         for ((id, name, wanted) in tunings) {
             val role = here[id]
@@ -430,13 +466,19 @@ internal object McpStudio {
         if (next != was || plans.isNotEmpty()) {
             val past = book.turn("导入个人档案", call.still(), next, plans.map { PastTuning(it.role.voice.id, it.role.voice.name, it.role.tuning) })
             var begun = false
+            val refused = HashSet<String>()
             try {
                 if (plans.isNotEmpty()) call.write(McpScope.PROFILE_WRITE) { phone ->
+                    // 看懂到动手之间用户自己动过：记下的退路就对不上了，一样都不换。
+                    if (plans.any { phone.role(it.role.voice.id)?.tuning != it.role.tuning }) throw McpCall.moved()
                     begun = true
                     for (plan in plans) {
                         val name = plan.role.voice.name
                         val no = phone.wearOn(plan.role.voice.id, plan.next)
-                        if (no != null) skipped += skip("音色「$name」", no) else {
+                        if (no != null) {
+                            refused += plan.role.voice.id
+                            skipped += skip("音色「$name」", no)
+                        } else {
                             applied += "「$name」的调音"
                             plan.notes.forEach { skipped += skip("音色「$name」", it) }
                         }
@@ -447,6 +489,8 @@ internal object McpStudio {
                 if (!begun) book.undo(past)
                 throw no
             }
+            // 手机没让换的，退的时候也不去动它。
+            book.amend(past, past.tunings.filterNot { it.roleId in refused })
         }
         return McpDone(linkedMapOf("applied" to applied, "skipped" to skipped, "rollback" to way(call)), "导入了个人档案，用上 ${applied.size} 项，跳过 ${skipped.size} 项")
     }

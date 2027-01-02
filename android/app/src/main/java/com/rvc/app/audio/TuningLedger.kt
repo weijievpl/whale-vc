@@ -231,6 +231,9 @@ internal class TuningLedger(private val prefs: SharedPreferences) {
         return kept
     }
 
+    /** T-235：上次没来得及存上的那一笔，只看一眼，不算领走。这次开着应用时记的不算，机架那头已经是新的了。 */
+    fun due(id: String): RackMove? = if (id in owed) null else prefs.getString(key(id, RACK_DUE), null)?.let { decodeMove(it) }
+
     /** 上次开着应用时没来得及存上的机架；没有返回 null。每个音色只给一次，存上了由 [landed] 划掉。 */
     fun unfinished(id: String): RackMove? {
         if (id in owed) return null

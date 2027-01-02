@@ -65,9 +65,12 @@ internal class McpCall(val desk: McpDesk, val args: McpArgs, private val first: 
         if (scope !in first.scopes) throw denied(scope)
     }
 
-    fun now(): PhoneNow = desk.onMain { phone ->
+    fun now(): PhoneNow = look { it.now() }
+
+    /** 看手机上的一样东西。轮到它时再核一遍：排队时收回了权限，就不给看了。 */
+    fun <T> look(work: (McpPhone) -> T): T = desk.onMain { phone ->
         still()
-        phone.now()
+        work(phone)
     }
 
     /** 动手之前再看一眼还准不准。返回这次连接的编号。 */
@@ -83,11 +86,16 @@ internal class McpCall(val desk: McpDesk, val args: McpArgs, private val first: 
         val book = desk.room.book
         return book.alone {
             val was = now()
-            val voice = was.voice ?: return@alone write(scope, work)
+            val voice = was.voice ?: return@alone write(scope) { phone ->
+                if (phone.now().voice != null) throw moved()
+                work(phone)
+            }
             val past = book.touch(say, still(), PastTuning(voice.id, voice.name, was.tuning))
             var after: Tuning? = was.tuning
             try {
                 write(scope) { phone ->
+                    // 留退路到动手之间，用户自己换了音色或者动了参数：记下的那一笔就对不上了。
+                    phone.now().let { if (it.voice?.id != voice.id || it.tuning != was.tuning) throw moved() }
                     // 动到一半出了错，就当变过了：宁可多留一笔退路。
                     after = null
                     work(phone).also { after = phone.now().takeIf { it.voice?.id == voice.id }?.tuning }
@@ -110,6 +118,8 @@ internal class McpCall(val desk: McpDesk, val args: McpArgs, private val first: 
     }
 
     companion object {
+        fun moved() = McpNo(McpNo.BUSY, "用户刚才在手机上换了音色或者动了参数，这一步没有做。先看看现在的样子，再试一次")
+
         fun denied(scope: McpScope) = McpNo(
             McpNo.DENIED, "手机上没有允许「${scope.title}」。请用户在 设置 → AI 连接 里打开它，再试一次", mapOf("scope" to scope.key),
         )

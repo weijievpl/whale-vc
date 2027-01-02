@@ -20,6 +20,7 @@ internal class McpFiles(private val desk: McpDesk, private val grant: () -> McpG
         if (!pace.take()) return refused(429, "问得太快了，慢一点再来")
         val first = grant()
         log.met(null)
+        if (!first.open) return refused(403, "手机上已经停下或者断开了")
         if (McpScope.OFFLINE !in first.scopes) {
             log.add(if (sends) "想传录音进来，没有允许" else "想取变声结果，没有允许", McpOutcome.DENIED)
             return refused(403, McpCall.denied(McpScope.OFFLINE).say)

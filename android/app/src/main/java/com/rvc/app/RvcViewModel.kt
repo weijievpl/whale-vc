@@ -4848,7 +4848,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             trial?.index ?: VoiceParamText.parse(saved(VoiceParamText.INDEX_RATE_KEY), card.indexRate),
             protect ?: preset?.takeIf { it.source == "user" || kind == com.rvc.app.audio.ModelVoiceCard.Kind.GENERIC }?.prot ?: card.protect,
             trial?.rms ?: VoiceParamText.parse(saved(VoiceParamText.RMS_MIX_KEY), card.rmsMix),
-            kept.formant, rack.rackOf(rackVoice(id)), formantExact = kept.exact, vitality = kept.vitality,
+            kept.formant, rack.rackOf(rackVoice(id), due = if (rackVoice(id).weights == null) null else ledger.due(id)), formantExact = kept.exact, vitality = kept.vitality,
         )
     }
 

@@ -17,6 +17,9 @@ internal class TrialJob(val id: String, val say: String) {
 
     @Volatile var stage = "准备中"
     @Volatile var progress = 0f
+
+    /** 用引擎的那一段过去了，剩下的只是量一量。 */
+    @Volatile var quiet = false
     private val ended = CountDownLatch(1)
 
     @Volatile private var result: Result<Map<String, Any?>>? = null
@@ -66,6 +69,10 @@ internal class McpBench(private val random: SecureRandom = SecureRandom(), priva
     @Synchronized
     fun find(id: String): TrialJob? = jobs[id]
 
+    /** 没有谁还要用引擎。 */
+    @Synchronized
+    fun quiet(): Boolean = running.let { it == null || it.quiet }
+
     /** 正在跑的停下来。断开、改权限、急停、用户自己要开始变声时都叫它。 */
     @Synchronized
     fun drop(): TrialJob? = running?.also { it.cancel.set(true) }
@@ -90,6 +97,9 @@ internal data class PhoneBusy(val holder: String, val say: String) {
 
         /** 用户点了开始，会话还没登记上的那一小会儿。 */
         val STARTING = PhoneBusy(LIVE, "用户正在开始变声，两样不能同时进行。等用户停了再试")
+
+        /** 用户点了转换文件，租约还没拿到手的那一小会儿。 */
+        val CONVERTING = PhoneBusy("convert", "用户正在转换文件，等它完成再试")
 
         /** 照会话租约说话：实时变声、自检、转换文件这些，同一时刻只有一个。空着返回 null。 */
         fun now(): PhoneBusy? = if (PreviewSession.ownerSession != 0) {

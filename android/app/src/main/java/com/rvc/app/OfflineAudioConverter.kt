@@ -129,6 +129,8 @@ object OfflineAudioConverter {
         val leaseRelease = LeaseRelease(lease)
         var lastExit: java.util.concurrent.CountDownLatch? = null
         try {
+            // T-235：等租约的工夫里已经叫停了的，不再去加载引擎。
+            if (cancelFlag.get()) throw Cancelled()
             // T-107 F3：附图一轮失败（首块前 / 途中 / 补静音）→ 等上一轮工作线程真实退出 → 同参数 QDQ 从第 0 点重跑，最多一次。
             val outcome = OfflinePrecisionPolicy.runWithFallback(
                 initial = if (variant != null) com.rvc.app.pthimport.Precision.OFFLINE_MIX16 else com.rvc.app.pthimport.Precision.QDQ,

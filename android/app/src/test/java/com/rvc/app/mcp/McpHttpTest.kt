@@ -36,6 +36,14 @@ class McpHttpTest {
         assertEquals("whale!", from.body(from.head(), 100).toString(Charsets.UTF_8))
     }
 
+    /** 正文大、每块又小：长度行加起来比头的上限还多，也收得下；单独一行写得没完没了的不收。 */
+    @Test fun manySmallChunksAddUp() {
+        val whole = "0123456789abcdef".repeat(4_000)
+        val from = reader("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n" + whole.chunked(16).joinToString("") { "10\r\n$it\r\n" } + "0\r\n\r\n")
+        assertEquals(whole, from.body(from.head(), 70_000).toString(Charsets.UTF_8))
+        assertEquals(431, status("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n1;${"x".repeat(2_000)}\r\na\r\n0\r\n\r\n"))
+    }
+
     /** 两种长度都写、写两遍、写成负数：不同的程序会各信各的，这正是夹带请求的老办法。 */
     @Test fun anAmbiguousLengthIsRefused() {
         assertEquals(400, status("POST / HTTP/1.1\r\nContent-Length: 3\r\nTransfer-Encoding: chunked\r\n\r\nabc"))

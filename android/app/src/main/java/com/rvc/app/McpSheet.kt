@@ -336,7 +336,9 @@ private fun Studio(host: McpHost, seen: McpSeen, onSaid: (String?) -> Unit) {
             title = "回滚上次 AI 调音？", message = last?.let { McpCopy.past(it, ::clock) }.orEmpty() + "。调音和档案都回到那之前的样子。", onDismissRequest = { asking = null },
             primary = WhaleDialogAction("回滚") {
                 asking = null
-                scope.launch { onSaid(withContext(Dispatchers.IO) { runCatching { McpLink.rollback(context) }.exceptionOrNull()?.let { (it as? McpNo)?.say ?: "没能回滚，再试一次" } }) }
+                if (last != null) scope.launch {
+                    onSaid(withContext(Dispatchers.IO) { runCatching { McpLink.rollback(context, last) }.fold({ it.trouble }, { (it as? McpNo)?.say ?: "没能回滚，再试一次" }) })
+                }
             },
             secondary = WhaleDialogAction("取消") { asking = null },
         )
@@ -344,11 +346,15 @@ private fun Studio(host: McpHost, seen: McpSeen, onSaid: (String?) -> Unit) {
             title = "清空试音录音？", message = "${clips.size} 段都会删掉，找不回来。", onDismissRequest = { asking = null },
             primary = WhaleDialogAction("清空") {
                 asking = null
+                // 只删点头时看得见的这几段，后来又存进来的不算。
+                val chosen = clips
                 scope.launch {
-                    clips = withContext(Dispatchers.IO) {
-                        clips.forEach { clip -> runCatching { room.sandbox.drop(clip.id) } }
-                        room.sandbox.clips()
+                    val (rest, failed) = withContext(Dispatchers.IO) {
+                        val failed = chosen.count { clip -> runCatching { room.sandbox.drop(clip.id) }.exceptionOrNull().let { it != null && (it as? McpNo)?.code != McpNo.MISSING } }
+                        room.sandbox.clips() to failed
                     }
+                    clips = rest
+                    onSaid("有 $failed 段没能删掉，再试一次".takeIf { failed > 0 })
                 }
             },
             secondary = WhaleDialogAction("取消") { asking = null },
