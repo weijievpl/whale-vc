@@ -165,12 +165,6 @@ class ResamplerCubicTest {
         assertTrue(stream.contains("core.processInto(src, n, srcRate, f, cubicEnabled)"))
         assertTrue(resampler.contains("@Volatile\n    var cubicEnabled: Boolean = true"))
 
-        val settings = src("GlassSettingsScreen.kt")
-        val dev = settings.substringAfter("private fun AcousticTuningSwitches() {")
-        assertTrue(dev.contains("RvcResampler.cubicEnabled = on"))
-        assertTrue(dev.contains("prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_CUBIC_RESAMPLE, on)"))
-        val vm = src("RvcViewModel.kt")
-        assertTrue(vm.contains("core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_CUBIC_RESAMPLE, true)"))
         assertTrue(
             com.rvc.app.audio.AcousticTuning.engineSummary(com.rvc.app.audio.AcousticTuning.EngineSwitches(), 0, 0, 0, 0, cubicResample = false)
                 .endsWith("| E05 输出重采样=线性插值（对照）"),

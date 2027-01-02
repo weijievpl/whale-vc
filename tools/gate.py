@@ -1009,9 +1009,10 @@ def l35_lifecycle():
                if os.environ.get("JAVA_HOME") else "")
         rc, out = sh(env + "java -Xmx768m -cp '%s' "
                            "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib "
-                           "-classpath '%s' -d '%s' '%s' '%s'" % (
+                           "-classpath '%s' -d '%s' '%s' '%s' '%s'" % (
                                cp, stdlib, out_jar,
                                os.path.join(SRC, "HelperGen.kt"),
+                               os.path.join(SRC, "RootHelperScripts.kt"),
                                os.path.join(REPO, "tools", "P1_CLifecycleTest.kt")),
                      timeout=600)
         if rc != 0:

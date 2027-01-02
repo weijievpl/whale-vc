@@ -87,6 +87,5 @@ class TransientGuardTest {
         assertTrue("耳语之后、套用权重之前", transient > feature.indexOf("FrameWeights.applyWhisper(speechMasks.whisper, T, frameProtectWeight)") &&
             transient < feature.indexOf("NativeProtect.applyWeights(phone, raw, hubertEmb, T, frameProtectWeight)"))
         assertTrue("报告时才拼字符串", engine.contains("telemetry?.updateAcousticDetail("))
-        assertTrue(File("src/main/java/com/rvc/app/GlassSettingsScreen.kt").readText().contains("AcousticTuning.KEY_TRANSIENT, on"))
     }
 }

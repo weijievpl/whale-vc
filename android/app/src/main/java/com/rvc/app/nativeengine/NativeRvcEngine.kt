@@ -202,7 +202,7 @@ internal object NativeProtect {
  * 的注入口设计的；引擎内部管线是 float（OutputSpscRing 是 FloatArray，见 AudioRingBuffers.kt），
  * 在 SOLA 拼接前量化成 PCM16 再转回 float 会丢精度、还会破坏淡化窗的连续性。
  *
- * 审查 E05：插值核默认 4 点三次插值，开发者开关 [RvcResampler.cubicEnabled] 可切回线性对照；
+ * 审查 E05：插值核默认 4 点三次插值，单测用 [RvcResampler.cubicEnabled] 切回线性对照；
  * 两种插值共用时间轴，每块产出长度与旧线性实现逐块相同（40k 角色 14,000 → 16,800）。
  * 内核的扩展缓冲与中转缓冲只在遇到更大的块时增长一次；返回的数组在长度不变时复用（稳态零分配），
  * 只在下一次 [process] 之前有效——emit 在同一次调用里就把它拷进拼接缓冲。
@@ -1377,16 +1377,7 @@ class NativeRvcEngine(
     private fun readSchedule(): InferenceSchedule {
         val ctx = appContext ?: return InferenceSchedule()
         val prefs = runCatching { com.rvc.app.AppPrefs.main(ctx) }.getOrNull() ?: return InferenceSchedule()
-        return InferenceSchedule(
-            lowPriorityWorkers = prefs.getBoolean(InferenceSchedulePolicy.KEY_LOW_PRIORITY, true),
-            parallelF0 = prefs.getBoolean(InferenceSchedulePolicy.KEY_PARALLEL_F0, true),
-            synthAvoidPrime = prefs.getBoolean(InferenceSchedulePolicy.KEY_SYNTH_AVOID_PRIME, false),
-            workersInCluster = prefs.getBoolean(InferenceSchedulePolicy.KEY_WORKERS_IN_CLUSTER, false),
-            thermalEase = prefs.getBoolean(InferenceSchedulePolicy.KEY_THERMAL_EASE, true),
-            steadyTuning = prefs.getBoolean(InferenceSchedulePolicy.KEY_STEADY_TUNING, true),
-            featureSlots = prefs.getBoolean(InferenceSchedulePolicy.KEY_FEATURE_SLOTS, true),
-            neighbourMemo = prefs.getBoolean(InferenceSchedulePolicy.KEY_NEIGHBOUR_MEMO, true),
-        )
+        return InferenceSchedulePolicy.saved(prefs::getBoolean)
     }
 
     /**
@@ -1510,22 +1501,7 @@ class NativeRvcEngine(
         val ctx = appContext ?: return com.rvc.app.audio.AcousticTuning.EngineSwitches()
         val prefs = runCatching { com.rvc.app.AppPrefs.main(ctx) }.getOrNull()
             ?: return com.rvc.app.audio.AcousticTuning.EngineSwitches()
-        return com.rvc.app.audio.AcousticTuning.EngineSwitches(
-            f0Refine = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_F0_REFINE, true),
-            fcpeStrict = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FCPE_STRICT, false),
-            adaptiveCrossfade = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ADAPTIVE_CROSSFADE, true),
-            rmsAlign = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RMS_ALIGN, true),
-            frameWeights = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FRAME_WEIGHTS, true),
-            postRack = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, true),
-            rangeMap = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RANGE_MAP, true),
-            formantShift = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FORMANT_SHIFT, false),
-            tracker = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRACKER, false),
-            prosody = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_PROSODY, true),
-            transientGuard = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRANSIENT, true),
-            envelopeSmooth = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ENVELOPE_SMOOTH, false),
-            roomGate = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ROOM_GATE, true),
-            octaveEar = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_OCTAVE_EAR, true),
-        )
+        return com.rvc.app.audio.AcousticTuning.saved(prefs::getBoolean)
     }
 
     /** 报告头的声学摘要：只捕获开关快照与 refiner，不捕获引擎本身。 */

@@ -5,7 +5,6 @@
 package com.rvc.app.nativeengine
 
 import com.rvc.app.RvcResampler
-import com.rvc.app.audio.AcousticTuning
 import com.rvc.app.nativeengine.HotPathSignals.allocatedBytes
 import com.rvc.app.nativeengine.HotPathSignals.assertSameBits
 import com.rvc.app.nativeengine.HotPathSignals.noise
@@ -234,23 +233,5 @@ class WhaleHotPathLiveTest {
         assertFalse("高级档裁掉开头也写进复用缓冲，不逐块新建", emit.contains("copyOf"))
         val stream = sources.getValue("RvcResampler.kt").substringAfter("class Stream {").substringBefore("class Core {")
         assertTrue("注入口固定走 Kotlin", stream.contains("private val core = Core().apply { allowNative = false }"))
-    }
-
-    @Test fun theComparisonSwitchIsDeveloperOnlyDefaultsToCppAndSurvivesARestart() {
-        fun source(rel: String) = HostNativeBuild.appFile("src/main/java/com/rvc/app/$rel").readText().replace("\r\n", "\n")
-        assertEquals("acoustic_native_hotpath", AcousticTuning.KEY_NATIVE_HOTPATH)
-        val restore = source("RvcViewModel.kt").substringAfter("private fun restoreAcousticTuning() {").substringBefore("\n    }\n")
-        assertTrue(
-            restore.contains(
-                "com.rvc.app.nativeengine.WhaleHotPath.enabled =\n            core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_NATIVE_HOTPATH, true)",
-            ),
-        )
-        val settings = source("GlassSettingsScreen.kt")
-        assertTrue("开关只在开发者选项", settings.substringAfter("if (developerUnlocked)").contains("AcousticTuningSwitches()"))
-        val row = settings.substringAfter("private fun AcousticTuningSwitches() {").substringAfter("title = \"逐样本计算交给 C++\"").substringBefore("SettingsSwitchRow(")
-        assertTrue("C++ 没能启用时如实说", row.contains("WhaleHotPath.unavailable -> \"C++ 在这台手机上没能启用"))
-        assertTrue("当场生效", row.contains("WhaleHotPath.enabled = on"))
-        assertTrue("记住选择", row.contains("putBoolean(com.rvc.app.audio.AcousticTuning.KEY_NATIVE_HOTPATH, on).apply()"))
-        assertEquals("界面上只有这一个开关", 1, Regex("WhaleHotPath\\.enabled = on").findAll(settings).count())
     }
 }

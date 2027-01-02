@@ -14,9 +14,6 @@ import java.util.concurrent.locks.LockSupport
 
 /** T-205：后级在哪里跑。每次开启变声时定一次，这一次里不改。 */
 internal enum class RackPlacement {
-    /** 不分前后级：整台机架都在麦克风那一头（开发者对照）。 */
-    UNSPLIT,
-
     /** 后级在合成线程上，一次加工一整段（v0.9.10 的做法）。 */
     SYNTHESIS,
 
@@ -26,11 +23,7 @@ internal enum class RackPlacement {
 
     companion object {
         /** [overloaded] = 上次在这台手机上跟不上。 */
-        fun choose(split: Boolean, wanted: Boolean, overloaded: Boolean): RackPlacement = when {
-            !split -> UNSPLIT
-            wanted && !overloaded -> PLAYBACK
-            else -> SYNTHESIS
-        }
+        fun choose(overloaded: Boolean): RackPlacement = if (overloaded) SYNTHESIS else PLAYBACK
     }
 }
 

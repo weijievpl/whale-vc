@@ -5,7 +5,7 @@ import com.rvc.app.nativeengine.RmsEnvelopeMix
 /**
  * Native, allocation-free DSP rack.
  *
- * 【声学 B1】拆成前后两级（开发者开关，默认开，每次开启变声时定一次）：
+ * 【声学 B1】拆成前后两级：
  * - 前级（采集线程，送进 RVC 之前）：只留高通 + 噪声门，清理麦克风底噪；
  * - 后级（合成线程 emit 内、交给输出环之前）：EQ / 压缩 / 混响 / 限幅作用在**变声后**的声音上。
  * 以前全部在前级：EQ 改不到变声后的音色，混响尾巴和提亮的齿音还会被 HuBERT 转成金属杂音。
@@ -50,7 +50,7 @@ object EchidnaRack {
     const val DEESSER_HZ = 6500f
     const val DEESSER_MAX_CUT_DB = 10f
 
-    /** 本次会话是否前后级拆分（AppAudioPreview 在建机架前按开发者开关设定，会话内不变）。 */
+    /** 机架分不分前后级。一律分（T-231 起不再给开关）；只有单测会关掉它，对照以前全放在变声前的配置。 */
     @Volatile var splitStages: Boolean = true
 
     /** 送给前级（采集线程）的配置：拆分时只含高通 + 门，否则为旧的全量配置。 */

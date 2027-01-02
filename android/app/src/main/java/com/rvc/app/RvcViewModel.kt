@@ -4690,16 +4690,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     // 【C4 / 路由保护】注入防断流底噪（-60 dBFS 粉噪，持久化到 prefs，默认关）
     private val _injectComfort = MutableStateFlow(false)
     val injectComfort: StateFlow<Boolean> = _injectComfort.asStateFlow()
-    /** 【声学 A1】恢复播放端限幅开关（开发者 A/B，默认开）。 */
+    /** 恢复即时生效的声学实验开关。播放端限幅、三次插值、C++ 热路径已经定下来，用各自的默认值（T-231）。 */
     private fun restoreAcousticTuning() {
-        AudioMixBus.playbackLimiter.enabled =
-            core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_PLAYBACK_KNEE_LIMITER, true)
-        // 审查 E05：输出重采样插值核（默认三次插值；关 = 线性对照）。
-        RvcResampler.cubicEnabled =
-            core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_CUBIC_RESAMPLE, true)
-        // T-122：逐样本计算走 C++（默认；关 = Kotlin 对照）。C++ 库不可用时与开关无关，一律走 Kotlin。
-        com.rvc.app.nativeengine.WhaleHotPath.enabled =
-            core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_NATIVE_HOTPATH, true)
         // T-134：辅音与呼吸用真声是实验，默认关。
         com.rvc.app.nativeengine.UvbBlend.enabled =
             core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_UVB, false)
@@ -5497,8 +5489,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      * 否则它会在后台一直跑 su（每次 su 都可能触发 KernelSU 授权判定）。
      *
      * 【性能 P8】事件驱动：系统录音状态一变就唤醒读一次录音活动，平时只做 10 秒一次的低频兜底，
-     * 冷却到期补读一次以按时关闭；节拍全部由 InjectArbiterPacer 决定。开发者开关关掉（或录音回调注册失败）
-     * = 旧的每秒轮询。灭屏不停检：调度不看亮灭屏 / 前后台，灭屏通话、锁屏发语音照常接管。
+     * 冷却到期补读一次以按时关闭；节拍全部由 InjectArbiterPacer 决定。录音回调注册不上就每秒读一次。
+     * 灭屏不停检：调度不看亮灭屏 / 前后台，灭屏通话、锁屏发语音照常接管。
      */
     private fun startArbiter() {
         if (!_injectAuto.value) return
@@ -5510,15 +5502,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 while (true) {
                     if (!_injectAuto.value) break
-                    // 开发者开关每拍读一次（内存读），切换后最迟一个兜底周期内生效，便于真机 A/B。
-                    val wantEvents = core.prefs.getBoolean(InjectArbiterPacer.KEY_EVENT_DRIVEN, true)
-                    if (wantEvents && watcher == null) {
+                    if (watcher == null) {
                         watcher = RecordingActivityWatcher.register(getApplication<Application>()) { wakeups.trySend(Unit) }
                         debugLog("[arbiter] 事件驱动：录音回调${if (watcher != null) "已注册" else "注册失败，回退每秒轮询"}")
-                    } else if (!wantEvents && watcher != null) {
-                        watcher.close()
-                        watcher = null
-                        debugLog("[arbiter] 事件驱动已关闭：回到每秒轮询")
                     }
                     pacer = pacer.copy(eventDriven = watcher != null)
                     arbiterEventDriven = watcher != null

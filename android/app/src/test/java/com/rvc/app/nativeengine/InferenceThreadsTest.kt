@@ -230,7 +230,6 @@ class InferenceThreadsTest {
             assertTrue(engine.contains("inferenceThreads.pin(InferenceStage.$stage, pinCores)"))
             assertTrue(engine.contains("inferenceThreads.keep(InferenceStage.$stage)"))
         }
-        assertTrue(engine.contains("prefs.getBoolean(InferenceSchedulePolicy.KEY_WORKERS_IN_CLUSTER, false)"))
         assertTrue(source("GlassSettingsScreen.kt").substringAfter("private fun InferenceScheduleSwitches()")
             .contains("InferenceSchedulePolicy.KEY_WORKERS_IN_CLUSTER, on"))
 

@@ -16,13 +16,11 @@ package com.rvc.app
  * - 调度只看录音事件与时间，不看亮灭屏 / 前后台：灭屏通话、锁屏发语音照常接管，兜底也照常跑。
  * - 任意两次读之间至少隔 [MIN_SPACING_MS]（读失败后的重试至少隔 [RETRY_MS]，冷却补读至少隔 [LEGACY_POLL_MS]），
  *   事件风暴也不会比旧的每秒轮询更密。
- * - 开发者开关关闭或录音回调注册失败时，完全回到旧的每秒轮询。
+ * - 录音回调注册失败时，完全回到旧的每秒轮询。
  * - 谁是目标、开不开、关不关仍然只由 InjectArbiter 决定（含 #120 排除 uid=2000 shell 麦），本类只管节拍。
  */
 object InjectArbiterPacer {
-    const val KEY_EVENT_DRIVEN = "perf_arbiter_event_driven"
-
-    /** 旧的每秒轮询（开关关闭 / 回调不可用时的行为，也是变声未运行时的空转检查间隔）。 */
+    /** 旧的每秒轮询（回调不可用时的行为，也是变声未运行时的空转检查间隔）。 */
     const val LEGACY_POLL_MS = InjectArbiter.POLL_MS
     /** 录音事件去抖：start / update 往往成串到达，合并成一次读。 */
     const val EVENT_DEBOUNCE_MS = 150L
@@ -36,7 +34,7 @@ object InjectArbiterPacer {
     const val NO_CLOSE_DUE = -1L
 
     data class State(
-        /** 开关打开且录音回调已注册。 */
+        /** 录音回调已注册。 */
         val eventDriven: Boolean = false,
         /** 上次读（或空转检查）结束的时间（单调时钟）。 */
         val lastReadMs: Long = 0L,

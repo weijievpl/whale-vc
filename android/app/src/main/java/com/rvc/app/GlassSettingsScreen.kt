@@ -760,7 +760,7 @@ fun GlassSettingsScreen(
             }
         } } }
 
-        // ===== 7. 开发者选项（没开过就整组不摆；默认折叠，展开后先是四组，各自再点开才渲染） =====
+        // ===== 7. 开发者选项（没开过就整组不摆；默认折叠，展开后先是三组，各自再点开才渲染） =====
         if (developerShown) StagedPart(built, 4) { GlassEntrance(4) {
             Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
                 SectionLabel2("开发者选项")
@@ -776,7 +776,7 @@ fun GlassSettingsScreen(
                     if (developerUnlocked) {
                         var openGroups by remember { mutableStateOf(DeveloperGroups.NONE_OPEN) }
                         val flip = { group: DeveloperGroups.Group -> openGroups = DeveloperGroups.toggled(openGroups, group) }
-                        DeveloperFold(DeveloperGroups.Group.WATCH, "延迟、引擎状态、声码器测速", openGroups, flip) {
+                        DeveloperFold(DeveloperGroups.Group.WATCH, "延迟、引擎状态、测速、线程放在哪些核上", openGroups, flip) {
                             AllFilesRow(settingsContext)
                             // 每段时长直接取引擎档位，和引擎启动时用的是同一个映射。
                             val tierSpec = com.rvc.app.nativeengine.NativeEngineConfig.Tier.fromPref(nativeTier)
@@ -803,6 +803,7 @@ fun GlassSettingsScreen(
                                     )
                                 }
                                 SettingsSection("声码器测速") { G0BenchBlock(vm) }
+                                SettingsSection("线程放在哪些核上") { InferenceScheduleSwitches() }
                                 if (BuildConfig.DEBUG) {
                                     // 调试面板的入口在这里（仅调试包）。
                                     GlassSmallActionButton("打开调试面板", onClick = { showOpenSourceNotices = false; onOpenDebug() }, modifier = Modifier.fillMaxWidth())
@@ -951,12 +952,8 @@ fun GlassSettingsScreen(
                                 }
                             }
                         }
-                        // 【性能 P5–P7】推理调度 A/B 开关：下次开启变声时生效。
-                        DeveloperFold(DeveloperGroups.Group.SCHEDULE, "线程放在哪些核上，发烫时怎么省", openGroups, flip) {
-                            DeveloperFoldBody(spacing = 8) { InferenceScheduleSwitches() }
-                        }
-                        // 【声学 A 批】去电音 A/B 开关。
-                        DeveloperFold(DeveloperGroups.Group.SOUND, "每一项都能退回旧算法，方便对着听", openGroups, flip) {
+                        // 还在试的几样；已经定下来的不再给开关（T-231）。
+                        DeveloperFold(DeveloperGroups.Group.SOUND, "还在试的声音处理，默认值就是推荐的", openGroups, flip) {
                             DeveloperFoldBody(spacing = 8) {
                                 AcousticTuningSwitches()
                                 ComfortZoneSwitches(vm)
@@ -1300,7 +1297,7 @@ private fun ComfortZoneSwitches(vm: RvcViewModel) {
     }
     SettingsSwitchRow(
         title = "音域映射总开关",
-        subtitle = if (rangeMap) "按你的音高把起伏收进音色的常用音域；开始变声时没开的，打开后要等下次开启" else "对照：只做整体移调（旧行为）",
+        subtitle = if (rangeMap) "按你的音高把起伏收进音色的常用音域；开始变声时没开的，打开后要等下次开启" else "只做整体移调，起伏不收进常用音域",
         checked = rangeMap,
         onCheckedChange = { on ->
             rangeMap = on
@@ -1320,46 +1317,16 @@ private fun ComfortZoneSwitches(vm: RvcViewModel) {
     )
 }
 
-/** 【声学 A 批】去电音开关（写主配置文件；播放端限幅即时生效）。 */
+/** 还在试的声音处理（写主配置文件，默认都关）。 */
 @Composable
 private fun AcousticTuningSwitches() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember(context) { AppPrefs.main(context) }
-    var kneeLimiter by remember {
-        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_PLAYBACK_KNEE_LIMITER, true))
-    }
-    var cubicResample by remember {
-        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_CUBIC_RESAMPLE, true))
-    }
-    var nativeHotPath by remember {
-        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_NATIVE_HOTPATH, true))
-    }
     var realConsonants by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_UVB, false))
     }
-    var f0Refine by remember {
-        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_F0_REFINE, true))
-    }
     var fcpeStrict by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FCPE_STRICT, false))
-    }
-    var adaptiveCrossfade by remember {
-        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ADAPTIVE_CROSSFADE, true))
-    }
-    var rmsAlign by remember {
-        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RMS_ALIGN, true))
-    }
-    var frameWeights by remember {
-        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FRAME_WEIGHTS, true))
-    }
-    var postRack by remember {
-        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, true))
-    }
-    var rackPlayback by remember {
-        mutableStateOf(
-            prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RACK_PLAYBACK, true) &&
-                !prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RACK_OVERLOADED, false),
-        )
     }
     var formantShift by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FORMANT_SHIFT, false))
@@ -1370,52 +1337,6 @@ private fun AcousticTuningSwitches() {
     var envelopeSmooth by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ENVELOPE_SMOOTH, false))
     }
-    var prosody by remember {
-        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_PROSODY, true))
-    }
-    var transientGuard by remember {
-        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRANSIENT, true))
-    }
-    var octaveEar by remember {
-        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_OCTAVE_EAR, true))
-    }
-    var roomGate by remember {
-        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ROOM_GATE, true))
-    }
-    SettingsSwitchRow(
-        title = "播放端拐点限幅",
-        subtitle = if (kneeLimiter) "−3dBFS 以下完全透明，只压过响的部分，即时生效" else "对照：全程 tanh 软削（旧行为）",
-        checked = kneeLimiter,
-        onCheckedChange = { on ->
-            kneeLimiter = on
-            AudioMixBus.playbackLimiter.enabled = on
-            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_PLAYBACK_KNEE_LIMITER, on).apply()
-        },
-    )
-    SettingsSwitchRow(
-        title = "输出重采样三次插值",
-        subtitle = if (cubicResample) "40k / 32k 模型升到 48k 时用 4 点三次插值，高频毛刺更少，即时生效" else "对照：2 点线性插值（旧行为）",
-        checked = cubicResample,
-        onCheckedChange = { on ->
-            cubicResample = on
-            RvcResampler.cubicEnabled = on
-            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_CUBIC_RESAMPLE, on).apply()
-        },
-    )
-    SettingsSwitchRow(
-        title = "逐样本计算交给 C++",
-        subtitle = when {
-            !nativeHotPath -> "对照：Kotlin 实现（旧行为）"
-            com.rvc.app.nativeengine.WhaleHotPath.unavailable -> "C++ 在这台手机上没能启用，正在用 Kotlin，原因见诊断报告"
-            else -> "重采样、拼接、音量包络和部分频谱整块用 C++ 计算，声音与 Kotlin 一致，即时生效"
-        },
-        checked = nativeHotPath,
-        onCheckedChange = { on ->
-            nativeHotPath = on
-            com.rvc.app.nativeengine.WhaleHotPath.enabled = on
-            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_NATIVE_HOTPATH, on).apply()
-        },
-    )
     SettingsSwitchRow(
         title = "辅音与呼吸用真声（实验）",
         subtitle = when {
@@ -1431,80 +1352,12 @@ private fun AcousticTuningSwitches() {
         },
     )
     SettingsSwitchRow(
-        title = "F0 后处理",
-        subtitle = if (f0Refine) "八度纠错、清浊补洞、孤立跳变平滑，下次开启变声生效" else "对照：音高原样进合成（旧行为）",
-        checked = f0Refine,
-        onCheckedChange = { on ->
-            f0Refine = on
-            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_F0_REFINE, on).apply()
-        },
-    )
-    SettingsSwitchRow(
-        title = "八度跳变听原声",
-        subtitle = if (octaveEar) "音高突然差一个八度时，先听原声是不是真的跳了再决定改不改，下次开启变声生效" else "对照：只看前后几帧的多数（旧行为）",
-        checked = octaveEar,
-        onCheckedChange = { on ->
-            octaveEar = on
-            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_OCTAVE_EAR, on).apply()
-        },
-    )
-    SettingsSwitchRow(
         title = "FCPE 严格清浊判定",
         subtitle = if (fcpeStrict) "阈值 0.02：气声更少被当成浊音，但轻声可能被切碎；下次开启变声生效" else "默认：阈值 0.006（与 RVC / w-okada 一致）",
         checked = fcpeStrict,
         onCheckedChange = { on ->
             fcpeStrict = on
             prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_FCPE_STRICT, on).apply()
-        },
-    )
-    SettingsSwitchRow(
-        title = "块间淡化自适应",
-        subtitle = if (adaptiveCrossfade) "按相关度在等增益与等功率间过渡，气声不再忽弱，下次开启变声生效" else "对照：纯等增益淡化（旧行为）",
-        checked = adaptiveCrossfade,
-        onCheckedChange = { on ->
-            adaptiveCrossfade = on
-            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_ADAPTIVE_CROSSFADE, on).apply()
-        },
-    )
-    SettingsSwitchRow(
-        title = "音量包络对齐",
-        subtitle = if (rmsAlign) "rmsMix 跟随的输入包络与输出同一时刻，下次开启变声生效" else "对照：包络晚约 70ms（旧行为）",
-        checked = rmsAlign,
-        onCheckedChange = { on ->
-            rmsAlign = on
-            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_RMS_ALIGN, on).apply()
-        },
-    )
-    SettingsSwitchRow(
-        title = "按帧检索与保护",
-        subtitle = if (frameWeights) "换气 / 尾音少贴检索音色，清音气口保留原声，下次开启变声生效" else "对照：所有帧同一检索比例（旧行为）",
-        checked = frameWeights,
-        onCheckedChange = { on ->
-            frameWeights = on
-            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_FRAME_WEIGHTS, on).apply()
-        },
-    )
-    SettingsSwitchRow(
-        title = "机架后级处理",
-        subtitle = if (postRack) "EQ / 压缩 / 混响作用在变声后的声音上，下次开启变声生效" else "对照：全部模块在变声前（旧行为）",
-        checked = postRack,
-        onCheckedChange = { on ->
-            postRack = on
-            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, on).apply()
-        },
-    )
-    SettingsSwitchRow(
-        title = "后级跟着播放走",
-        subtitle = when {
-            !postRack -> "先打开上面的「机架后级处理」才起作用"
-            rackPlayback -> "每 20 毫秒加工一次，调参数、做对比马上听得到，下次开启变声生效"
-            else -> "对照：等一整段变声做完再加工（旧行为）；跟不上时也会自动换到这里"
-        },
-        checked = rackPlayback,
-        onCheckedChange = { on ->
-            rackPlayback = on
-            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_RACK_PLAYBACK, on)
-                .remove(com.rvc.app.audio.AcousticTuning.KEY_RACK_OVERLOADED).apply()
         },
     )
     SettingsSwitchRow(
@@ -1527,93 +1380,26 @@ private fun AcousticTuningSwitches() {
     )
     SettingsSwitchRow(
         title = "包络平滑增益（实验）",
-        subtitle = if (envelopeSmooth) "响度跟随改为 dB 域平滑（压低快、抬高慢，−6…+3 dB），要先开「音量包络对齐」，下次开启变声生效" else "默认关：沿用原包络混合",
+        subtitle = if (envelopeSmooth) "响度跟随改为 dB 域平滑（压低快、抬高慢，−6…+3 dB），下次开启变声生效" else "默认关：沿用原包络混合",
         checked = envelopeSmooth,
         onCheckedChange = { on ->
             envelopeSmooth = on
             prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_ENVELOPE_SMOOTH, on).apply()
         },
     )
-    SettingsSwitchRow(
-        title = "语气与气声保留",
-        subtitle = if (prosody) "句尾降调不平滑、耳语气声保留原声、气泡音不乱跳八度，下次开启变声生效" else "对照：关闭语气保留（旧行为）",
-        checked = prosody,
-        onCheckedChange = { on ->
-            prosody = on
-            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_PROSODY, on).apply()
-        },
-    )
-    SettingsSwitchRow(
-        title = "爆破音瞬态保护",
-        subtitle = if (transientGuard) "b / p / t / k 起音后 30ms 保留原声，不糊成电流声，下次开启变声生效" else "对照：关闭瞬态保护（旧行为）",
-        checked = transientGuard,
-        onCheckedChange = { on ->
-            transientGuard = on
-            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRANSIENT, on).apply()
-        },
-    )
-    SettingsSwitchRow(
-        title = "停顿时停算",
-        subtitle = if (roomGate) "停顿里只剩风扇、空调这类平稳底噪时不跑模型，一有人声就恢复，下次开启变声生效" else "对照：几乎没有声音时才停（旧行为）",
-        checked = roomGate,
-        onCheckedChange = { on ->
-            roomGate = on
-            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_ROOM_GATE, on).apply()
-        },
-        last = true,
-    )
 }
 
-/** 【性能 P5–P7】推理调度开关（写主配置文件，下次开启变声时由原生引擎读取）。 */
+/** 【性能 P7 / P9】线程放在哪些核上（写主配置文件，下次开启变声时由原生引擎读取）。 */
 @Composable
 private fun InferenceScheduleSwitches() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember(context) { AppPrefs.main(context) }
-    var lowPriority by remember {
-        mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_LOW_PRIORITY, true))
-    }
-    var parallelF0 by remember {
-        mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_PARALLEL_F0, true))
-    }
     var synthAvoidPrime by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_SYNTH_AVOID_PRIME, false))
     }
     var workersInCluster by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_WORKERS_IN_CLUSTER, false))
     }
-    var thermalEase by remember {
-        mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_THERMAL_EASE, true))
-    }
-    var steadyTuning by remember {
-        mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_STEADY_TUNING, true))
-    }
-    var featureSlots by remember {
-        mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_FEATURE_SLOTS, true))
-    }
-    var neighbourMemo by remember {
-        mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_NEIGHBOUR_MEMO, true))
-    }
-    var arbiterEventDriven by remember {
-        mutableStateOf(prefs.getBoolean(InjectArbiterPacer.KEY_EVENT_DRIVEN, true))
-    }
-    SettingsSwitchRow(
-        title = "推理线程让出界面",
-        subtitle = if (lowPriority) "推理线程优先级 -4，下次开启变声生效" else "对照：推理线程优先级 -19（旧行为）",
-        checked = lowPriority,
-        onCheckedChange = { on ->
-            lowPriority = on
-            prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_LOW_PRIORITY, on).apply()
-        },
-    )
-    SettingsSwitchRow(
-        title = "HuBERT 与音高并行",
-        subtitle = if (parallelF0) "音高在独立线程与 HuBERT 同时算，下次开启变声生效" else "对照：音高跟在 HuBERT 后串行（旧行为）",
-        checked = parallelF0,
-        onCheckedChange = { on ->
-            parallelF0 = on
-            prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_PARALLEL_F0, on).apply()
-        },
-    )
     SettingsSwitchRow(
         title = "合成避开超大核",
         subtitle = if (synthAvoidPrime) "合成挪到次一级大核簇，超大核留给界面，下次开启变声生效" else "合成留在最快的超大核簇（默认）",
@@ -1631,53 +1417,6 @@ private fun InferenceScheduleSwitches() {
             workersInCluster = on
             prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_WORKERS_IN_CLUSTER, on).apply()
         },
-    )
-    SettingsSwitchRow(
-        title = "发烫时先省算力",
-        subtitle = if (thermalEase) "变热或越算越慢时先少听半秒前文、AI 降噪换轻度，凉下来自动还回，下次开启变声生效" else "对照：再热也按选好的设置算（旧行为）",
-        checked = thermalEase,
-        onCheckedChange = { on ->
-            thermalEase = on
-            prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_THERMAL_EASE, on).apply()
-        },
-    )
-    SettingsSwitchRow(
-        title = "边用边选线程摆法",
-        subtitle = if (steadyTuning) "说话时比较两种摆法，快一成以上才换，变慢就退回，下次开启变声生效" else "对照：一直用开启时定的摆法（旧行为）",
-        checked = steadyTuning,
-        onCheckedChange = { on ->
-            steadyTuning = on
-            prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_STEADY_TUNING, on).apply()
-        },
-    )
-    SettingsSwitchRow(
-        title = "特征用固定缓冲",
-        subtitle = if (featureSlots) "特征交给合成时轮着用几份固定的内存，下次开启变声生效" else "对照：每段新分配一份（旧行为）",
-        checked = featureSlots,
-        onCheckedChange = { on ->
-            featureSlots = on
-            prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_FEATURE_SLOTS, on).apply()
-        },
-    )
-    SettingsSwitchRow(
-        title = "重复特征不重查索引",
-        subtitle = if (neighbourMemo) "只认完全相同的特征，重复太少会自己停用，下次开启变声生效" else "对照：每一行都查（旧行为）",
-        checked = neighbourMemo,
-        onCheckedChange = { on ->
-            neighbourMemo = on
-            prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_NEIGHBOUR_MEMO, on).apply()
-        },
-    )
-    // 【性能 P8】按需注入仲裁的节拍：事件驱动（默认）/ 旧的每秒轮询，最迟 10 秒内生效。
-    SettingsSwitchRow(
-        title = "注入仲裁事件驱动",
-        subtitle = if (arbiterEventDriven) "录音状态变化时才读一次，平时 10 秒兜底" else "对照：每秒读一次录音活动（旧行为）",
-        checked = arbiterEventDriven,
-        onCheckedChange = { on ->
-            arbiterEventDriven = on
-            prefs.edit().putBoolean(InjectArbiterPacer.KEY_EVENT_DRIVEN, on).apply()
-        },
-        last = true,
     )
 }
 

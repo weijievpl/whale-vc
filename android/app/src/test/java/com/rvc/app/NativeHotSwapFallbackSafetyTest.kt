@@ -44,6 +44,12 @@ class NativeHotSwapFallbackSafetyTest {
         assertTrue("停机事务必须停止预览引擎", stopPath.contains("AppAudioPreview.stop()"))
         assertTrue("停机事务必须停止前台服务", stopPath.contains("RvcAudioService.stop(getApplication())"))
         assertTrue("副作用必须由生命周期锁/世代守卫包围", stopPath.contains("VoiceStop.run(") && stopPath.contains("generation = stopGen,"))
+        // T-231：声音先停；等正在打开的通道、关通道都排在后面，谁也不许挪回停声音前面。
+        val order = listOf(
+            "sound = {", "stopArbiter()", "AppAudioPreview.stop()", "silent = {", "settle = {", "pendingInjection?.join()",
+            "rest = listOf", "VirtualMicEngine.release(getApplication())", "RvcAudioService.stop(getApplication())",
+        ).map { stopPath.indexOf(it) }
+        assertTrue("停机的先后：$order", order.all { it >= 0 } && order == order.sorted())
         assertTrue("停机成功后必须同步清理注入运行状态", stopPath.contains("_injectRunning.value = false"))
         assertTrue("停机成功后必须同步清理注入开启状态", stopPath.contains("_injectOpening.value = false"))
         assertTrue("强制回退必须绕过常规无动作早退", vm.contains("if (!forceStop && active == voiceIsRunning"))

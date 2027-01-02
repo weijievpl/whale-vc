@@ -19,7 +19,7 @@ package com.rvc.app.nativeengine
  * - P9 workersInCluster（默认关）：ORT 工作线程收进与本阶段同一档频率的核（sm8750 上合成 → [6,7]，特征 / 音高 → [0–5]）。
  *   关着时只保证不掉到小核上；sm8750 没有小核，工作线程由系统在 8 个核里自由安排。
  *
- * 开关只在开发者选项里出现，用于真机 A/B；默认值即推荐值。
+ * T-231：只有 P7、P9 还在开发者选项里给人拨；其余已经定下来，一律是默认值，手机里以前存的值没有代码再读。
  */
 data class InferenceSchedule(
     val lowPriorityWorkers: Boolean = true,
@@ -37,14 +37,14 @@ data class InferenceSchedule(
 )
 
 object InferenceSchedulePolicy {
-    const val KEY_LOW_PRIORITY = "perf_infer_low_priority"
-    const val KEY_PARALLEL_F0 = "perf_parallel_f0"
     const val KEY_SYNTH_AVOID_PRIME = "perf_synth_avoid_prime"
     const val KEY_WORKERS_IN_CLUSTER = "perf_ort_workers_in_cluster"
-    const val KEY_THERMAL_EASE = "perf_thermal_ease"
-    const val KEY_STEADY_TUNING = "perf_steady_tuning"
-    const val KEY_FEATURE_SLOTS = "perf_feature_slots"
-    const val KEY_NEIGHBOUR_MEMO = "perf_neighbour_memo"
+
+    /** 照手机里存的值定这一次怎么排。[read] 收键和默认值；已经定下来的那些不去问它。 */
+    fun saved(read: (key: String, fallback: Boolean) -> Boolean): InferenceSchedule = InferenceSchedule(
+        synthAvoidPrime = read(KEY_SYNTH_AVOID_PRIME, false),
+        workersInCluster = read(KEY_WORKERS_IN_CLUSTER, false),
+    )
 
     /** 合成阶段实际绑的核：开关打开且有备选同簇 2 核时用备选，否则保持同簇规划给出的合成核。 */
     fun synthCores(schedule: InferenceSchedule, plannedSynCores: List<Int>, synAltCores: List<Int>): List<Int> =

@@ -27,14 +27,14 @@ internal object WhaleHotPath {
     /** 本块能否交给 C++。未启用时下面各入口直接返回 [REJECTED]，不跨 JNI。 */
     val active: Boolean get() = gate.active
 
-    /** 开发者对照开关，下一块生效；关掉后全部走 Kotlin 参考实现。 */
+    /** 只有单测会关掉，下一块生效；关掉后全部走 Kotlin 参考实现。 */
     var enabled: Boolean
         get() = gate.enabled
         set(value) {
             gate.enabled = value
         }
 
-    /** C++ 试过但没能启用；开关界面据此如实显示。 */
+    /** C++ 试过但没能启用。 */
     val unavailable: Boolean get() = gate.unavailable
 
     val handledCalls: Long get() = gate.handled

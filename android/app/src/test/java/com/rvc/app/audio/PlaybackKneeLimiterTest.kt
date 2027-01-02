@@ -119,11 +119,6 @@ class PlaybackKneeLimiterTest {
         for (alloc in listOf("FloatArray(", "listOf(", "arrayOf(", "String.format", "\"")) {
             assertFalse("播放线程热循环不得分配：$alloc", process.contains(alloc))
         }
-        val vm = File("src/main/java/com/rvc/app/RvcViewModel.kt").readText()
-        assertTrue(vm.contains("restoreAcousticTuning()"))
-        val settings = File("src/main/java/com/rvc/app/GlassSettingsScreen.kt").readText().replace("\r\n", "\n")
-        assertTrue("开关只在开发者选项", settings.substringAfter("if (developerUnlocked)").contains("AcousticTuningSwitches()"))
-        assertTrue(settings.contains("prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_PLAYBACK_KNEE_LIMITER, on)"))
         val telemetry = File("src/main/java/com/rvc/app/nativeengine/AudioTimelineTelemetry.kt").readText()
         assertTrue("报告头打印限幅状态", telemetry.contains("com.rvc.app.audio.PlaybackLimiterStats.summary()"))
     }

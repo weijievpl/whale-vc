@@ -109,7 +109,6 @@ class SplicePolicyTest {
         val emit = engine.substringAfter("private fun emit(").substringBefore("private fun rememberOutputTail(")
         assertTrue(emit.contains("val mode = SplicePolicy.effective(config.splice, phaseLocked)"))
         assertTrue("刚切到 SOLA 先固定淡化再预热", emit.contains("sola.fixedFade(tail, yFit, blockSamples, fadeIn, adaptive).also { sola.prime(yFit) }"))
-        assertTrue(engine.contains("prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ADAPTIVE_CROSSFADE, true)"))
         val config = File("src/main/java/com/rvc/app/nativeengine/NativeEngineConfig.kt").readText()
         assertTrue(config.contains("val splice: SpliceMode = SpliceMode.AUTO,"))
         assertFalse("KDoc 不再自相矛盾", config.contains("SOLA（默认）或 FIXED_FADE"))
@@ -120,7 +119,6 @@ class SplicePolicyTest {
         assertTrue(preview.contains("else -> NativeEngineConfig.SpliceMode.AUTO"))
         val settings = File("src/main/java/com/rvc/app/GlassSettingsScreen.kt").readText()
         assertTrue(settings.contains("M3EngineChoice(\"AUTO\", \"自动\", \"默认\", spliceMode, vm::setSpliceMode"))
-        assertTrue(settings.contains("AcousticTuning.KEY_ADAPTIVE_CROSSFADE, on"))
         val line = AcousticTuning.engineSummary(AcousticTuning.EngineSwitches(), 0, 0, 0, 0, spliceLabel = "固定淡化（自动 · 相位锁定）")
         assertTrue(line, line.contains("| A3 拼接=固定淡化（自动 · 相位锁定） · 淡化=相关度自适应"))
     }

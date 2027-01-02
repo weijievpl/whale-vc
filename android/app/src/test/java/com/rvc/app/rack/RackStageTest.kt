@@ -387,10 +387,8 @@ class RackStageTest {
     }
 
     @Test fun onePlaceIsChosenPerSession() {
-        for (split in listOf(true, false)) for (wanted in listOf(true, false)) for (overloaded in listOf(true, false)) {
-            val expected = if (!split) RackPlacement.UNSPLIT else if (wanted && !overloaded) RackPlacement.PLAYBACK else RackPlacement.SYNTHESIS
-            assertEquals(expected, RackPlacement.choose(split, wanted, overloaded))
-        }
+        assertEquals(RackPlacement.PLAYBACK, RackPlacement.choose(overloaded = false))
+        assertEquals("上次跟不上就回到合成线程", RackPlacement.SYNTHESIS, RackPlacement.choose(overloaded = true))
     }
 
     /** 界面这一头：没在变声时什么都不做；开始的那一刻读到的是最新的；旧会话收尾不会拆掉新会话的。 */

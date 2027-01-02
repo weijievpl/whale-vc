@@ -231,13 +231,10 @@ class RoomToneGateTest {
         assertTrue("淡入在换真声之后、其余后级之前", fade > emit.indexOf("uvbBlend.blend(") && fade < emit.indexOf("smoothedGain.applyBlock("))
     }
 
-    @Test fun itIsOnByDefaultWithASwitchForComparison() {
+    @Test fun itIsOnByDefaultAndTheReportSaysSo() {
         assertTrue(AcousticTuning.EngineSwitches().roomGate)
         assertTrue(AcousticTuning.engineSummary(AcousticTuning.EngineSwitches(), 0, 0, 0, 0).contains(" | 底噪停算=开"))
         assertTrue(AcousticTuning.engineSummary(AcousticTuning.EngineSwitches(roomGate = false), 0, 0, 0, 0).contains(" | 底噪停算=关（对照）"))
-        assertTrue(source("nativeengine/NativeRvcEngine.kt").contains("roomGate = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ROOM_GATE, true),"))
-        val row = source("GlassSettingsScreen.kt").substringAfter("private fun AcousticTuningSwitches() {").substringAfter("title = \"停顿时停算\"").substringBefore("\n    )\n")
-        assertTrue(row.contains("putBoolean(com.rvc.app.audio.AcousticTuning.KEY_ROOM_GATE, on).apply()") && row.contains("下次开启变声生效"))
     }
 
     @Test fun theReportSaysHowMuchWasSavedAndHowFastItWakes() {
