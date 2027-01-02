@@ -30,7 +30,8 @@ class McpSandboxTest {
 
     @Test fun aClipIsKeptMeasuredAndTakenAway() {
         val clip = take()
-        assertEquals(listOf(8_000, 1, hum.size.toLong(), now), listOf(clip.rate, clip.channels, clip.bytes, clip.at))
+        assertEquals(listOf(8_000, 1), listOf(clip.rate, clip.channels))
+        assertEquals(listOf(hum.size.toLong(), now), listOf(clip.bytes, clip.at))
         assertEquals(220.0, clip.metrics["f0MedianHz"] as Double, 1.5)
         now += 1_000
         val second = take("二号")
