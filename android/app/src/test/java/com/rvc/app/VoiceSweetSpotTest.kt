@@ -33,7 +33,7 @@ class VoiceSweetSpotTest {
     @Test
     fun fcpeDefaultsToTheUpstreamThreshold() {
         assertEquals(0.006f, AcousticTuning.EngineSwitches().fcpeThreshold, 0f)
-        assertTrue(src("nativeengine/NativeRvcEngine.kt").contains("prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FCPE_STRICT, false)"))
+        assertEquals("手机里什么都没存过", 0.006f, AcousticTuning.saved { _, fallback -> fallback }.fcpeThreshold, 0f)
         assertTrue("设置页默认关、仍可 A/B", src("GlassSettingsScreen.kt").contains("prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FCPE_STRICT, false)"))
     }
 
