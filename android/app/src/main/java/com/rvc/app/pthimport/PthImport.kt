@@ -516,6 +516,21 @@ object PthImport {
     }
 
     internal fun littleEndian(a: FloatArray): ByteArray = f32(a)
+    internal fun littleEndian(a: IntArray): ByteArray = i32(a)
+
+    /** 一个激活从 [low] 到 [high]，按无符号 8 位该用的缩放和零点。0 总在范围里。 */
+    internal fun activationScale(low: Float, high: Float): Pair<Float, Int> {
+        val lo = minOf(low, 0f)
+        val hi = maxOf(high, 0f)
+        val scale = if (hi > lo) (hi - lo) / 255f else 1f
+        return scale to Math.round(-lo / scale).coerceIn(0, 255)
+    }
+
+    /** 偏置的缩放只能是「激活的缩放 × 权重的缩放」，卷积是按这个算的。返回缩放和 32 位整数。 */
+    internal fun quantizeBias(values: FloatArray, activation: Float, weight: FloatArray): Pair<FloatArray, IntArray> {
+        val scale = FloatArray(values.size) { (activation * weight[it]).let { s -> if (s == 0f) 1e-8f else s } }
+        return scale to IntArray(values.size) { Math.rint((values[it] / scale[it]).toDouble()).coerceIn(Int.MIN_VALUE.toDouble(), Int.MAX_VALUE.toDouble()).toInt() }
+    }
 
     class Cal(val phone: List<FloatArray>, val pitch: List<LongArray>, val pitchf: List<FloatArray>)
 
@@ -664,9 +679,7 @@ object PthImport {
         out.outputStream().buffered(1 shl 18).use { o ->
             tplQdq.inputStream().use { it.copyTo(o, 1 shl 16) }
             for (a in recipe.activations) {
-                val lo = minOf(ranges.low[a] ?: 0f, 0f); val hi = maxOf(ranges.high[a] ?: 0f, 0f)
-                val sc = if (hi > lo) (hi - lo) / 255f else 1f
-                val zp = Math.round(-lo / sc).coerceIn(0, 255)
+                val (sc, zp) = activationScale(ranges.low[a] ?: 0f, ranges.high[a] ?: 0f)
                 aScale[a] = sc
                 o.write(initMsg(a + "_scale", FLOAT, emptyList(), f32(floatArrayOf(sc))))
                 o.write(initMsg(a + "_zero_point", UINT8, emptyList(), byteArrayOf(zp.toByte())))
@@ -676,8 +689,7 @@ object PthImport {
                 val b = pending.bias[br.name] ?: throw IllegalArgumentException("模型缺少偏置 ${br.name}，结构和模板不一致")
                 val ws = pending.weightScale[br.algo] ?: throw IllegalArgumentException("偏置 ${br.name} 的配对权重 ${br.algo} 未参与量化，结构和模板不一致")
                 val asc = aScale[br.src] ?: throw IllegalArgumentException("偏置 ${br.name} 的激活 ${br.src} 未校准，结构和模板不一致")
-                val bs = FloatArray(b.size) { (asc * ws[it]).let { s -> if (s == 0f) 1e-8f else s } }
-                val q = IntArray(b.size) { Math.rint((b[it] / bs[it]).toDouble()).coerceIn(Int.MIN_VALUE.toDouble(), Int.MAX_VALUE.toDouble()).toInt() }
+                val (bs, q) = quantizeBias(b, asc, ws)
                 val dl = listOf(b.size)
                 o.write(initMsg(br.name + "_quantized", INT32, dl, i32(q)))
                 o.write(initMsg(br.name + "_quantized_scale", FLOAT, dl, f32(bs)))

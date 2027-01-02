@@ -185,6 +185,8 @@ internal class DecoderPack(private val shape: DecoderShape, private val file: Fi
         /** 生成器图里拿来认音色的那张权重。 */
         const val VOICE_WEIGHT = "dec.ups.0.weight"
         private const val END_TAPS = 7
+        /** 调色时一次算这么多个半精度数。 */
+        private const val BLEND_HALVES = 1 shl 15
         private const val MAX_STAGES = 5
         private const val SPEAKER = PthTraits.SPEAKER_TABLE
         private const val COND_WEIGHT = "dec.cond.weight"
@@ -225,6 +227,51 @@ internal class DecoderPack(private val shape: DecoderShape, private val file: Fi
                 }
             }
             return sum.digest()
+        }
+
+        /**
+         * T-239：几份同样结构的权重按 [shares] 加起来，写成 [file]。[voice] 是调好的模型里认音色那张权重的摘要。
+         * [shift] 加在第一层的偏置上：那里面折着「说话人 × 投影」，先乘后加和先加后乘不一样，差多少由调用方算好，
+         * 这样快速声码器和 8 位模型出来的是同一个声音。
+         */
+        fun blend(packs: List<Opened>, shares: DoubleArray, voice: ByteArray, shift: FloatArray, file: File, step: () -> Unit = {}) {
+            val shape = packs.first().shape
+            if (packs.any { !it.shape.describe(0).contentEquals(shape.describe(0)) }) throw Unfit("几份快速声码器的结构不一样")
+            if (voice.size != DIGEST_BYTES || shift.size != shape.first || shares.size != packs.size) throw Unfit("快速声码器的权重对不上")
+            val from = halvesAt(shape).toInt()
+            val total = packs.first().data.remaining()
+            val preBias = from + 2 * shape.first * shape.features * END_TAPS
+            val head = ByteBuffer.allocate(from).order(ByteOrder.LITTLE_ENDIAN)
+            packs.first().data.duplicate().let { it.limit(from); head.put(it) }
+            for (i in 0 until DIGEST_BYTES) head.put(VOICE_AT + i, voice[i]).put(DIGEST_AT + i, 0)
+            for (i in 0 until shape.floats) {
+                val at = HEAD_BYTES + 4 * i
+                if (i < 2) head.putFloat(at, packs.indices.sumOf { shares[it] * packs[it].data.getFloat(at) }.toFloat())
+                else if (packs.any { it.data.getInt(at) != head.getInt(at) }) throw Unfit("几份快速声码器的重采样滤波器不一样")
+            }
+            val real = FloatArray(1 shl 16) { Half.toFloat(it.toShort()) }
+            val sums = DoubleArray(BLEND_HALVES)
+            val halves = ByteBuffer.allocate(2 * BLEND_HALVES).order(ByteOrder.LITTLE_ENDIAN)
+            java.io.FileOutputStream(file).use { out ->
+                out.write(head.array())
+                var at = from
+                while (at < total) {
+                    step()
+                    val n = minOf(BLEND_HALVES, (total - at) / 2)
+                    sums.fill(0.0)
+                    for (p in packs.indices) for (i in 0 until n) sums[i] += shares[p] * real[packs[p].data.getShort(at + 2 * i).toInt() and 0xffff]
+                    halves.clear()
+                    for (i in 0 until n) {
+                        val channel = (at + 2 * i - preBias) / 2
+                        val value = (if (at + 2 * i >= preBias && channel < shape.first) sums[i] + shift[channel] else sums[i]).toFloat()
+                        halves.putShort(try { Half.fromFloat(value) } catch (_: Half.Unrepresentable) { throw Unfit("调出来的 $value 超出半精度范围") })
+                    }
+                    out.write(halves.array(), 0, 2 * n)
+                    at += 2 * n
+                }
+            }
+            val sum = digest(file)
+            RandomAccessFile(file, "rw").use { it.seek(DIGEST_AT.toLong()); it.write(sum); it.fd.sync() }
         }
 
         /** 内容和写的时候一样。要读完整个文件，只在后台线程调用。 */

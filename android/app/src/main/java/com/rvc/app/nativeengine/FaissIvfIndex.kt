@@ -77,6 +77,19 @@ internal class FaissIvfIndex private constructor(
         return floatsAt(vectorsAt)
     }
 
+    /** 第 [list] 组里第 [slot] 个槽位的特征，还原成浮点写进 [into]。两种存法都认；不快，只在后台用。 */
+    internal fun feature(list: Int, slot: Int, into: FloatArray) {
+        if (!packed) {
+            val from = vectorsAt + 4 * idAt(slot) * d
+            for (j in 0 until d) into[j] = file.getFloat(from + 4 * j)
+            return
+        }
+        val gain = file.getFloat(gainsAt + 4 * slot)
+        for (j in 0 until d) {
+            into[j] = file.getFloat(centroidsAt + 4 * (list * d + j)) + file.getFloat(scalesAt + 4 * j) * gain * file.get(codesAt + slot * d + j)
+        }
+    }
+
     private fun bytesAt(at: Int): ByteBuffer = file.duplicate().also { it.position(at) }.slice().order(ByteOrder.LITTLE_ENDIAN)
     private fun floatsAt(at: Int): FloatBuffer = bytesAt(at).asFloatBuffer()
 
