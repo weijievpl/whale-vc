@@ -185,7 +185,10 @@ class McpToolsTest {
         for (now in listOf(was, RackPreset.LIVE.on(was))) {
             phone.tuning = phone.tuning.copy(rack = now)
             assertEquals(emptyList<Any?>(), call("wv_rack_apply", face)["adjusted"])
-            assertEquals(was, phone.tuning.rack.split())
+            val back = phone.tuning.rack.split()
+            assertEquals(was, back.copy(eqGains = was.eqGains, eqHz = was.eqHz, eqQ = was.eqQ))
+            assertEquals("停着的那五段是手机上最后用的：去掉十段以后回到它", now.eqGains, back.eqGains)
+            assertEquals(face, McpJson.write(call("wv_status")["rack"]))
         }
     }
 

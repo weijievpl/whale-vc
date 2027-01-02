@@ -23,7 +23,6 @@ import com.rvc.app.mcp.McpSchema.text
 import com.rvc.app.mcp.McpSchema.whole
 import com.rvc.app.mcp.McpSchema.word
 import com.rvc.app.rack.Band
-import com.rvc.app.rack.BandShape
 import com.rvc.app.rack.Exciter
 import com.rvc.app.rack.ProLimits
 import com.rvc.app.rack.PostRackUnfit
@@ -600,13 +599,15 @@ internal class RackAsk private constructor(
 
         private class BandAsk(each: McpArgs) {
             val band = each.only("band", "hz", "gainDb", "q", "type").whole("band", 1..ProLimits.BANDS)
-            val hz = each.number("hz", ProLimits.HZ, 1f)
+            private val hz = each.number("hz", ProLimits.HZ, 1f)
             private val gainDb = each.number("gainDb", ProLimits.GAIN_DB, 0.1f)
             private val q = each.number("q", ProLimits.Q, 0.01f)
             private val shape = each.word("type", McpFaces.shapes.keys)?.let(McpFaces.shapes::get)
 
-            /** 改 [was]；null = 新的一段，这时 [hz] 已经看过是写了的。 */
-            fun over(was: Band?): Band = Band(hz ?: was!!.hz, gainDb ?: was?.gainDb ?: 0f, q ?: was?.q ?: 0.9f, shape ?: was?.shape ?: BandShape.PEAK)
+            fun over(was: Band): Band = Band(hz ?: was.hz, gainDb ?: was.gainDb, q ?: was.q, shape ?: was.shape)
+
+            /** 新的一段；没写 hz 就不知道放哪，null。 */
+            fun fresh(): Band? = hz?.let { over(Band(it, 0f, 0.9f)) }
         }
 
         /** 每段都写了 band 就只改那几段，都没写就是整套换掉。 */
@@ -614,8 +615,7 @@ internal class RackAsk private constructor(
             val read = asked.map(::BandAsk)
             val at = asked.first()
             if (read.all { it.band == null }) {
-                if (read.any { it.hz == null }) throw at.bad("均衡整套换掉的话，每一段都要写 hz；只想改其中几段就每段都写上 band")
-                val whole = read.map { it.over(null) }
+                val whole = read.map { it.fresh() ?: throw at.bad("均衡整套换掉的话，每一段都要写 hz；只想改其中几段就每段都写上 band") }
                 return { it.withBands(whole) }
             }
             val numbered = read.sortedBy { it.band ?: throw at.bad("band 要么每一段都写，要么都不写") }
@@ -624,8 +624,9 @@ internal class RackAsk private constructor(
                 val now = live.bands().toMutableList()
                 for (each in numbered) {
                     val i = checkNotNull(each.band) - 1
+                    val more = each.fresh()
                     if (i < now.size) now[i] = each.over(now[i])
-                    else if (i == now.size && each.hz != null) now += each.over(null)
+                    else if (i == now.size && more != null) now += more
                     else throw McpNo(McpNo.ARGUMENT, "现在只有 ${now.size} 段，写不到第 ${i + 1} 段；加一段要接着往下数，并写上 hz")
                 }
                 live.withBands(now)
