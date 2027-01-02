@@ -52,6 +52,7 @@ internal object ImportDetails {
             ImportFrom.LOCAL -> Row("来源", "手机里的文件", file)
             ImportFrom.COMMUNITY -> Row("来源", done.repo?.hub ?: "社区", listOfNotNull(done.repo?.id, file).joinToString(" · ").ifEmpty { null })
             ImportFrom.BUILTIN -> Row("来源", "试机音色", file)
+            ImportFrom.BLEND -> Row("来源", "音色调色盘", file)
         }
     }
 }

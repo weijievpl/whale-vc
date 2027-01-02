@@ -8,6 +8,7 @@ import com.rvc.app.RoleInfo
 import com.rvc.app.RoleManager
 import com.rvc.app.nativeengine.FaissIvfIndex
 import java.io.File
+import java.io.RandomAccessFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -87,6 +88,15 @@ class VoiceBlenderTest {
         }
         assertThrows(PthImportCancelled::class.java) { mix(a to 0.5, b to 0.5, watch = object : VoiceBlender.Watch { override fun registering() { throw PthImportCancelled() } }) }
         assertEquals(before, snapshot())
+        assertThrows("画头像的时候取消", PthImportCancelled::class.java) { mix(a to 0.5, b to 0.5, watch = object : VoiceBlender.Watch { override fun paint(staged: File) { throw PthImportCancelled() } }) }
+        var stop = false
+        assertThrows("画头像的工夫里说了停", PthImportCancelled::class.java) {
+            mix(a to 0.5, b to 0.5, watch = object : VoiceBlender.Watch {
+                override fun stopped() = stop
+                override fun paint(staged: File) { stop = true }
+            })
+        }
+        assertEquals(before, snapshot())
         assertEquals("连暂存的文件夹也没剩", setOf("a", "b"), RoleManager.rolesDir(home).list()!!.toSet())
     }
 
@@ -106,13 +116,13 @@ class VoiceBlenderTest {
         val a = fixtures.install(home, "a", seed = 1, fast = false)
         val b = fixtures.install(home, "b", seed = 2, fast = false)
         val outside = home.parentFile!!.list()!!.toSet()
-        for (name in listOf("../../evil", "..", "a/b\\c", "V1.5 御姐")) {
+        for (name in listOf("../../evil", "..", "a/b\\c", "V1.5 御姐", "\uD83D\uDC69\u200D\uD83C\uDFA4")) {
             val made = mix(a to 0.5, b to 0.5, name = name)
             assertEquals(name, made.name)
             assertEquals(RoleManager.rolesDir(home).canonicalFile, fixtures.voices(home).first { it.modelId == made.id }.dir.parentFile)
         }
         assertEquals(outside, home.parentFile!!.list()!!.toSet())
-        for (bad in listOf("", "   ", "一\n二", "长".repeat(33))) assertThrows(BlendRefused::class.java) { mix(a to 0.5, b to 0.5, name = bad) }
+        for (bad in listOf("", "   ", "一\n二", "长".repeat(33), "\u200B", "御\u200B姐", "\u202E暮色", "\u200D\u200D")) assertThrows(BlendRefused::class.java) { mix(a to 0.5, b to 0.5, name = bad) }
     }
 
     @Test fun whatASourceLacksIsLeftOut() {
@@ -128,6 +138,17 @@ class VoiceBlenderTest {
         val without = mix(a to 0.2, plain to 0.8, index = false)
         assertFalse(without.hasIndex)
         assertEquals(0, fixtures.voices(home).first { it.modelId == without.id }.passport!!.indexVectors)
+    }
+
+    /** 压缩包里带来的索引，维数可能和模型对不上：只有它一份时也不能原样抄过去、说有索引。 */
+    @Test fun anIndexOfTheWrongSizeIsNotPassedOn() {
+        val a = fixtures.install(home, "a", seed = 1, rows = 400, fast = false)
+        val b = fixtures.install(home, "b", seed = 2, fast = false)
+        RandomAccessFile(File(a.dir, IndexConvert.FILE_NAME), "rw").use { it.seek(12); it.write(byteArrayOf(0, 1, 0, 0)) }
+        val made = mix(a to 0.5, b to 0.5)
+        assertFalse(made.hasIndex)
+        assertEquals("说一声，不当没事", 1, made.notes.size)
+        assertFalse(File(fixtures.voices(home).first { it.modelId == made.id }.dir, IndexConvert.FILE_NAME).exists())
     }
 
     @Test fun tiersFollowWhatTheSourcesHave() {

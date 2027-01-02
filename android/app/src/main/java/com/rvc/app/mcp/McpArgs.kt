@@ -67,6 +67,9 @@ internal class McpArgs private constructor(private val given: Map<*, *>, private
     private fun figure(name: String): Double? =
         given[name]?.let { (it as? Number)?.toDouble()?.takeIf(Double::isFinite) ?: throw bad("「$at$name」要写一个数") }
 
+    /** 大于 0 的数，多大都行，原样拿。 */
+    fun amount(name: String): Double? = figure(name)?.also { if (!(it > 0.0)) throw bad("「$at$name」要大于 0") }
+
     /** 写的正好是 0。 */
     fun zero(name: String): Boolean = (given[name] as? Number)?.toDouble() == 0.0
 

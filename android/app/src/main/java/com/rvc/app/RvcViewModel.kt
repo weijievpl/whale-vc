@@ -5,6 +5,10 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.rvc.app.audio.calm
+import com.rvc.app.pthimport.BlendMade
+import com.rvc.app.pthimport.BlendRefused
+import com.rvc.app.pthimport.ModelCheck
+import com.rvc.app.pthimport.VoiceBlender
 import com.rvc.app.rack.withMicOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +48,9 @@ import org.json.JSONObject
 
 /** 反复用到的提示只写一处，说法才不会越写越不一样。 */
 private const val BUSY = "正在下载或导入，请等它完成"
+
+/** 调色没做成时那句话的开头，AI 那边不要它。 */
+internal const val BLEND_FAILED = "没能调成："
 private const val PICK_VOICE = "请先在「音色」页选一个音色"
 private const val VOICE_GONE = "未找到这个音色，可能已经被删除"
 private const val OLD_VOICE = "旧版音色无法使用，请用原来的 .pth 重新导入"
@@ -1766,6 +1773,63 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 ImportEnd("已导入，在「我的音色」里", ImportTally(made = listOf(ImportTally.Made(made.roleId, file = order.main.metadata.name))))
             }
         }
+
+    /**
+     * T-239：拿几个装好的音色按份额调出一个新的。和导入是同一个外壳：同一把锁、同一条进度、同一张「装好了」的卡片；
+     * 另外占住声音那条路的租约，变声、转换文件、试变声都和它抢不到一起。[asked] 是编号和份额，[onEnd] 收调出来的音色，没调成就是 null 和原因。
+     * 在主线程上叫；返回没开始的原因。
+     */
+    internal fun blendVoices(asked: List<Pair<String, Double>>, name: String, includeIndex: Boolean, watch: ImportWatch? = null, onEnd: (BlendMade?, String) -> Unit): String? {
+        if (PreviewSession.ownerSession != 0 || turning == true) return "请先停止变声，再调音色"
+        PreviewSession.exclusiveHolder()?.let { return "${it}还没结束，等它完成再调" }
+        val chosen = asked.map { (id, weight) -> (_roles.value.firstOrNull { it.modelId == id } ?: return "选的音色里有一个不在了，重新选一下").let { it.copy(name = voiceDisplayName(it.name)) } to weight }
+        val started = startImport("正在核对这几个音色", ImportFrom.BLEND, watch = watch) { task ->
+            val lease = PreviewSession.acquireExclusiveLease(PreviewSession.BLEND_HOLDER)
+            var made: BlendMade? = null
+            val end = if (lease == null) ImportEnd("$BLEND_FAILED${PreviewSession.exclusiveHolder()?.let { "${it}还没结束" } ?: "正在变声"}，停了再调") else try {
+                made = lease.use { blend(task, chosen, name, includeIndex) }
+                ImportEnd("「${made.name}」调好了，在「我的音色」里", ImportTally(made = listOf(ImportTally.Made(made.id, made.notes.firstOrNull(), made.recipe.brief()))))
+            } catch (c: java.util.concurrent.CancellationException) {
+                if (!task.cancel.get()) throw c
+                ImportEnd("调色已取消")
+            } catch (refused: BlendRefused) {
+                ImportEnd("$BLEND_FAILED${refused.say}")
+            } catch (e: Throwable) {
+                ImportEnd("$BLEND_FAILED${PlainWords.why(e)}")
+            }
+            onEnd(made, end.message)
+            end
+        }
+        return if (started) null else BUSY
+    }
+
+    /** 调色盘上选着的，关掉再打开还在。只在主线程上改。 */
+    internal val blendPicks = MutableStateFlow(BlendPicks())
+    private val _blendRun = MutableStateFlow(BlendRun())
+    internal val blendRun: StateFlow<BlendRun> = _blendRun.asStateFlow()
+
+    /** 打开调色盘：上一次的结果不再提，正在调的接着看。 */
+    internal fun openBlend() {
+        if (!_blendRun.value.running) _blendRun.value = BlendRun()
+    }
+
+    /** 调色盘上点了「调出新音色」。 */
+    internal fun blendPicked(name: String, includeIndex: Boolean) {
+        _blendRun.value = BlendRun(running = true)
+        blendVoices(blendPicks.value.run { ids.zip(shares) }, name, includeIndex) { made, said -> _blendRun.value = BlendRun(why = said.takeIf { made == null }, made = made != null) }
+            ?.let { _blendRun.value = BlendRun(why = it) }
+    }
+
+    private fun blend(task: ImportTask, chosen: List<Pair<RoleInfo, Double>>, name: String, includeIndex: Boolean): BlendMade {
+        val env = ai.onnxruntime.OrtEnvironment.getEnvironment()
+        val blender = VoiceBlender(task.app.filesDir, { file, features -> ModelCheck.dryRunVoiced(env, file, features) })
+        return blender.make(chosen, name, includeIndex, _roles.value.mapTo(HashSet()) { it.name }, object : VoiceBlender.Watch {
+            override fun stopped(): Boolean = task.isCancelled()
+            override fun step(stage: String, percent: Int) = showStep(stage, percent, fetching = false)
+            override fun registering() { if (task.isCancelled()) throw PthImportCancelled() }
+            override fun paint(staged: File) = BlendCover.paint(staged, chosen.map { it.second })
+        })
+    }
 
     /** 装一个 .pth，取消和没装上都说成一句话。 */
     private fun endOfVoice(task: ImportTask, install: () -> ImportEnd): ImportEnd = try {

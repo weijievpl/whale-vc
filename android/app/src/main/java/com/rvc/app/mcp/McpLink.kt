@@ -15,6 +15,7 @@ import com.rvc.app.AppAudioPreview
 import com.rvc.app.AppForeground
 import com.rvc.app.AppPermissions
 import com.rvc.app.AppPrefs
+import com.rvc.app.BLEND_FAILED
 import com.rvc.app.BuildConfig
 import com.rvc.app.DenoiseLevel
 import com.rvc.app.Earback
@@ -42,6 +43,7 @@ import com.rvc.app.nativeengine.F0Core
 import com.rvc.app.nativeengine.StreamEarMode
 import com.rvc.app.nativeengine.WarmShelf
 import com.rvc.app.ownvoice.KeystoreSeal
+import com.rvc.app.pthimport.BlendMade
 import com.rvc.app.rack.RackPreset
 import com.rvc.app.voiceDisplayName
 import java.io.File
@@ -75,7 +77,7 @@ internal object McpLink {
     /** 人要用声音这一路了：AI 的试变声和导入都停下。没在做就什么也不做。 */
     fun yieldTrial() {
         made?.desk?.room?.bench?.drop()
-        made?.desk?.room?.ops?.drop("用户要用声音了，先停下。下好的部分还在，等用户停了变声再装一次，会接着下")
+        made?.desk?.room?.ops?.giveWay()
         WarmShelf.trial.drop()
     }
 
@@ -84,7 +86,8 @@ internal object McpLink {
         yieldTrial()
         val bench = made?.desk?.room?.bench
         val until = SystemClock.elapsedRealtime() + HALT_MS
-        while ((bench?.quiet() == false || PreviewSession.exclusiveHolder() == PreviewSession.AI_HOLDER) && SystemClock.elapsedRealtime() < until) Thread.sleep(20)
+        val ops = made?.desk?.room?.ops
+        while ((bench?.quiet() == false || ops?.blending() == true || PreviewSession.exclusiveHolder() == PreviewSession.AI_HOLDER) && SystemClock.elapsedRealtime() < until) Thread.sleep(20)
     }
 
     /** 手机上点的「回滚上次 AI 调音」，[seen] 是点的时候看到的那一次。不在主线程上叫。 */
@@ -228,7 +231,7 @@ internal class McpPhoneOfApp(private val vm: RvcViewModel) : McpPhone {
         val hz = reference.usable(role.weights)
         PhoneShelfItem(
             face(role), runCatching { vm.manifestTrainingRate(role.dir) }.getOrNull(), hz, reference.source.id.takeIf { hz != null },
-            trouble = if (RoleManager.isStreamQdqRole(role.dir)) null else OLD,
+            trouble = if (RoleManager.isStreamQdqRole(role.dir)) null else OLD, blend = role.recipe,
         )
     }
 
@@ -263,6 +266,22 @@ internal class McpPhoneOfApp(private val vm: RvcViewModel) : McpPhone {
         runBlocking(Dispatchers.Main) { vm.importForAi(ask, watch) }?.let { throw McpNo(McpNo.BUSY, it) }
         val (said, tally) = end.get()
         return McpModels.installed(said, tally) { id -> vm.roles.value.firstOrNull { it.modelId == id }?.let { voiceDisplayName(it.name) } }
+    }
+
+    override fun blend(ask: PhoneBlend, cancel: AtomicBoolean, step: (OpPhase, String, Int) -> Unit): PhoneInstalled {
+        val end = CompletableFuture<Pair<String, ImportTally>>()
+        val flag = cancel
+        val report = step
+        val watch = object : RvcViewModel.ImportWatch {
+            override val cancel: AtomicBoolean = flag
+            override fun step(fetching: Boolean, text: String, percent: Int) = report(OpPhase.BLENDING, text, percent)
+            override fun ended(said: String, tally: ImportTally) { end.complete(said to tally) }
+        }
+        var blended: BlendMade? = null
+        runBlocking(Dispatchers.Main) { vm.blendVoices(ask.sources, ask.name, ask.includeIndex, watch) { made, _ -> blended = made } }?.let { throw McpNo(McpNo.BUSY, it) }
+        val (said, tally) = end.get()
+        val made = blended ?: throw McpNo(McpNo.CANNOT, said.removePrefix(BLEND_FAILED))
+        return PhoneInstalled(tally.made.map { PhoneInstalled.Role(it.id, made.name) }, made.notes, made)
     }
 
     override fun baseline(): Map<String, Any?>? = vm.voiceProfile.value?.let {

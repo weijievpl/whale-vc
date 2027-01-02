@@ -518,11 +518,11 @@ object PthImport {
     internal fun littleEndian(a: FloatArray): ByteArray = f32(a)
     internal fun littleEndian(a: IntArray): ByteArray = i32(a)
 
-    /** 一个激活从 [low] 到 [high]，按无符号 8 位该用的缩放和零点。0 总在范围里。 */
+    /** 一个激活从 [low] 到 [high]，按无符号 8 位该用的缩放和零点。0 总在范围里。1 和 0 只留给从没动过的：真的正好 0 到 255 的，缩放错开一丁点。 */
     internal fun activationScale(low: Float, high: Float): Pair<Float, Int> {
         val lo = minOf(low, 0f)
         val hi = maxOf(high, 0f)
-        val scale = if (hi > lo) (hi - lo) / 255f else 1f
+        val scale = if (hi > lo) ((hi - lo) / 255f).let { if (it == 1f) Math.nextUp(it) else it } else 1f
         return scale to Math.round(-lo / scale).coerceIn(0, 255)
     }
 

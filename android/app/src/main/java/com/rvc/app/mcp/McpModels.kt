@@ -66,7 +66,7 @@ internal object McpModels {
     private const val LOOK_MS = 20_000L
 
     /** 装不成的多半几秒内就知道，等一下直接说，不用再问一遍。 */
-    private const val QUICK_MS = 3_000L
+    const val QUICK_MS = 3_000L
     private const val MOST_WAIT = 20
 
     private val hubs = linkedMapOf("huggingface" to CommunitySource.HUGGINGFACE, "modelscope" to CommunitySource.MODELSCOPE)
@@ -205,18 +205,20 @@ internal object McpModels {
 
     // ---- 装
 
-    private val stateFace = arrayOf(
-        "opId" to plain("string", "这一次导入的编号"), "state" to word(OpState.entries.map { it.key }, "装完了没有"), "phase" to word(OpPhase.entries.map { it.key }, "在做哪一段"),
+    val stateFace = arrayOf(
+        "opId" to plain("string", "这一次的编号"), "state" to word(OpState.entries.map { it.key }, "装完了没有"), "phase" to word(OpPhase.entries.map { it.key }, "在做哪一段"),
         "stage" to plain("string", "手机上写的那句话"), "progress" to plain("number", "做到哪了，0 到 1"), "name" to plain("string", "装的是哪一个"),
         "roles" to list(plain("object", "roleId、name"), "装好的音色，done 才有"), "notes" to list(plain("string", "一句话"), "装上了，但要留意的"), "problem" to McpSchema.maybe("string", "为什么没装上或者停了"),
+        "blend" to BlendFace.face,
     )
 
-    private fun told(look: OpLook): Map<String, Any?> = linkedMapOf(
+    fun told(look: OpLook): Map<String, Any?> = linkedMapOf(
         "opId" to look.id, "state" to look.state.key, "phase" to look.phase.key, "stage" to look.stage, "progress" to look.percent / 100.0, "name" to look.name,
         "roles" to look.made?.roles.orEmpty().map { linkedMapOf("roleId" to it.id, "name" to it.name) }, "notes" to look.made?.notes.orEmpty(), "problem" to look.why,
+        "blend" to look.made?.blend?.let(BlendFace::told),
     )
 
-    private val stateNeeds = stateFace.map { it.first }
+    val stateNeeds = stateFace.map { it.first } - "blend"
     private val sources = listOf("community", "upload")
 
     private val install = McpTool(
@@ -319,11 +321,11 @@ internal object McpModels {
     }
 
     private val progress = McpTool(
-        "wv_op_get", "看导入到哪了",
-        "带着 opId 看导入的进度、装好的 roleId 或者没装上的原因；不写 opId 看最近一次。waitSeconds 让手机等一等再答，不用一直问。cancel 写 true 就是不装了，下好的部分会留着，再装一次接着下",
+        "wv_op_get", "看导入、调色到哪了",
+        "带着 opId 看导入或者调音色的进度、装好的 roleId 或者没做成的原因；不写 opId 看最近一次。waitSeconds 让手机等一等再答，不用一直问。cancel 写 true 就是不装了，下好的部分会留着，再装一次接着下",
         setOf(McpScope.MODELS), reads = false,
         output = given(*stateFace, need = stateNeeds),
-        input = { table("opId" to text(ID_CHARS, "wv_model_install 给的编号"), "waitSeconds" to whole(0..MOST_WAIT, "最多等几秒，装完会提前回答"), "cancel" to flag("不装了")) },
+        input = { table("opId" to text(ID_CHARS, "wv_model_install、wv_voice_blend 给的编号"), "waitSeconds" to whole(0..MOST_WAIT, "最多等几秒，装完会提前回答"), "cancel" to flag("不装了")) },
     ) { call ->
         call.need(McpScope.MODELS)
         val args = call.args.only("opId", "waitSeconds", "cancel")
@@ -333,16 +335,16 @@ internal object McpModels {
         val cancel = args.flag("cancel") == true
         // 断开以前发的、晚到了的，不能把后来新开始的那个取消掉。
         call.still()
-        val op = (if (id == null) ops.latest() else ops.find(id)) ?: throw McpNo(McpNo.MISSING, "没有这一次导入，可能是太久以前的了")
+        val op = (if (id == null) ops.latest() else ops.find(id)) ?: throw McpNo(McpNo.MISSING, "没有这一次，可能是太久以前的了")
         if (cancel) op.stop("AI 取消了")
         val look = op.await(if (cancel) QUICK_MS else wait * 1_000L)
         McpDone(
             told(look),
             when (look.state) {
-                OpState.DONE -> "导入了「${look.name}」"
-                OpState.FAILED -> "「${look.name}」没有装上"
-                OpState.CANCELLED -> "「${look.name}」的导入取消了"
-                OpState.RUNNING -> "看了导入进度"
+                OpState.DONE -> "「${look.name}」${look.kind.done}"
+                OpState.FAILED -> "「${look.name}」${look.kind.failed}"
+                OpState.CANCELLED -> "「${look.name}」取消了"
+                OpState.RUNNING -> "看了「${look.name}」的进度"
             },
         )
     }

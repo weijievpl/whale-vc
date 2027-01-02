@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** 音色是从哪装来的。 */
-internal enum class ImportFrom { LOCAL, COMMUNITY, BUILTIN }
+internal enum class ImportFrom { LOCAL, COMMUNITY, BUILTIN, BLEND }
 
 /** 一次导入装成了什么样（纯 JVM）：一个个数，不看那句给人看的总结。 */
 internal data class ImportTally(
@@ -72,7 +72,7 @@ internal data class ImportCard(val done: ImportDone, private val roles: List<Rol
     val title: String
         get() {
             val made = done.tally.made.size
-            return if (done.tally.unfinished > 0) "已导入 $made 个，${done.tally.unfinished} 个未完成" else if (made > 1) "已导入 $made 个" else "导入成功"
+            return if (done.tally.unfinished > 0) "已导入 $made 个，${done.tally.unfinished} 个未完成" else if (made > 1) "已导入 $made 个" else if (done.from == ImportFrom.BLEND) "新音色调好了" else "导入成功"
         }
 
     /** 除了新装的，别的各有几个；都没有为 null。 */

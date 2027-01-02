@@ -7,8 +7,8 @@ package com.rvc.app.pthimport
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** 调不成，[message] 是给用户看的原因。 */
-internal class BlendRefused(message: String) : IllegalArgumentException(message)
+/** 调不成，[say] 是给用户看的原因。 */
+internal class BlendRefused(val say: String) : IllegalArgumentException(say)
 
 /** 配方里的一个音色。[share] 是归一以后的份额，整份配方加起来是 1。 */
 data class BlendPart(val roleId: String, val name: String, val share: Double)

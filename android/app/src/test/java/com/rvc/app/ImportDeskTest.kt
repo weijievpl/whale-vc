@@ -35,6 +35,14 @@ class ImportDeskTest {
         assertEquals(emptyList<String>(), ImportCard.warnings(card!!.voices[0]))
     }
 
+    /** 调色盘调出来的也走这张卡，话要说对：不是导入。 */
+    @Test fun aBlendIsNotCalledAnImport() {
+        desk.finish(ImportDone(desk.begin(), ImportFrom.BLEND, ImportTally(made = listOf(ImportTally.Made("mix", file = "御姐 60% · 少年 40%"))), "调好了"), listOf(role("mix", "新音色")))
+        val shown = checkNotNull(card)
+        assertEquals("新音色调好了", shown.title)
+        assertEquals("御姐 60% · 少年 40%", shown.voices.single().file)
+    }
+
     @Test fun theSameImportNeverShowsTwice() {
         val it = done(made("a"))
         desk.finish(it, listOf(role("a")))

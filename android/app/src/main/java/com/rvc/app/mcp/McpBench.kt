@@ -95,6 +95,7 @@ internal data class PhoneBusy(val holder: String, val say: String) {
         const val LIVE = "live"
         const val TRIAL = "trial"
         const val IMPORT = "import"
+        const val BLEND = "blend"
 
         /** 用户点了开始，会话还没登记上的那一小会儿。 */
         val STARTING = PhoneBusy(LIVE, "用户正在开始变声，两样不能同时进行。等用户停了再试")
@@ -115,6 +116,7 @@ internal data class PhoneBusy(val holder: String, val say: String) {
         private val HOLDERS = mapOf(
             PreviewSession.AI_HOLDER to TRIAL, PreviewSession.OFFLINE_HOLDER to "convert", PreviewSession.FITTING_HOLDER to "fitting",
             PreviewSession.LATENCY_HOLDER to "latency", PreviewSession.DIAG_HOLDER to "diagnostics", PreviewSession.G0_HOLDER to "benchmark",
+            PreviewSession.BLEND_HOLDER to BLEND,
         )
     }
 }

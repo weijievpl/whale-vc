@@ -85,6 +85,9 @@ class GraphBlendTest {
             assertEquals("$name 的上限", alive.maxOf { it.second }, high, step)
         }
         assertTrue("从没动过的那个写着 0 到 255，不能当真", mixed.range(dead).second < 10f)
+        val (real, zero) = PthImport.activationScale(0f, 255f)
+        assertTrue("真的正好 0 到 255 的，和从没动过的分得开，也还装得下", real > 1f && (255 - zero) * real >= 255f)
+        assertEquals(1f to 0, PthImport.activationScale(0f, 0f))
     }
 
     @Test fun moreOfAVoiceBringsEveryWeightCloserToIt() {

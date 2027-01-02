@@ -17,6 +17,7 @@ import com.rvc.app.audio.VitalityPreset
 import com.rvc.app.nativeengine.F0Core
 import com.rvc.app.nativeengine.LiveVoiceParams
 import com.rvc.app.nativeengine.StreamEarMode
+import com.rvc.app.pthimport.BlendRecipe
 import com.rvc.app.rack.RackPreset
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -58,7 +59,12 @@ internal data class PhoneShelfItem(
     val referenceFrom: String?,
     /** 为什么用不了；null = 能用。 */
     val trouble: String?,
+    /** 调色调出来的：用了哪几个、各占多少。 */
+    val blend: BlendRecipe? = null,
 )
+
+/** 拿哪几个音色调、各给多大的份额。 */
+internal data class PhoneBlend(val sources: List<Pair<String, Double>>, val name: String, val includeIndex: Boolean)
 
 /** 某个音色的一整套，用不用着都读得到。 */
 internal data class PhoneRole(
@@ -133,6 +139,9 @@ internal interface McpPhone {
      * 不在主线程上叫。
      */
     fun install(ask: PhoneImport, cancel: AtomicBoolean, step: (OpPhase, String, Int) -> Unit): PhoneInstalled
+
+    /** 真的调一个新音色、装上，做完才回来；和用户自己在调色盘上点的是同一条路。做不成抛 [McpNo]。不在主线程上叫。 */
+    fun blend(ask: PhoneBlend, cancel: AtomicBoolean, step: (OpPhase, String, Int) -> Unit): PhoneInstalled
 
     /** 手机上录过的音高统计，只有几个数；没录过是 null。 */
     fun baseline(): Map<String, Any?>?

@@ -4,6 +4,7 @@
  */
 package com.rvc.app.mcp
 
+import com.rvc.app.pthimport.BlendMade
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.CountDownLatch
@@ -14,12 +15,22 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** 导入走到哪一段。[key] 给程序认，只能加，不能改。 */
-internal enum class OpPhase(val key: String) { CHECKING("checking"), DOWNLOADING("downloading"), CONVERTING("converting") }
+internal enum class OpPhase(val key: String) { CHECKING("checking"), DOWNLOADING("downloading"), CONVERTING("converting"), BLENDING("blending") }
+
+/** 在做哪一种：下载导入一个音色，还是拿装好的几个调一个新的。都要占不少内存，同一时刻只做一件。 */
+internal enum class OpKind(
+    val doing: String, val holder: String, val done: String, val failed: String, val cancelled: String,
+    /** 用户要用声音了，让出来时说的话。 */
+    val yielded: String,
+) {
+    INSTALL("正在导入", PhoneBusy.IMPORT, "装好了", "没有装上", "用户在手机上取消了", "用户要用声音了，先停下。下好的部分还在，等用户停了变声再装一次，会接着下"),
+    BLEND("正在调", PhoneBusy.BLEND, "调好了", "没有调成", "用户在手机上取消了", "用户要用声音了，先停下。等用户停了变声再调一次"),
+}
 
 internal enum class OpState(val key: String) { RUNNING("running"), DONE("done"), FAILED("failed"), CANCELLED("cancelled") }
 
 /** 装好了什么。[notes] 是装上了但要留意的话。 */
-internal data class PhoneInstalled(val roles: List<Role>, val notes: List<String> = emptyList()) {
+internal data class PhoneInstalled(val roles: List<Role>, val notes: List<String> = emptyList(), /** 调出来的才有。 */ val blend: BlendMade? = null) {
     data class Role(val id: String, val name: String)
 }
 
@@ -28,14 +39,14 @@ internal data class OpLook(
     val id: String, val name: String, val state: OpState = OpState.RUNNING, val phase: OpPhase = OpPhase.CHECKING, val stage: String = "正在准备", val percent: Int = 0,
     /** 已经请它停了，还没停下来。 */
     val stopping: Boolean = false,
-    val made: PhoneInstalled? = null, val why: String? = null,
+    val made: PhoneInstalled? = null, val why: String? = null, val kind: OpKind = OpKind.INSTALL,
 )
 
-internal class ModelOp(val id: String, name: String, private val shown: () -> Unit) {
+internal class ModelOp(val id: String, name: String, val kind: OpKind = OpKind.INSTALL, private val shown: () -> Unit) {
     val cancel = AtomicBoolean(false)
     private val ended = CountDownLatch(1)
 
-    @Volatile var look = OpLook(id, name)
+    @Volatile var look = OpLook(id, name, kind = kind)
         private set
 
     /** 为什么停的：先说的那个算数。 */
@@ -62,10 +73,10 @@ internal class ModelOp(val id: String, name: String, private val shown: () -> Un
             val done = result.getOrNull()
             when {
                 // 说停的时候已经装好了，就是装好了。
-                done != null -> it.copy(state = OpState.DONE, percent = 100, stage = "装好了", stopping = false, made = done)
+                done != null -> it.copy(state = OpState.DONE, percent = 100, stage = kind.done, stopping = false, made = done)
                 // 用户在音色页上按的取消，也会立起同一面旗。
-                cancel.get() -> it.copy(state = OpState.CANCELLED, stage = "已取消", stopping = false, why = stopped ?: "用户在手机上取消了")
-                else -> it.copy(state = OpState.FAILED, stage = "没有装上", why = (result.exceptionOrNull() as? McpNo)?.say ?: "鲸变这边出了意外，没有装上")
+                cancel.get() -> it.copy(state = OpState.CANCELLED, stage = "已取消", stopping = false, why = stopped ?: kind.cancelled)
+                else -> it.copy(state = OpState.FAILED, stage = kind.failed, why = (result.exceptionOrNull() as? McpNo)?.say ?: "鲸变这边出了意外，${kind.failed}")
             }
         }
         ended.countDown()
@@ -93,11 +104,11 @@ internal class McpOps(private val random: SecureRandom = SecureRandom(), private
     /** 正在装的那一个，给手机页面看；没有是 null。 */
     val live: StateFlow<OpLook?> = shown.asStateFlow()
 
-    fun start(name: String, work: (ModelOp) -> PhoneInstalled): ModelOp {
+    fun start(name: String, kind: OpKind = OpKind.INSTALL, work: (ModelOp) -> PhoneInstalled): ModelOp {
         val op = synchronized(this) {
             busy()?.let { throw it }
             val id = "op_" + Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(12).also(random::nextBytes))
-            ModelOp(id, name, ::publish).also {
+            ModelOp(id, name, kind, ::publish).also {
                 running = it
                 all[id] = it
                 while (all.size > KEPT) all.remove(all.keys.first())
@@ -141,10 +152,17 @@ internal class McpOps(private val random: SecureRandom = SecureRandom(), private
     /** 正在装的停下来。断开、改权限、急停、用户自己要用声音、页面上按了取消时都叫它。 */
     fun drop(why: String): Boolean = synchronized(this) { running }?.stop(why) == true
 
-    /** 正在装，别的先等等；空着返回 null。 */
+    /** 用户要用声音了：正在做的停下来，说清楚为什么。 */
+    fun giveWay(): Boolean = synchronized(this) { running }?.let { it.stop(it.kind.yielded) } == true
+
+    /** AI 正在调音色：声音这一路由它占着。 */
+    @Synchronized
+    fun blending(): Boolean = running?.kind == OpKind.BLEND
+
+    /** 正在装、正在调，别的先等等；空着返回 null。 */
     @Synchronized
     fun busy(): McpNo? = running?.let {
-        McpNo(McpNo.BUSY, "正在导入「${it.look.name}」，等它装完，或者用 wv_op_get 取消", mapOf("holder" to PhoneBusy.IMPORT, "opId" to it.id))
+        McpNo(McpNo.BUSY, "${it.kind.doing}「${it.look.name}」，等它做完，或者用 wv_op_get 取消", mapOf("holder" to it.kind.holder, "opId" to it.id))
     }
 
     private companion object {

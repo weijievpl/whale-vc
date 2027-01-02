@@ -80,6 +80,15 @@ internal class FakePhone : McpPhone {
         return fits(cancel, step)
     }
 
+    /** 调音色收到的，按次序；[mixes] 是手机怎么做，单测换成别的样子。 */
+    val blends = CopyOnWriteArrayList<PhoneBlend>()
+    @Volatile var mixes: (AtomicBoolean, (OpPhase, String, Int) -> Unit) -> PhoneInstalled = { _, _ -> PhoneInstalled(listOf(PhoneInstalled.Role("mix", "新调的"))) }
+
+    override fun blend(ask: PhoneBlend, cancel: AtomicBoolean, step: (OpPhase, String, Int) -> Unit): PhoneInstalled {
+        blends += ask
+        return mixes(cancel, step)
+    }
+
     /** true = 变到一半停在那，等单测放行或者取消。 */
     @Volatile var hold = false
 

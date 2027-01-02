@@ -8,6 +8,7 @@ import com.rvc.app.ArchivePathSafety
 import com.rvc.app.PlainWords
 import com.rvc.app.RoleInfo
 import com.rvc.app.RoleManager
+import com.rvc.app.UnseenText
 import com.rvc.app.nativeengine.FaissIvfIndex
 import com.rvc.app.nativeengine.GeneratorOutputRate
 import java.io.File
@@ -143,7 +144,9 @@ internal class VoiceBlender(
                 null
             }
             go(SAVING, 95)
-            runCatching { watch.paint(staged) }
+            // 头像画不成不要紧，说停就要停。
+            runCatching { watch.paint(staged) }.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+            if (watch.stopped()) throw PthImportCancelled()
             watch.registering()
             val info = PthImport.Info(
                 passport.version, passport.sampleRate, f0 = if (passport.pitched) 1 else 0, upsample = emptyList(), vocoder = passport.vocoder,
@@ -201,6 +204,7 @@ internal class VoiceBlender(
         val only = sources.singleOrNull()?.file
         if (only != null && FaissIvfIndex.vectorCount(only) <= IndexBlend.MOST) {
             only.copyTo(out)
+            IndexConvert.proven(out, features)
             return out
         }
         IndexBlend.write(sources, features, out, step = step)
@@ -224,8 +228,8 @@ internal class VoiceBlender(
         /** 名字里不能有换行这类看不见的字符；列表里已经有的，后面加个数。 */
         fun title(said: String, taken: Set<String>): String {
             val name = said.trim()
-            if (name.isEmpty() || name.codePointCount(0, name.length) > MOST_NAME) throw BlendRefused("名字要有 1 到 $MOST_NAME 个字")
-            if (name.any(Char::isISOControl)) throw BlendRefused("名字里不能有换行这类看不见的字符")
+            if (UnseenText.blank(name) || name.codePointCount(0, name.length) > MOST_NAME) throw BlendRefused("名字要有 1 到 $MOST_NAME 个字")
+            if (UnseenText.inside(name)) throw BlendRefused("名字里不能有换行这类看不见的字符")
             if (name !in taken) return name
             return generateSequence(2) { it + 1 }.map { "$name $it" }.first { it !in taken }
         }
