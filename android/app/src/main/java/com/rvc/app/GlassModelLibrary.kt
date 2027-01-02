@@ -650,6 +650,7 @@ internal fun RoleCardMenuDialog(
         secondary = WhaleDialogAction("关闭", onClick = onDismiss),
     ) {
         val fieldShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
+        role.recipe?.let { Text("调色盘调出来的：${it.brief()}", color = GlassPalette.Ink2, fontSize = WhaleType.Caption) }
         if (role.passport != null) {
             WhaleButton("体检结果", onClick = { onDismiss(); onShowPassport() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE, style = WhaleButtonStyle.TONAL)
         }

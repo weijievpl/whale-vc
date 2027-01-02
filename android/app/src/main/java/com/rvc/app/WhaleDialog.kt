@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -240,6 +241,8 @@ internal fun WhaleSheet(
     /** 标题左边的单色小图标。 */
     mark: WhaleGlyph? = null,
     frame: SheetFrame = SheetFrame.Full,
+    /** 一个抽屉里有几页时，现在是哪一页：换了页从头看起，不停在上一页滚到的地方。 */
+    page: Any? = null,
     /** 标题右边、「完成」左边的小按钮。 */
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
@@ -323,7 +326,7 @@ internal fun WhaleSheet(
                 }
                 if (scrollable) {
                     Column(
-                        Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                        Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(key(page) { rememberScrollState() }),
                         verticalArrangement = Arrangement.spacedBy(if (grouped) 10.dp else 8.dp),
                     ) { content() }
                 } else {
