@@ -182,6 +182,19 @@ class McpHostTest {
         assertTrue(host.look.value.on)
     }
 
+    /** 换配对码是关了门在同一个端口马上再开：旧门要真的放手，新门才开得起来。 */
+    @Test fun theSamePortOpensAgainAtOnceEveryTime() {
+        opened()
+        val port = host.look.value.port
+        repeat(60) { n ->
+            host.renew()
+            assertNull("第 ${n + 1} 次", host.look.value.trouble)
+            assertTrue(host.look.value.on)
+        }
+        assertEquals(port, host.look.value.port)
+        assertEquals(200, send(ping).status)
+    }
+
     @Test fun theKeyOutlivesTheAppButNotItsLock() {
         val first = host.key().secret
         assertFalse("从不明文写盘", File(folder.root, "box").walk().filter { it.isFile }.any { first in it.readText(Charsets.ISO_8859_1) })

@@ -35,6 +35,8 @@ internal class McpServer(
     /** 对方不收、也不走，写就一直卡着。到点替它挂断，免得位置占满了，连急停都进不来。 */
     private val timer = ScheduledThreadPoolExecutor(1, ThreadFactory { work -> thread("whale-mcp-timer", work) }).apply { removeOnCancelPolicy = true }
 
+    private val keeper = thread("whale-mcp-door", Runnable { welcome() })
+
     @Volatile private var closed = false
     val port: Int get() = door.localPort
 
@@ -47,16 +49,25 @@ internal class McpServer(
             close()
             throw e
         }
-        thread("whale-mcp-door", Runnable { welcome() }).start()
+        keeper.start()
     }
 
-    /** 门和还没说完的连接一起关。 */
+    /**
+     * 门和还没说完的连接一起关。守门的线程还停在系统里等人时，端口其实还开着；等它出来才算关好，
+     * 不然换配对码时同一个端口开不回来，还会怪到别的应用头上。
+     */
     fun close() {
         closed = true
         runCatching { door.close() }
         guests.forEach { runCatching { it.close() } }
         hands.shutdown()
         timer.shutdownNow()
+        if (Thread.currentThread() === keeper) return
+        try {
+            keeper.join(CLOSE_MS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
     }
 
     private fun welcome() {
@@ -160,6 +171,7 @@ internal class McpServer(
         private const val SEND_MS = 10_000L
         private const val WHOLE_MS = 10_000L
         private const val LINGER_MS = 500
+        private const val CLOSE_MS = 1_000L
 
         private fun plain(status: Int, why: String, extra: List<Pair<String, String>> = emptyList()) = McpProtocol.refused(status, status, why, extra = extra)
     }
