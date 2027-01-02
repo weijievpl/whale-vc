@@ -4,10 +4,14 @@
  */
 package com.rvc.app.mcp
 
+import com.rvc.app.CommunityAsk
+import com.rvc.app.CommunitySource
 import com.rvc.app.EarbackState
 import com.rvc.app.EchidnaRack
 import com.rvc.app.EchidnaRackPresets
 import com.rvc.app.EngineMode
+import com.rvc.app.ModelHubNetwork
+import com.rvc.app.ModelScopeCatalog
 import com.rvc.app.PreviewSession
 import com.rvc.app.audio.Recipe
 import com.rvc.app.audio.RecipeCode
@@ -63,6 +67,17 @@ internal class FakePhone : McpPhone {
 
     /** 试变声收到的，按次序。 */
     val orders = CopyOnWriteArrayList<PhoneOrder>()
+
+    /** 装音色收到的，按次序。 */
+    val asked = CopyOnWriteArrayList<PhoneImport>()
+
+    /** 装一个音色时手机怎么做；单测换成别的样子。 */
+    @Volatile var fits: (AtomicBoolean, (OpPhase, String, Int) -> Unit) -> PhoneInstalled = { _, _ -> PhoneInstalled(listOf(PhoneInstalled.Role("new", "新来的"))) }
+
+    override fun install(ask: PhoneImport, cancel: AtomicBoolean, step: (OpPhase, String, Int) -> Unit): PhoneInstalled {
+        asked += ask
+        return fits(cancel, step)
+    }
 
     /** true = 变到一半停在那，等单测放行或者取消。 */
     @Volatile var hold = false
@@ -247,9 +262,9 @@ internal class Queued<T>(work: () -> T) {
 }
 
 /** 当场就做，不换线程。[before] 在轮到它之前叫，单测拿来模拟「排队时用户按了停」。 */
-internal class FakeDesk(val phone: FakePhone = FakePhone(), patienceMs: Long = 20_000) : McpDesk {
+internal class FakeDesk(val phone: FakePhone = FakePhone(), patienceMs: Long = 20_000, plaza: ModelPlaza = NoPlaza) : McpDesk {
     val home: File by lazy { Files.createTempDirectory("whale-mcp").toFile().apply { deleteOnExit() } }
-    override val room = McpRoom(patienceMs) { home }
+    override val room = McpRoom(patienceMs, plaza) { home }
     var before: () -> Unit = {}
     var halts = 0
     override val version = "9.9.9"
@@ -266,6 +281,13 @@ internal class FakeDesk(val phone: FakePhone = FakePhone(), patienceMs: Long = 2
         phone.earback(false)
         return PhoneHalt(silent = true, sending = false, earback = false)
     }
+}
+
+/** 单测从不上网。 */
+internal object NoPlaza : ModelPlaza {
+    override suspend fun search(ask: CommunityAsk, sort: ModelScopeCatalog.SortBy): ModelScopeCatalog.SearchResult = error("单测里没有网")
+    override suspend fun find(source: CommunitySource, owner: String, name: String): ModelScopeCatalog.ModelCard? = error("单测里没有网")
+    override suspend fun files(card: ModelScopeCatalog.ModelCard, folder: String): ModelHubNetwork.ModelScopeFilesResult = error("单测里没有网")
 }
 
 /** 照着工具自己给的表核对一份 JSON，只认表里用到的那几种写法。返回哪里对不上。 */

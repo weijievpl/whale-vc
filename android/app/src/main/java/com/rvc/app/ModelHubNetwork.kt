@@ -112,6 +112,8 @@ object ModelHubNetwork {
         val percent: Int? = null,
         val downloadedBytes: Long? = null,
         val totalBytes: Long? = null,
+        /** 还在从网上取；false 是已经在手机上转换了。 */
+        val fetching: Boolean = false,
     )
 
     data class ImportedRole(
@@ -271,10 +273,10 @@ object ModelHubNetwork {
         return all.opened(root, level)
     }
 
-    /** 一张卡片背后的文件列表。[root] 是只看哪个文件夹，空串是整个仓库；HuggingFace 能翻页，用不着一个个文件夹看。 */
+    /** 一张卡片背后的文件列表。[root] 是只看哪个文件夹，空串是整个仓库；HuggingFace 能翻页，页面上用不着一个个文件夹看，AI 点名要看的照样只看那个。 */
     suspend fun listCommunityFiles(model: ModelScopeCatalog.ModelCard, root: String = ""): ModelScopeFilesResult = when (model.source) {
         CommunitySource.MODELSCOPE -> listModelScopeFiles(model, revision = "master", root = root)
-        CommunitySource.HUGGINGFACE -> withContext(Dispatchers.IO) { listHuggingFaceFiles(model.namespace, model.name) }
+        CommunitySource.HUGGINGFACE -> withContext(Dispatchers.IO) { listHuggingFaceFiles(model.namespace, model.name, root) }
         CommunitySource.VOICE_MODELS -> when (val link = model.link) {
             // 指着一个文件的，只看它在的那一层：索引多半就放在旁边。
             is VoiceLink.Hosted -> withContext(Dispatchers.IO) { listHuggingFaceFiles(link.owner, link.repo, link.directory, deep = link.folder) }
@@ -306,6 +308,8 @@ object ModelHubNetwork {
         preferredTier: String = "std",
         buildBothTiers: Boolean = false,
         onProgress: (Progress) -> Unit = {},
+        /** 马上要登记成音色了。抛出就不登记。 */
+        onRegistering: () -> Unit = {},
     ): ImportResult = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
         val (card, pth, index) = order
@@ -339,12 +343,12 @@ object ModelHubNetwork {
             val indexFile = index?.let { File(downloadStage, "voice.index") }
 
             fun cancellationCheck() { job?.ensureActive() }
-            fun progress(stage: String, done: Long? = null, total: Long? = null) {
+            fun progress(stage: String, done: Long? = null, total: Long? = null, fetching: Boolean = false) {
                 cancellationCheck()
                 val percent = if (done != null && total != null && total > 0L) {
                     ((done * 100L) / total).toInt().coerceIn(0, 100)
                 } else null
-                onProgress(Progress(stage, percent, done, total))
+                onProgress(Progress(stage, percent, done, total, fetching))
             }
 
             fun download(file: ModelScopeFile, dest: File, words: String, inspect: (ByteArray) -> Unit = {}) {
@@ -352,7 +356,7 @@ object ModelHubNetwork {
                 // 有特别的话要说（改慢了、对方让等着），就先说那句，进度不动。
                 var note: String? = null
                 var sofar = 0L
-                progress(words, sofar, total)
+                progress(words, sofar, total, fetching = true)
                 downloadCommunityFile(
                     file = file.metadata,
                     dest = dest,
@@ -362,11 +366,11 @@ object ModelHubNetwork {
                     inspect = inspect,
                     say = { said ->
                         note = said
-                        progress(said ?: words, sofar, total)
+                        progress(said ?: words, sofar, total, fetching = true)
                     },
                     onProgress = { done, _ ->
                         sofar = done
-                        progress(note ?: words, sofar, total)
+                        progress(note ?: words, sofar, total, fetching = true)
                     },
                 )
                 cancellationCheck()
@@ -405,6 +409,7 @@ object ModelHubNetwork {
                 return@withContext ImportResult(null, "已经有同名的音色，请先改名或删掉旧的")
             }
             progress("正在装进音色库…")
+            onRegistering()
             val finalId = RoleManager.registerImportedRole(
                 filesDir = appContext.filesDir,
                 vid = converted.vid,

@@ -82,10 +82,10 @@ class McpGateTest {
     }
 
     @Test fun whatCanHurtIsNotGivenAway() {
-        assertEquals("开麦克风、收录音、动档案、改音色的样子，都要用户自己打开", setOf(McpScope.ENGINE, McpScope.OFFLINE, McpScope.PROFILE_READ, McpScope.PROFILE_WRITE, McpScope.ROLES), McpScope.entries.toSet() - McpScope.FIRST)
-        assertEquals("读写档案在手机上是一个开关", 10, McpScope.ROWS.size)
+        assertEquals("开麦克风、收录音、动档案、下载音色、改音色的样子，都要用户自己打开", setOf(McpScope.ENGINE, McpScope.OFFLINE, McpScope.PROFILE_READ, McpScope.PROFILE_WRITE, McpScope.MODELS, McpScope.ROLES), McpScope.entries.toSet() - McpScope.FIRST)
+        assertEquals("读写档案在手机上是一个开关", 11, McpScope.ROWS.size)
         assertEquals(setOf(McpScope.STATUS, McpScope.RACK), McpScope.of(listOf("rack.write", "status.read", "以后才有的")))
-        assertEquals(listOf("status.read", "catalog.read", "voice.write", "rack.write", "recipe.read", "recipe.write", "engine.control", "offline.convert", "profile.read", "profile.write", "role.manage"), McpScope.entries.map { it.key })
+        assertEquals(listOf("status.read", "catalog.read", "voice.write", "rack.write", "recipe.read", "recipe.write", "engine.control", "offline.convert", "profile.read", "profile.write", "model.install", "role.manage"), McpScope.entries.map { it.key })
         assertNotEquals(McpReach.LAN, McpReach.of("读坏了"))
     }
 }

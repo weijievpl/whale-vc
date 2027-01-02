@@ -127,6 +127,12 @@ internal interface McpPhone {
     /** 去掉头像，本来就没有返回 false，动不了的返回 null。不在主线程上叫。 */
     fun undress(id: String): Boolean?
 
+    /**
+     * 真的下载、转换、装上，做完才回来；和用户自己点导入是同一条路、同一把锁。被别的事占着、中途取消、没装上都抛 [McpNo]。
+     * 不在主线程上叫。
+     */
+    fun install(ask: PhoneImport, cancel: AtomicBoolean, step: (OpPhase, String, Int) -> Unit): PhoneInstalled
+
     /** 手机上录过的音高统计，只有几个数；没录过是 null。 */
     fun baseline(): Map<String, Any?>?
     fun order(id: String, tuning: Tuning): PhoneOrder

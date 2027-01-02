@@ -30,11 +30,14 @@ import java.util.Base64
 internal class McpRoom(
     /** 一次问话最多等试变声这么久；还没好就先回编号，免得对方那头先超时。 */
     val patienceMs: Long = 25_000L,
+    val plaza: ModelPlaza = ModelPlaza.Live,
     dir: () -> File,
 ) {
     val sandbox = McpSandbox({ File(dir(), "mcp_sandbox") })
     val bench = McpBench()
     val book = McpBook({ File(dir(), "mcp_book.json") })
+    val inbox = McpInbox({ File(dir(), "mcp_inbox") })
+    val ops = McpOps()
 }
 
 /** 退了一步。[skipped] 是没退成的，一条一条说明。 */
@@ -169,6 +172,7 @@ internal object McpStudio {
         val tuning = args.table("tuningOverride")?.only(*McpFaces.tuningFields.map { it.first }.toTypedArray())?.let { TuningAsk.of(it) }
         val rack = args.table("rackOverride")?.only(*rackFields.map { it.first }.toTypedArray())?.let { RackAsk.of(it) }
         val clips = ids.map { room.sandbox.clip(it) }
+        room.ops.busy()?.let { throw it }
         // 上一次试变声还没完的，由试音台回答，带着它的编号；只是引擎还在收尾的，轮到时等它一下。
         call.desk.aside { it.busy() }?.takeIf { it.holder != PhoneBusy.TRIAL }?.let { throw it.refuse() }
         val picked = call.write(McpScope.OFFLINE) { phone ->

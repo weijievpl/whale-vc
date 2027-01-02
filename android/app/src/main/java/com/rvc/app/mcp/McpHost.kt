@@ -60,6 +60,8 @@ internal class McpHost(private val prefs: SharedPreferences, private val vault: 
         return try {
             next.open(now.port)
             server = next
+            // 上次没来得及清的模型包，一个就有几百兆。
+            desk.room.inbox.tidy()
             log.reopened()
             state.value = state.value.copy(on = true, trouble = null)
             true
@@ -76,6 +78,7 @@ internal class McpHost(private val prefs: SharedPreferences, private val vault: 
         shut()
         server?.close()
         server = null
+        desk.room.inbox.clear()
         state.value = state.value.copy(on = false)
     }
 
@@ -83,6 +86,7 @@ internal class McpHost(private val prefs: SharedPreferences, private val vault: 
     fun shut() {
         pass?.shut()
         desk.room.bench.drop()
+        desk.room.ops.drop("AI 连接断开了")
         WarmShelf.trial.drop()
     }
 
@@ -114,6 +118,7 @@ internal class McpHost(private val prefs: SharedPreferences, private val vault: 
         state.value = state.value.copy(scopes = next)
         pass?.allow(next)
         desk.room.bench.drop()
+        desk.room.ops.drop("用户在手机上改了权限")
     }
 
     /** 换一个新的配对码，旧的当场作废。 */

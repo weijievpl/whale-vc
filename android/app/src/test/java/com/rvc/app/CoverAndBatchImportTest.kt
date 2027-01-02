@@ -209,7 +209,7 @@ class CoverAndBatchImportTest {
     @Test fun batchImportIsExclusiveAndCancellable() {
         val vm = src("RvcViewModel.kt")
         val batch = vm.substringAfter("fun importBatch(uris: List<Uri>) {").substringBefore("private fun displayNameOf(")
-        assertTrue("与单个导入互斥", batch.contains("if (_downloading.value) {"))
+        assertTrue("与单个导入、页面自己的社区导入都互斥", batch.contains("if (_downloading.value || pageImporting) {"))
         assertTrue("取消：当前 .pth 转换立即停", batch.contains("isCancelled = { cancel.get() || batchJob?.isActive == false },"))
         assertTrue("收尾一定复位任务条", batch.substringAfter("} finally {").contains("_downloading.value = false"))
         val cancel = vm.substringAfter("fun cancelPthImport() {").substringBefore("\n    }\n")

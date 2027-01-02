@@ -21,6 +21,7 @@ import com.rvc.app.EarbackCopy
 import com.rvc.app.EchidnaRack
 import com.rvc.app.EchidnaRackPresets
 import com.rvc.app.EngineMode
+import com.rvc.app.ImportTally
 import com.rvc.app.OfflineAudioConverter
 import com.rvc.app.PlainWords
 import com.rvc.app.PreviewSession
@@ -44,7 +45,10 @@ import com.rvc.app.rack.RackPreset
 import com.rvc.app.voiceDisplayName
 import java.io.File
 import java.lang.ref.WeakReference
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 
 /** 整个应用只有这一个「AI 连接」。界面在的时候把自己接上来，走了就摘掉；它不留住界面。 */
 @SuppressLint("StaticFieldLeak") // 只留应用自己的 Context
@@ -67,9 +71,10 @@ internal object McpLink {
         if (phone.get() === old) phone = WeakReference(null)
     }
 
-    /** 人要用声音这一路了：AI 的试变声停下。没在试就什么也不做。 */
+    /** 人要用声音这一路了：AI 的试变声和导入都停下。没在做就什么也不做。 */
     fun yieldTrial() {
         made?.desk?.room?.bench?.drop()
+        made?.desk?.room?.ops?.drop("用户要用声音了，先停下。下好的部分还在，等用户停了变声再装一次，会接着下")
         WarmShelf.trial.drop()
     }
 
@@ -237,6 +242,28 @@ internal class McpPhoneOfApp(private val vm: RvcViewModel) : McpPhone {
     override fun dress(id: String, picture: ByteArray): String? = vm.makeover.wear(id, picture)
     override fun undress(id: String): Boolean? = vm.makeover.bare(id)
 
+    override fun install(ask: PhoneImport, cancel: AtomicBoolean, step: (OpPhase, String, Int) -> Unit): PhoneInstalled {
+        val end = CompletableFuture<Pair<String, ImportTally>>()
+        val flag = cancel
+        val report = step
+        val watch = object : RvcViewModel.ImportWatch {
+            override val cancel: AtomicBoolean = flag
+            override fun step(fetching: Boolean, text: String, percent: Int) {
+                report(if (fetching) OpPhase.DOWNLOADING else OpPhase.CONVERTING, text, percent)
+            }
+
+            override fun ended(said: String, tally: ImportTally) {
+                end.complete(said to tally)
+            }
+        }
+        // 试变声留着的那台引擎先让出内存，转换一个模型要用不少。
+        WarmShelf.trial.drop()
+        // 占没占着、占上，要在主线程上一口气做完，不然用户正好也点了导入。
+        runBlocking(Dispatchers.Main) { vm.importForAi(ask, watch) }?.let { throw McpNo(McpNo.BUSY, it) }
+        val (said, tally) = end.get()
+        return McpModels.installed(said, tally) { id -> vm.roles.value.firstOrNull { it.modelId == id }?.let { voiceDisplayName(it.name) } }
+    }
+
     override fun baseline(): Map<String, Any?>? = vm.voiceProfile.value?.let {
         linkedMapOf(
             "f0MedianHz" to it.f0P50, "f0P10Hz" to it.f0P10, "f0P90Hz" to it.f0P90, "voicedRatio" to it.voicedRatio, "loudnessDb" to it.loudnessDb,
@@ -244,7 +271,7 @@ internal class McpPhoneOfApp(private val vm: RvcViewModel) : McpPhone {
         )
     }
 
-    override fun busy(): PhoneBusy? = PhoneBusy.now() ?: PhoneBusy.STARTING.takeIf { vm.turning == true } ?: PhoneBusy.CONVERTING.takeIf { vm.offlineConvert.value.running }
+    override fun busy(): PhoneBusy? = PhoneBusy.now() ?: PhoneBusy.STARTING.takeIf { vm.turning == true } ?: PhoneBusy.CONVERTING.takeIf { vm.offlineConvert.value.running } ?: PhoneBusy.IMPORTING.takeIf { vm.importing }
 
     override fun order(id: String, tuning: Tuning): PhoneOrder = vm.orderOf(id, tuning) ?: throw McpNo(McpNo.MISSING, "没有这个音色，先用 wv_catalog 看看装了哪些")
 

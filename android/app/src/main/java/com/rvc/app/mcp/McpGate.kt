@@ -34,6 +34,9 @@ internal enum class McpScope(val key: String, val title: String, val note: Strin
     PROFILE_READ("profile.read", "个人档案读写", PROFILE, atFirst = false),
     PROFILE_WRITE("profile.write", "个人档案读写", PROFILE, atFirst = false),
 
+    /** T-237：会用流量、占空间，还牵涉别人的许可，要用户自己勾。 */
+    MODELS("model.install", "下载和导入音色", "在 HuggingFace 和魔搭上搜音色，下载或者从电脑传过来装上", atFirst = false),
+
     /** T-237：只能改样子，没有删掉音色的权限。 */
     ROLES("role.manage", "改音色的名字和头像", "只改样子，不动声音，也删不了音色", atFirst = false),
     ;

@@ -770,6 +770,9 @@ object RoleManager {
         runCatching { MiniZip(zip).use { z -> z.entries().any { it.name == "manifest.json" } } }
             .getOrElse { runCatching { readManifest(zip) }.isSuccess }
 
+    /** 是不是公共文件（底模、音高模型这些）的包。读不出清单的不算。 */
+    internal fun isSharedPackage(zip: File): Boolean = runCatching { readManifest(zip).optString("type", "role") == "shared" }.getOrDefault(false)
+
     /** 借一个临时包给 [block] 用。用完就删；用着的时候残留清理不会碰它（安装的第一步就是清残留）。 */
     internal fun <T> withIncoming(filesDir: File, block: (File) -> T): T {
         val tmp = SafeZipInstaller.newScratchFile(filesDir, ".incoming")
