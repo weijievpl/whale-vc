@@ -161,7 +161,7 @@ internal class McpTool(
     )
 }
 
-/** T-234：九个工具，T-235 又加三个（[McpStudio]）。参数先全部看懂、收进范围，再一次换上；看不懂的整个不做。 */
+/** T-234：九个工具，T-235 又加三个（[McpStudio]），T-237 加上改名字和头像的（[McpRoles]）。参数先全部看懂、收进范围，再一次换上；看不懂的整个不做。 */
 internal object McpTools {
     const val STOP = "wv_emergency_stop"
     private const val ROLE_CHARS = 200
@@ -413,7 +413,7 @@ internal object McpTools {
         else -> "都停了"
     }
 
-    val all: List<McpTool> = listOf(status, telemetry, catalog, voice, engine, tuning, rack, recipe) + McpStudio.all + stop
+    val all: List<McpTool> = listOf(status, telemetry, catalog, voice, engine, tuning, rack, recipe) + McpStudio.all + McpRoles.tool + stop
     fun named(name: String?): McpTool? = all.firstOrNull { it.name == name }
 
     private fun actions(granted: Set<McpScope>): List<String> = listOfNotNull(

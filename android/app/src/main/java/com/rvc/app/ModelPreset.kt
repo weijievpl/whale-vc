@@ -106,26 +106,29 @@ object PresetStore {
     private const val TAG = "PresetStore"
     private const val DIR = "presets"
 
-    private fun dir(ctx: Context): File {
-        val d = File(ctx.filesDir, DIR)
+    private fun dir(ctx: Context): File = dir(ctx.filesDir)
+    private fun dir(home: File): File {
+        val d = File(home, DIR)
         if (!d.exists()) d.mkdirs()
         return d
     }
 
-    private fun f(ctx: Context, modelId: String, kind: String) =
-        File(dir(ctx), "$modelId.$kind.json")
+    private fun f(ctx: Context, modelId: String, kind: String) = f(ctx.filesDir, modelId, kind)
+    private fun f(home: File, modelId: String, kind: String) =
+        File(dir(home), "$modelId.$kind.json")
 
     private fun safeId(modelId: String): String =
         modelId.replace(Regex("[^A-Za-z0-9_.-]"), "_").ifBlank { "default" }
 
-    private fun read(ctx: Context, modelId: String, kind: String): ModelPreset? {
-        val file = f(ctx, safeId(modelId), kind)
+    private fun read(home: File, modelId: String, kind: String): ModelPreset? {
+        val file = f(home, safeId(modelId), kind)
         return PresetFiles.read(file) { Log.w(TAG, it) }
     }
 
-    private fun write(ctx: Context, modelId: String, kind: String, p: ModelPreset) {
+    private fun write(ctx: Context, modelId: String, kind: String, p: ModelPreset) = write(ctx.filesDir, modelId, kind, p)
+    private fun write(home: File, modelId: String, kind: String, p: ModelPreset) {
         runCatching {
-            f(ctx, safeId(modelId), kind).writeText(p.toJson().toString(2))
+            f(home, safeId(modelId), kind).writeText(p.toJson().toString(2))
         }.onFailure { Log.w(TAG, "写 $kind 失败: $it") }
     }
 
@@ -136,16 +139,27 @@ object PresetStore {
      * 整份 user 预设生效。字段级合并会产生"key 来自 user、rms 来自 auto"
      * 这种用户无法理解、也无法复现的组合。
      */
-    fun resolve(ctx: Context, modelId: String, displayName: String? = null): ModelPreset {
-        read(ctx, modelId, "user")?.let { return it }
-        read(ctx, modelId, "auto")?.let { return it }
-        read(ctx, modelId, "builtin")?.let { return it }
+    fun resolve(ctx: Context, modelId: String, displayName: String? = null): ModelPreset = resolve(ctx.filesDir, modelId, displayName)
+
+    internal fun resolve(home: File, modelId: String, displayName: String?): ModelPreset {
+        read(home, modelId, "user")?.let { return it }
+        read(home, modelId, "auto")?.let { return it }
+        read(home, modelId, "builtin")?.let { return it }
         val hintedPitch = ModelPreset.parsePitchHint(displayName)
             ?: ModelPreset.parsePitchHint(modelId)
         if (hintedPitch != null) {
             return ModelPreset.DEFAULT.copy(key = hintedPitch, source = "filename")
         }
         return ModelPreset.DEFAULT
+    }
+
+    /**
+     * T-237：没调过的音色，音调可能是照名字里的 `_p+12` 来的。名字从 [old] 换成 [next] 会让它变的话，先把原来那一份记成这个音色自己的：
+     * 改的是名字，不是声音。
+     */
+    internal fun keepPitch(home: File, modelId: String, old: String, next: String) {
+        val now = resolve(home, modelId, old)
+        if (resolve(home, modelId, next).key != now.key) write(home, modelId, "builtin", now.copy(source = "builtin"))
     }
 
     /** 保存用户手动预设（会覆盖 auto 的优先级，但 auto 文件保留）。 */
