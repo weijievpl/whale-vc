@@ -111,6 +111,10 @@ internal fun GlassOfflineWorkshop(
     // T-107 F3：只有当前角色确有已验收的离线混合 FP16 附图时才出现高精度开关（零假功能）。
     val offlineVariant by vm.offlineVariant.collectAsStateWithLifecycle()
     val offlineHighPrecision by vm.offlineHighPrecision.collectAsStateWithLifecycle()
+    // T-238：下载模型时百分比一直在变，这里只跟着那一行字重组。
+    val followsDenoise by vm.offlineFollowsDenoise.collectAsStateWithLifecycle()
+    val denoise = vm.denoise.state.collectAsStateWithLifecycle()
+    val denoiseNote by remember { derivedStateOf { denoise.value.fileNote(followsDenoise) } }
     val developer by DeveloperMode.unlocked.collectAsStateWithLifecycle()
     // 每次进来、换音色或换档位都重新核对一次附图还在不在。
     LaunchedEffect(active, currentRoleId, tier) { if (active) vm.refreshOfflineQuality() }
@@ -207,6 +211,7 @@ internal fun GlassOfflineWorkshop(
                                 "转换用了 ${"%.1f".format(res.elapsedMs / 1000.0)} 秒",
                                 "只取了前 5 分钟".takeIf { res.truncated },
                                 "${res.failedBlocks} 段没转成，已留空".takeIf { res.failedBlocks > 0 },
+                                DenoiseLevel.missed(res.denoiseAsked, res.denoiseUsed),
                                 "RTF ${"%.2f".format(res.rtf)}x".takeIf { developer },
                             )
                             Text(
@@ -300,6 +305,13 @@ internal fun GlassOfflineWorkshop(
                     WhaleRow("调节声音参数", onClick = { editParams = true }, onClickLabel = "打开音色参数")
                     WhaleRow(FittingCopy.TITLE, note = FittingCopy.ENTRY, onClick = { stopPlayback(); vm.openListening() }, onClickLabel = FittingCopy.OPEN)
                 }
+                WhaleSwitchRow(
+                    title = "随实时降噪",
+                    note = denoiseNote,
+                    checked = followsDenoise,
+                    onCheckedChange = { vm.setOfflineFollowsDenoise(it) },
+                    enabled = editable,
+                )
                 WhaleRow(
                     "效果机架",
                     value = if (rackEnabled) "已打开" else "已关闭",

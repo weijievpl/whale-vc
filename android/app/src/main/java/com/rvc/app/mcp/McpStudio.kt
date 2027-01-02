@@ -4,6 +4,7 @@
  */
 package com.rvc.app.mcp
 
+import com.rvc.app.DenoiseLevel
 import com.rvc.app.audio.Recipe
 import com.rvc.app.audio.RecipeCode
 import com.rvc.app.audio.RecipeFit
@@ -119,10 +120,13 @@ internal object McpStudio {
     /** 场景会连人声一起改，试听时分开写更清楚，不收。 */
     private val rackFields = McpFaces.rackFields.filter { it.first != "scene" }.toTypedArray()
 
+    private const val AS_LIVE = "auto"
+    private val denoised = DenoiseLevel.entries.map { it.pref }
+
     private val convert = McpTool(
         "wv_offline_convert", "离线试变声",
         "拿一段存好的录音，用手机上真正的引擎和机架变一遍，返回结果的编号和声学指标，不改用户现在的设置。默认照现在的音色和参数；" +
-            "recipeCode、tuningOverride、rackOverride 只在这一次试听里生效，按这个次序叠上去。clipIds 一次试几段，逐段给指标，再给平均。通常十几秒，一分钟内接着用同一个音色会快一些；没做完会先给 jobId，过一会儿带着 jobId 再问。变声开着的时候不能用。指标只说得出响不响、哪一段多、音高在哪，说不出像不像、好不好听，要请用户听",
+            "recipeCode、tuningOverride、rackOverride 只在这一次试听里生效，按这个次序叠上去。变声之前先降噪，默认用实时变声选着的那一档，denoise 可以另外指定。clipIds 一次试几段，逐段给指标，再给平均。通常十几秒，一分钟内接着用同一个音色会快一些；没做完会先给 jobId，过一会儿带着 jobId 再问。变声开着的时候不能用。指标只说得出响不响、哪一段多、音高在哪，说不出像不像、好不好听，要请用户听",
         setOf(McpScope.OFFLINE), reads = false, again = false,
         output = given(
             "state" to word(listOf("done", "running"), "做完了没有"), "jobId" to plain("string", "这一次的编号"), "progress" to plain("number", "做到哪了，0 到 1"),
@@ -130,8 +134,9 @@ internal object McpStudio {
             "seconds" to plain("number", "多长"), "sampleRate" to plain("integer", "采样率"),
             "metrics" to plain("object", "结果的指标：rmsDbfs、peakDbfs、crestFactorDb、clippingSamples、voicedRatio、f0MedianHz、f0P10Hz、f0P90Hz、f0IqrSemitones、bandsDb"),
             "source" to plain("object", "原来那段录音的同一组指标"),
+            "denoiseUsed" to word(denoised, "变声之前实际用了哪一档降噪；手机上没有 AI 降噪的模型、或者没跑起来，会换成低一档的"),
             "engineReused" to plain("boolean", "接着用了上一次的模型，没有重新加载"), "tookMs" to plain("integer", "手机上变这一段用了多久"),
-            "clips" to list(plain("object", "clipId、name、outputId、download、seconds、sampleRate、metrics、source、engineReused、tookMs；failedBlocks 大于 0 就是有几小段成了静音"), "写了 clipIds 才有：一段一份，和写的次序一样"),
+            "clips" to list(plain("object", "clipId、name、outputId、download、seconds、sampleRate、metrics、source、denoiseUsed、engineReused、tookMs；failedBlocks 大于 0 就是有几小段成了静音"), "写了 clipIds 才有：一段一份，和写的次序一样"),
             "mean" to plain("object", "写了 clipIds 才有：metrics 和 source 各段的平均，每段一样重"), "used" to plain("object", "这一次用的 voice、tuning、rackName、rack"),
             "adjusted" to list(plain("object", "field、asked、used"), "超出范围、被收回来的参数"), "notes" to list(plain("string", "一句话"), "要留意的事"),
             need = listOf("state", "jobId"),
@@ -143,12 +148,13 @@ internal object McpStudio {
                 "recipeCode" to text(RecipeCode.MOST_CHARS, "先套上这份配方码"),
                 "tuningOverride" to table(*McpFaces.tuningFields, about = "这一次另外改哪几样人声参数"),
                 "rackOverride" to table(*rackFields, about = "这一次另外改哪几样机架"),
+                "denoise" to word(listOf(AS_LIVE) + denoised, "变声之前先用哪一档降噪。$AS_LIVE 是和实时变声选的一样，off 不降噪，light 轻度，ai 是 AI 降噪。不写就是 $AS_LIVE"),
                 "jobId" to text(ID_CHARS, "接着问上一次没做完的；写了它，上面几样都不用写"), "cancel" to flag("和 jobId 一起写 true，就是不做了"),
             )
         },
     ) { call ->
         call.need(McpScope.OFFLINE)
-        val args = call.args.only("clipId", "clipIds", "roleId", "recipeCode", "tuningOverride", "rackOverride", "jobId", "cancel")
+        val args = call.args.only("clipId", "clipIds", "roleId", "recipeCode", "tuningOverride", "rackOverride", "denoise", "jobId", "cancel")
         val bench = call.desk.room.bench
         val again = args.text("jobId", ID_CHARS)
         val patience = call.desk.room.patienceMs
@@ -171,6 +177,7 @@ internal object McpStudio {
         val dish = args.text("recipeCode", RecipeCode.MOST_CHARS)?.let { recipe(it) }
         val tuning = args.table("tuningOverride")?.only(*McpFaces.tuningFields.map { it.first }.toTypedArray())?.let { TuningAsk.of(it) }
         val rack = args.table("rackOverride")?.only(*rackFields.map { it.first }.toTypedArray())?.let { RackAsk.of(it) }
+        val denoise = args.word("denoise", listOf(AS_LIVE) + denoised)?.let { asked -> DenoiseLevel.entries.firstOrNull { it.pref == asked } }
         val clips = ids.map { room.sandbox.clip(it) }
         room.ops.busy()?.let { throw it }
         // 上一次试变声还没完的，由试音台回答，带着它的编号；只是引擎还在收尾的，轮到时等它一下。
@@ -181,7 +188,7 @@ internal object McpStudio {
             val base = dish?.let { RecipeFit.of(it, role.tuning, role.reach).next }
             val sung = (base ?: role.tuning).let { now -> tuning?.over(now, bare = base?.calm() ?: role.bare) ?: now }
             val whole = rack?.let { sung.copy(rack = it.over(sung.rack)) } ?: sung
-            Picked(role, whole, phone.order(role.voice.id, whole))
+            Picked(role, whole, phone.order(role.voice.id, whole, denoise))
         }
         val now = picked.tuning
         val voice = picked.role.voice
@@ -199,10 +206,12 @@ internal object McpStudio {
         )
         return room.bench.start(voice.name) { job ->
             val kept = ArrayList<String>()
+            val missed = LinkedHashSet<String>()
             val told = try {
                 clips.mapIndexed { i, clip ->
                     val take = one(call, job, picked.order, clip, i, clips.size)
                     if (i == clips.lastIndex) job.quiet = true
+                    DenoiseLevel.missed(picked.order.denoise, take.denoised)?.let { missed += it }
                     measured(room.sandbox, job, clip, take, kept)
                 }
             } catch (no: Throwable) {
@@ -216,7 +225,7 @@ internal object McpStudio {
             val lost = told.sumOf { it[LOST] as Int }
             val rest = linkedMapOf(
                 "used" to face, "adjusted" to args.adjusted,
-                "notes" to notes + listOfNotNull("有 $lost 小段没算出来，成了静音，这次的指标不作数".takeIf { lost > 0 }),
+                "notes" to notes + missed + listOfNotNull("有 $lost 小段没算出来，成了静音，这次的指标不作数".takeIf { lost > 0 }),
             )
             if (several == null) told.single() - listOf("clipId", "name", LOST) + rest
             else linkedMapOf("clips" to told, "mean" to linkedMapOf("metrics" to mean(told, "metrics"), "source" to mean(told, "source"))) + rest
@@ -263,7 +272,7 @@ internal object McpStudio {
         val made = sandbox.keep(take.file).also { kept += it }
         linkedMapOf(
             "clipId" to clip.id, "name" to clip.name, "outputId" to made, "download" to McpFiles.OUTPUTS + made, "seconds" to Math.round(facts.seconds * 100) / 100.0,
-            "sampleRate" to facts.rate, "metrics" to metrics, "source" to clip.metrics, "engineReused" to take.reused, "tookMs" to take.tookMs, LOST to take.failedBlocks,
+            "sampleRate" to facts.rate, "metrics" to metrics, "source" to clip.metrics, "denoiseUsed" to take.denoised.pref, "engineReused" to take.reused, "tookMs" to take.tookMs, LOST to take.failedBlocks,
         )
     } finally {
         take.file.delete()

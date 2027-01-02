@@ -16,6 +16,7 @@ import com.rvc.app.AppForeground
 import com.rvc.app.AppPermissions
 import com.rvc.app.AppPrefs
 import com.rvc.app.BuildConfig
+import com.rvc.app.DenoiseLevel
 import com.rvc.app.Earback
 import com.rvc.app.EarbackCopy
 import com.rvc.app.EchidnaRack
@@ -273,14 +274,15 @@ internal class McpPhoneOfApp(private val vm: RvcViewModel) : McpPhone {
 
     override fun busy(): PhoneBusy? = PhoneBusy.now() ?: PhoneBusy.STARTING.takeIf { vm.turning == true } ?: PhoneBusy.CONVERTING.takeIf { vm.offlineConvert.value.running } ?: PhoneBusy.IMPORTING.takeIf { vm.importing }
 
-    override fun order(id: String, tuning: Tuning): PhoneOrder = vm.orderOf(id, tuning) ?: throw McpNo(McpNo.MISSING, "没有这个音色，先用 wv_catalog 看看装了哪些")
+    override fun order(id: String, tuning: Tuning, denoise: DenoiseLevel?): PhoneOrder = vm.orderOf(id, tuning, denoise) ?: throw McpNo(McpNo.MISSING, "没有这个音色，先用 wv_catalog 看看装了哪些")
 
     override fun convert(order: PhoneOrder, clip: File, into: File, cancel: AtomicBoolean, progress: (stage: String, done: Float) -> Unit): PhoneTake = try {
         val made = OfflineAudioConverter.convert(
             context = home, core = vm.core, sourceUri = Uri.fromFile(clip), roleDir = order.dir, roleName = order.name, voice = order.voice, rack = order.rack,
             cancelFlag = cancel, onProgress = { progress(it.stage, it.fraction) }, outDir = into, roleRange = order.range, holder = PreviewSession.AI_HOLDER, warm = WarmShelf.trial,
+            denoise = order.denoise,
         )
-        PhoneTake(made.outputFile, made.failedBlocks, made.reused, made.elapsedMs)
+        PhoneTake(made.outputFile, made.failedBlocks, made.denoiseUsed, made.reused, made.elapsedMs)
     } catch (_: OfflineAudioConverter.Cancelled) {
         throw McpStudio.stopped()
     } catch (no: OfflineAudioConverter.Busy) {

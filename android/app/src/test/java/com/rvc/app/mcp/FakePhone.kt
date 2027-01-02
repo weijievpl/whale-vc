@@ -6,6 +6,7 @@ package com.rvc.app.mcp
 
 import com.rvc.app.CommunityAsk
 import com.rvc.app.CommunitySource
+import com.rvc.app.DenoiseLevel
 import com.rvc.app.EarbackState
 import com.rvc.app.EchidnaRack
 import com.rvc.app.EchidnaRackPresets
@@ -208,8 +209,11 @@ internal class FakePhone : McpPhone {
 
     override fun undress(id: String): Boolean? = if (makeoverRefusal != null) null else faces.remove(id) != null
     override fun baseline(): Map<String, Any?>? = facts
-    override fun order(id: String, tuning: Tuning) = PhoneOrder(
-        id, File("role-$id"), LiveVoiceParams.clamped(tuning.tone, tuning.index, tuning.rms, tuning.protect, tuning.formant, tuning.vitality ?: 0, tuning.formantExact, tuning.pro.prosody, tuning.pro.pitchBy), tuning.rack, null,
+    /** 实时变声选着哪一档降噪；[canDenoise] 是这台手机最高跑得起哪一档。 */
+    var denoise = DenoiseLevel.AI
+    var canDenoise = DenoiseLevel.AI
+    override fun order(id: String, tuning: Tuning, denoise: DenoiseLevel?) = PhoneOrder(
+        id, File("role-$id"), LiveVoiceParams.clamped(tuning.tone, tuning.index, tuning.rms, tuning.protect, tuning.formant, tuning.vitality ?: 0, tuning.formantExact, tuning.pro.prosody, tuning.pro.pitchBy), tuning.rack, null, denoise ?: this.denoise,
     )
 
     /** 用户点了开始变声，会话还没登记上。 */
@@ -241,7 +245,7 @@ internal class FakePhone : McpPhone {
             if (cancel.get()) throw McpStudio.stopped()
             val facts = WavFacts.of(clip)
             val half = facts.mono(clip).let { it.copyOf(it.size - short) }.also { x -> for (i in x.indices) x[i] *= 0.5f }
-            PhoneTake(File(into, "made-${orders.size}.wav").apply { writeBytes(SoundKit.wav(half, facts.rate)) }, 0, reused = orders.size > 1, tookMs = 7).also { made(orders.size) }
+            PhoneTake(File(into, "made-${orders.size}.wav").apply { writeBytes(SoundKit.wav(half, facts.rate)) }, 0, minOf(order.denoise, canDenoise), reused = orders.size > 1, tookMs = 7).also { made(orders.size) }
         }
     }
 }

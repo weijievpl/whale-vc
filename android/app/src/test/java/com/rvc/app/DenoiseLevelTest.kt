@@ -45,6 +45,22 @@ class DenoiseLevelTest {
         assertEquals("说明里的大小就是模型的真实大小", 523L, com.rvc.app.nativeengine.GtcrnAssets.SIZE / 1024)
     }
 
+    /** T-238：转文件那个开关下面的一行，说的就是这一遍会怎么降噪；没用上想用的那一档就说一声。 */
+    @Test fun theFilePageSaysHowTheFileIsCleaned() {
+        val ai = DenoiseState(DenoiseLevel.AI, model = DenoiseModel.READY)
+        assertEquals("先用 AI 降噪去掉杂音，再变声", ai.fileNote(follow = true))
+        assertEquals("模型在不在还没看完，先不说没有", ai.fileNote(follow = true), ai.copy(model = DenoiseModel.UNKNOWN).fileNote(follow = true))
+        assertEquals("AI 降噪的模型还没下载，先用轻度", ai.copy(model = DenoiseModel.MISSING).fileNote(follow = true))
+        assertEquals("轻度不用模型", "先用轻度降噪去掉杂音，再变声", DenoiseState(DenoiseLevel.LIGHT, model = DenoiseModel.MISSING).fileNote(follow = true))
+        assertEquals("实时变声的降噪关着，这里也不降噪", ai.copy(level = DenoiseLevel.OFF).fileNote(follow = true))
+        for (level in DenoiseLevel.entries) assertEquals("不降噪，文件里的杂音会一起变声", ai.copy(level = level).fileNote(follow = false))
+
+        for (level in DenoiseLevel.entries) assertEquals(null, DenoiseLevel.missed(level, level))
+        assertEquals("AI 降噪没用上，这次用的是轻度", DenoiseLevel.missed(DenoiseLevel.AI, DenoiseLevel.LIGHT))
+        assertEquals("AI 降噪没用上，这次没有降噪", DenoiseLevel.missed(DenoiseLevel.AI, DenoiseLevel.OFF))
+        assertEquals("轻度降噪没用上，这次没有降噪", DenoiseLevel.missed(DenoiseLevel.LIGHT, DenoiseLevel.OFF))
+    }
+
     /** T-224：「更多」收着的时候，那一行说的就是里面真的开着的。 */
     @Test fun theFoldedLineNamesWhatIsReallyOn() {
         val state = DenoiseState(DenoiseLevel.AI)

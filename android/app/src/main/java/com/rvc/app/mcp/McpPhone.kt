@@ -4,6 +4,7 @@
  */
 package com.rvc.app.mcp
 
+import com.rvc.app.DenoiseLevel
 import com.rvc.app.EarbackState
 import com.rvc.app.EchidnaRack
 import com.rvc.app.EchidnaRackPresets
@@ -71,10 +72,10 @@ internal data class PhoneRole(
 )
 
 /** 试变声要的东西，一次备齐；之后手机上怎么动都不影响它。 */
-internal class PhoneOrder(val name: String, val dir: File, val voice: LiveVoiceParams, val rack: EchidnaRack.Params, val range: RoleRange?)
+internal class PhoneOrder(val name: String, val dir: File, val voice: LiveVoiceParams, val rack: EchidnaRack.Params, val range: RoleRange?, val denoise: DenoiseLevel)
 
-/** 变好了。[failedBlocks] 是没算出来、补成静音的段数；[reused] 是说接着用了上一次的模型，没有重新加载。 */
-internal class PhoneTake(val file: File, val failedBlocks: Int, val reused: Boolean = false, val tookMs: Long = 0L)
+/** 变好了。[failedBlocks] 是没算出来、补成静音的段数；[reused] 是说接着用了上一次的模型，没有重新加载；[denoised] 是实际用上的那一档降噪。 */
+internal class PhoneTake(val file: File, val failedBlocks: Int, val denoised: DenoiseLevel, val reused: Boolean = false, val tookMs: Long = 0L)
 
 /**
  * 鲸变这一头（纯接口，单测里换成假的）。读写都走界面在用的同一份状态，没有第二份。
@@ -135,7 +136,8 @@ internal interface McpPhone {
 
     /** 手机上录过的音高统计，只有几个数；没录过是 null。 */
     fun baseline(): Map<String, Any?>?
-    fun order(id: String, tuning: Tuning): PhoneOrder
+    /** [denoise] 不写就是实时变声现在选的那一档。 */
+    fun order(id: String, tuning: Tuning, denoise: DenoiseLevel? = null): PhoneOrder
 
     /** 声音这一路正被谁占着。哪条线程都能叫。 */
     fun busy(): PhoneBusy? = PhoneBusy.now()
