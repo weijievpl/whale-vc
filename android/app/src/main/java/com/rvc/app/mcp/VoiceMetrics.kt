@@ -47,6 +47,19 @@ internal object VoiceMetrics {
         ) + pitch(pcm, rate)
     }
 
+    /** 几段各量各的，再求平均：每段一样重，和先后次序无关。没量出来的那几段不算进去，都没有就是 null。 */
+    fun mean(all: List<Map<String, Any?>>): Map<String, Any?> = all.flatMap { it.keys }.distinct().associateWithTo(LinkedHashMap()) { name ->
+        val said = all.mapNotNull { it[name] }
+        val tables = said.filterIsInstance<Map<*, *>>()
+        // 先排好再加：加的次序不一样，末位会差一点。
+        val numbers = said.filterIsInstance<Number>().map { it.toDouble() }.sorted()
+        when {
+            tables.isNotEmpty() -> mean(tables.map { table -> table.entries.associate { it.key.toString() to it.value } })
+            numbers.isNotEmpty() -> round(numbers.sum() / numbers.size)
+            else -> null
+        }
+    }
+
     /** 每一段占 100–10000 Hz 总能量的多少（dB，0 是全部）。采样率太低、够不着的那几段是 null。 */
     fun bands(pcm: FloatArray, rate: Int): Map<String, Double?> {
         val sums = DoubleArray(BANDS.size)

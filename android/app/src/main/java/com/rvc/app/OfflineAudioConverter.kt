@@ -12,6 +12,7 @@ import android.util.Log
 import com.rvc.app.nativeengine.NativeEngineConfig
 import com.rvc.app.nativeengine.NativeModelStore
 import com.rvc.app.nativeengine.NativeRvcEngine
+import com.rvc.app.nativeengine.WarmShelf
 import java.io.File
 import java.nio.ByteOrder
 import java.util.concurrent.ArrayBlockingQueue
@@ -63,6 +64,8 @@ object OfflineAudioConverter {
         val precisionUsed: com.rvc.app.pthimport.Precision = com.rvc.app.pthimport.Precision.QDQ,
         /** T-107 F3：高精度附图失败、已退回基础 QDQ 重跑时的原因（未回退为 null）。 */
         val fallbackReason: String? = null,
+        /** T-236：用的是上一次留下的模型，没有重新加载。 */
+        val reused: Boolean = false,
     ) {
         val rtf: Double
             get() = if (inputDurationSec > 0.05) (elapsedMs / 1000.0) / inputDurationSec else 0.0
@@ -114,6 +117,8 @@ object OfflineAudioConverter {
         roleRange: com.rvc.app.audio.RoleRange? = com.rvc.app.audio.PitchRangeSession.forRole(roleDir),
         /** T-235：占着租约时，别处的提示里怎么称呼它。 */
         holder: String = PreviewSession.OFFLINE_HOLDER,
+        /** T-236：连着转几次时，模型从这上面拿、做完放回去；不给就每次现开现关。 */
+        warm: WarmShelf? = null,
     ): Result {
         val startedAt = SystemClock.elapsedRealtime()
         // 复审 #6：与实时变声共用原子会话租约（覆盖启动 → 运行 → 引擎工作线程退出）；实时在册时拿不到，
@@ -146,7 +151,7 @@ object OfflineAudioConverter {
                 lastExit = exited
                 runAttempt(
                     context, core, sourceUri, roleDir, roleName, voice, rack, cancelFlag, onProgress,
-                    startedAt, precision, variant.takeIf { precision != com.rvc.app.pthimport.Precision.QDQ }, exited, outDir, roleRange,
+                    startedAt, precision, variant.takeIf { precision != com.rvc.app.pthimport.Precision.QDQ }, exited, outDir, roleRange, warm,
                 )
             }
             return outcome.value.copy(precisionUsed = outcome.precision, fallbackReason = outcome.fallbackReason)
@@ -174,6 +179,7 @@ object OfflineAudioConverter {
         exited: java.util.concurrent.CountDownLatch,
         outDir: File,
         roleRange: com.rvc.app.audio.RoleRange?,
+        warm: WarmShelf?,
     ): Result {
         val mixed = precision != com.rvc.app.pthimport.Precision.QDQ
         var engine: NativeRvcEngine? = null
@@ -249,6 +255,8 @@ object OfflineAudioConverter {
                     exited.countDown()
                 },
                 onPitchLost = { pitchLost.set(it) },
+                // 高精度附图只用一次，不留。
+                warm = warm.takeIf { !mixed },
             )
             engine = e
             postRackHandedOff = true
@@ -259,6 +267,7 @@ object OfflineAudioConverter {
                 throw t
             }
             checkAbort(cancelFlag)
+            val reused = e.startedWarm
 
             val hop = tier.blockSamples
             val latency = OfflineRenderPlan.latencySamples(
@@ -366,7 +375,8 @@ object OfflineAudioConverter {
             // 新结果就绪后才清理旧产物（取消 / 失败时旧结果仍可试听与导出）。
             dir.listFiles()?.filter { it.isFile && it != outFile && (it.name.endsWith(".wav") || it.name.endsWith(".part")) }
                 ?.forEach { it.delete() }
-            Log.i(TAG, "offline done src=$sourceName in=${decoded.samples} out=${w.samplesWritten} tier=$tier precision=$precision failed=${failedBlocks.get()} truncated=${decoded.truncated}")
+            if (failedBlocks.get() == 0) e.leaveWarm()
+            Log.i(TAG, "offline done src=$sourceName in=${decoded.samples} out=${w.samplesWritten} tier=$tier precision=$precision failed=${failedBlocks.get()} truncated=${decoded.truncated} reused=$reused")
             return Result(
                 outputFile = outFile,
                 sourceUri = sourceUri,
@@ -377,6 +387,7 @@ object OfflineAudioConverter {
                 elapsedMs = SystemClock.elapsedRealtime() - startedAt,
                 truncated = decoded.truncated,
                 failedBlocks = failedBlocks.get(),
+                reused = reused,
             )
         } finally {
             runCatching { writer?.close() }

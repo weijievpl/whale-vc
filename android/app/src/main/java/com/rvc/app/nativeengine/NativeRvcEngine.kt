@@ -564,6 +564,8 @@ class NativeRvcEngine(
     private val onHeard: HeardListener? = null,
     /** T-218：识别音高的模型一个能用的都不剩了，变声没法继续。后台线程上叫，最多一次。 */
     private val onPitchLost: ((Throwable) -> Unit)? = null,
+    /** T-236：模型先看看这上面有没有现成的，用完放回去；不给就现开现关。只有 AI 试变声给。 */
+    warm: WarmShelf? = null,
 ) {
     private class GeneratorSession(
         val role: StreamQdqRole,
@@ -634,8 +636,8 @@ class NativeRvcEngine(
             users.decrementAndGet()
         }
 
-        /** Must run off the realtime worker; waits for already-enqueued synth work to leave. */
-        fun closeWhenIdle() {
+        /** Must run off the realtime worker; waits for already-enqueued synth work to leave. [leave] 接手基础图，不给就关掉。 */
+        fun closeWhenIdle(leave: ((OwnedGenerator<OrtSession>) -> Unit)? = null) {
             var interrupted = false
             synchronized(closeLock) { closeRequested.set(true) }
             while (users.get() > 0) {
@@ -649,7 +651,7 @@ class NativeRvcEngine(
                 // 基础租约已清零：候选不会再有在用的 run，立即关（只关一次，并归还它的额度）。
                 runCatching { candidate.retire(0L) }
                 // T-107 C1 / T-110 P1-1：会话真正关闭后才归还生成器额度（待关闭的实例也占额度）。
-                runCatching { base.close() }
+                if (leave != null) runCatching { leave(base) } else runCatching { base.close() }
             }
             if (interrupted) Thread.currentThread().interrupt()
         }
@@ -687,6 +689,11 @@ class NativeRvcEngine(
     }
 
     companion object {
+        private val WARM_EAR = WarmShelf.Spot<OrtSession>()
+        private val WARM_PITCH = WarmShelf.Spot<OrtSession>()
+        private val WARM_VOICE = WarmShelf.Spot<OwnedGenerator<OrtSession>?>()
+        private val WARM_INDEX = WarmShelf.Spot<FaissIvfIndex>()
+
         const val TAG = "WhaleNativeRvc"
         const val SR = 48000
         const val T = 100                 // 流式窗口帧数（10 ms/帧）
@@ -1137,6 +1144,16 @@ class NativeRvcEngine(
     /** T-108 N2：最近一次 QNN 准入的放置证据与建会话方式（遥测用）。 */
     @Volatile private var qnnPlacement: ProviderProfile.Result? = null
     @Volatile private var qnnOpenInfo: String = ""
+
+    private val hand = WarmHand(warm)
+
+    /** 开起来的时候一个模型都没重新加载。 */
+    val startedWarm: Boolean get() = hand.warm
+
+    /** 这一次做成了，模型可以留给下一次。[stop] 之前叫。 */
+    fun leaveWarm() {
+        hand.keep = true
+    }
 
     private lateinit var role: StreamQdqRole
     private lateinit var env: OrtEnvironment
@@ -1791,7 +1808,9 @@ class NativeRvcEngine(
             // 只在两个基础模型都有现成 .ort 缓存时才同时开：从 .onnx 头一次优化很吃内存，还是一个一个来。
             val together = NativeOrtLoad.isCached(hubertFile) && NativeOrtLoad.isCached(f0File)
             val hubertOpening = earlySession(together, "特征模型", "whale-open-feat", { s: OrtSession -> s.closeOwned() }) {
-                inferenceThreads.creating(InferenceStage.FEATURE) { NativeOrtLoad.create(env, hubertFile) { sessionOptions(effF) } }
+                hand.open(WARM_EAR, "${WarmShelf.mark(hubertFile)}|$effF") {
+                    inferenceThreads.creating(InferenceStage.FEATURE) { NativeOrtLoad.create(env, hubertFile) { sessionOptions(effF) } }
+                }
             }.also { openings += it }
             // 音高会话：排在前面的文件缺失或加载失败时，换后面的并说一声。
             val f0Opening = earlySession(together, "音高模型", "whale-open-f0", { core: PitchCore -> core.close() }) { openF0() }
@@ -1802,8 +1821,10 @@ class NativeRvcEngine(
             val genIdentity = candidate?.graphSha256 ?: PhaseLock.cacheIdentity(genFile, genForUse, role.generatorSha256(genFile))
             // T-110 P1-1：先占额度再建；停止后马上重开时，在这里等上一次引擎的会话真正关完。
             val baseOwner = timeline.step("生成器") {
-                OwnedGenerator.reserve(generatorBudget, "base", START_QUOTA_WAIT_MS, closer = { s: OrtSession -> s.closeOwned() }) {
-                    inferenceThreads.creating(InferenceStage.SYNTH) { NativeOrtLoad.create(env, genForUse, genIdentity) { sessionOptions(effS) } }
+                hand.open(WARM_VOICE, "$genIdentity|${WarmShelf.mark(genForUse)}|$effS") {
+                    OwnedGenerator.reserve(generatorBudget, "base", START_QUOTA_WAIT_MS, closer = { s: OrtSession -> s.closeOwned() }) {
+                        inferenceThreads.creating(InferenceStage.SYNTH) { NativeOrtLoad.create(env, genForUse, genIdentity) { sessionOptions(effS) } }
+                    }
                 }
             } ?: throw NativeEngineException(
                 if (Thread.currentThread().isInterrupted) "启动已取消" else "上一次变声的模型还没释放完，请稍等几秒再开启；一直这样请重启应用",
@@ -1848,7 +1869,7 @@ class NativeRvcEngine(
             holdPitch(f0Opening.take())
             // 检索索引：失败只记警告并跳过（MicMask LiveRvc.kt:486-489 同款：无索引降级，不阻断变声）。
             index = role.indexBin?.let { file ->
-                runCatching { timeline.step("检索索引") { FaissIvfIndex.load(file, netGEmb) } }.onFailure {
+                runCatching { timeline.step("检索索引") { hand.open(WARM_INDEX, "${WarmShelf.mark(file)}|$netGEmb") { FaissIvfIndex.load(file, netGEmb) } } }.onFailure {
                     Log.w(TAG, "live 检索索引已跳过：${it.message}")
                     onStatus("检索索引已跳过（${it.message}），继续变声")
                 }.getOrNull()
@@ -2186,7 +2207,9 @@ class NativeRvcEngine(
             find = { config.modelStore.resolve(it, filesDir) },
             none = { why -> NativeEngineException(if (why == null) noPitchModel() else "音高模型都用不了（${pitches.broken.joinToString("、") { it.label }}）：${why.message}", why) },
         ) { core, model ->
-            val session = inferenceThreads.creating(InferenceStage.PITCH) { NativeOrtLoad.create(env, model) { sessionOptions(effF) } }
+            val session = hand.open(WARM_PITCH, "${WarmShelf.mark(model)}|$effF") {
+                inferenceThreads.creating(InferenceStage.PITCH) { NativeOrtLoad.create(env, model) { sessionOptions(effF) } }
+            }
             try {
                 PitchCore(core, env, session)
             } catch (t: Throwable) {
@@ -3327,13 +3350,16 @@ class NativeRvcEngine(
                 it.close()
             }
         }
-        runCatching { hubert?.closeOwned() }
+        runCatching { hubert?.let { hand.done(it) { s -> s.closeOwned() } } }
         runCatching { ear?.close() }
         pitchCore?.let { spectrumNote = it.spectrum() }
-        pitchCore?.close()
-        activeGenerator?.closeWhenIdle()
+        pitchCore?.close { hand.done(it) { s -> s.closeOwned() } }
+        activeGenerator?.closeWhenIdle { hand.done(it) { owner -> owner.close() } }
         // 冷启动半途失败：基础图还没移交，由这里关（只关一次，额度随之归还）。
         runCatching { startingBase?.close() }
+        // 索引只是一段只读映射，没有要关的。
+        index?.let { hand.done(it) {} }
+        hand.end()
         hubert = null; pitchCore = null; pitchLeaving = null; startingBase = null
         activeGenerator = null
         index = null

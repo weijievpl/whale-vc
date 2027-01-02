@@ -97,11 +97,12 @@ internal class PitchCore(val core: F0Core, private val env: OrtEnvironment, priv
         peaks = if (confidence) F0Confidence.peaks(all, frames, stride, ownPeak) else 0
     }
 
-    fun close() {
+    /** 前端和缓冲区总是关掉；模型本身交给 [leave]，不给就一起关。 */
+    fun close(leave: (OrtSession) -> Unit = { it.closeOwned() }) {
         if (!closed.compareAndSet(false, true)) return
         runCatching { astra?.close() }
         runCatching { net?.close() }
-        runCatching { session.closeOwned() }
+        runCatching { leave(session) }
     }
 
     private companion object {

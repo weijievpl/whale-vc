@@ -1,5 +1,6 @@
 package com.rvc.app
 
+import com.rvc.app.nativeengine.WarmShelf
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Native preview session ownership and diagnostic exclusion. */
@@ -32,15 +33,16 @@ object PreviewSession {
     const val LATENCY_HOLDER = "延迟测量"
     const val G0_HOLDER = "声码器测速"
 
+    /** T-236：声音这一路给了别人，AI 试变声留着的模型就马上放掉，把内存和额度让出来；下面几个入口都一样。 */
     fun beginIfNoDiag(): Int? = synchronized(lock) {
         if (diagActive) {
             startRejectedByDiag++
             return@synchronized null
         }
         beginLocked()
-    }
+    }?.also { WarmShelf.trial.drop() }
 
-    fun begin(): Int = synchronized(lock) { beginLocked() }
+    fun begin(): Int = synchronized(lock) { beginLocked() }.also { WarmShelf.trial.drop() }
 
     private fun beginLocked(): Int {
         val id = seq.incrementAndGet()
@@ -132,7 +134,7 @@ object PreviewSession {
         diagHolder = holder
         diagNote = null
         DiagLease(diagToken)
-    }
+    }?.also { if (holder != AI_HOLDER) WarmShelf.trial.drop() }
 
     fun resetForTest() {
         synchronized(lock) {

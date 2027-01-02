@@ -15,6 +15,8 @@ import com.rvc.app.audio.VitalityDesk
 import com.rvc.app.audio.VitalityPreset
 import com.rvc.app.audio.calm
 import com.rvc.app.nativeengine.PitchBy
+import com.rvc.app.nativeengine.WarmHand
+import com.rvc.app.nativeengine.WarmShelf
 import com.rvc.app.rack.MemoryPrefs
 import com.rvc.app.rack.Band
 import com.rvc.app.rack.BandShape
@@ -22,6 +24,7 @@ import com.rvc.app.rack.Exciter
 import com.rvc.app.rack.RackPreset
 import com.rvc.app.rack.RackVoice
 import java.util.Base64
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.After
@@ -45,7 +48,9 @@ class McpTrialTest {
 
     @After fun tidy() {
         phone.hold = false
+        phone.made = {}
         desk.room.bench.drop()
+        WarmShelf.trial.drop()
         PreviewSession.resetForTest()
     }
 
@@ -157,6 +162,121 @@ class McpTrialTest {
         val notes = (said["notes"] as List<*>).map { it as String }
         assertTrue("没录过音高、目标没收拢，都说一声：$notes", notes.any { "录过自己的音高" in it } && notes.any { "compressRatio 是 0" in it })
         assertEquals(was, phone.tuning)
+    }
+
+    private fun tone(hz: Double, loud: Float = 1f): String =
+        upload(SoundKit.wav(SoundKit.hum(hz, 1.0, 16_000).also { x -> for (i in x.indices) x[i] *= loud }, 16_000))
+
+    private fun several(ids: List<String>, more: String = "") = call("wv_offline_convert", """{"clipIds":[${ids.joinToString(",") { "\"$it\"" }}]$more}""")
+
+    /** T-236：几段用同一套参数挨个变，逐段和单独变出来的一样，平均值和次序无关。 */
+    @Test fun severalClipsAreTriedWithTheSameNumbers() {
+        phone.leavingMs = 30
+        val ids = listOf(tone(150.0), tone(220.0, 0.5f), tone(300.0))
+        val more = ""","tuningOverride":{"pitchFine":2.35},"rackOverride":{"preset":"near","master":true}"""
+        val said = several(ids, more)
+        val each = (said["clips"] as List<*>).map { it as Map<*, *> }
+        assertEquals(ids, each.map { it["clipId"] })
+        assertEquals(3, phone.orders.size)
+        assertEquals("三段用的是同一套", 1, phone.orders.map { it.voice to it.rack }.distinct().size)
+        assertEquals(2.35f, phone.orders[0].voice.pitchShift, 1e-5f)
+        assertEquals(listOf(false, true, true), each.map { it["engineReused"] })
+        assertEquals(listOf(150.0, 220.0, 300.0).average(), said.at("mean", "metrics", "f0MedianHz").number(), 1.5)
+        val loud = each.map { it.at("metrics", "rmsDbfs").number() }
+        assertEquals(loud.average(), said.at("mean", "metrics", "rmsDbfs").number(), 0.006)
+        assertEquals("平均里也分每一段频率", VoiceMetrics.BANDS.map { it.first }, (said.at("mean", "source", "bandsDb") as Map<*, *>).keys.toList())
+        assertNull("多段时上面没有单独的结果", said["outputId"])
+        for (one in each) assertNotNull(desk.room.sandbox.outputFile(one["outputId"] as String))
+        assertEquals("单独变出来的也是这个数", each[1]["metrics"], convert(more, ids[1])["metrics"])
+        assertEquals("换个次序平均不变", said["mean"], several(ids.reversed(), more)["mean"])
+        val one = several(listOf(ids[0]), more)
+        assertEquals("写成一列就按一列回答", 1, (one["clips"] as List<*>).size)
+        for (name in listOf("rmsDbfs", "f0MedianHz")) assertEquals(one.at("clips", 0, "metrics", name).number(), one.at("mean", "metrics", name).number(), 0.0)
+    }
+
+    /** 太多、没有这段、写法不对：一段都不跑。 */
+    @Test fun aListThatMakesNoSenseRunsNothing() {
+        val ids = List(McpStudio.MOST_AT_ONCE + 1) { upload() }
+        assertEquals(McpNo.ARGUMENT, assertThrows(McpNo::class.java) { several(ids) }.code)
+        assertEquals("加上 clipId 也是这么多", McpNo.ARGUMENT, assertThrows(McpNo::class.java) { several(ids.drop(1), ""","clipId":"${ids[0]}"""") }.code)
+        assertEquals(McpNo.MISSING, assertThrows(McpNo::class.java) { several(listOf(ids[0], "c_0000000000000000")) }.code)
+        for (bad in listOf("[]", "\"${ids[0]}\"", "[1]", "[null]", "[\"${"长".repeat(65)}\"]")) {
+            assertEquals(bad, McpNo.ARGUMENT, refused("wv_offline_convert", """{"clipIds":$bad}""").code)
+        }
+        assertEquals(0, phone.orders.size)
+        val said = several(ids.drop(1), ""","clipId":"${ids[1]}"""")
+        assertEquals("重复写的只变一遍", ids.drop(1), (said["clips"] as List<*>).map { (it as Map<*, *>)["clipId"] })
+        assertEquals("六份结果都还在", 6, java.io.File(desk.home, "mcp_sandbox/outputs").list().orEmpty().size)
+    }
+
+    /** 变了一半用户点了开始变声，或者自己取消：后面的不变了，前面变好的也不留。 */
+    @Test fun aBatchCutShortLeavesNothing() {
+        desk = FakeDesk(patienceMs = 20)
+        val ids = listOf(upload(), upload(), upload())
+        fun outputs() = java.io.File(desk.home, "mcp_sandbox/outputs").list().orEmpty().size
+        fun begin(): Any? {
+            phone.hold = true
+            return several(ids)["jobId"].also { phone.hold = false }
+        }
+        phone.made = { if (it == 2) phone.starting = true }
+        val job = begin()
+        fun ending(id: Any?): McpNo? = runCatching { call("wv_offline_convert", """{"jobId":"$id"}""") }.exceptionOrNull() as? McpNo
+        until("说得出为什么停下") { ending(job)?.more?.get("holder") == PhoneBusy.LIVE }
+        assertEquals(2, phone.orders.size)
+        assertEquals(0, outputs())
+        phone.starting = false
+        phone.made = { if (it == 3) desk.room.bench.drop() }
+        val next = begin()
+        until("取消了") { ending(next)?.code == McpNo.CLOSED }
+        assertEquals(3, phone.orders.size)
+        assertEquals(0, outputs())
+        assertEquals(0, desk.room.sandbox.workDir().list().orEmpty().size)
+        assertTrue(desk.room.bench.quiet())
+    }
+
+    /** 前一段变好了、模型也留下了，整件事后来却没成：留下的关掉，引擎收尾晚、这时才放回来的也不收。 */
+    @Test fun aBatchThatFailsAfterwardsKeepsNoModels() {
+        desk = FakeDesk(patienceMs = 20)
+        val ids = listOf(upload(), upload())
+        val (kept, late) = WarmShelf.Spot<Any>() to WarmShelf.Spot<Any>()
+        val closed = ConcurrentLinkedQueue<String>()
+        fun fails(why: String, stop: () -> Unit) {
+            closed.clear()
+            val hand = WarmHand(WarmShelf.trial).apply { keep = true }
+            val model = hand.open(late, why) { Any() }
+            phone.made = {
+                WarmShelf.trial.put(kept, why, Any()) { closed += "留下的" }
+                stop()
+            }
+            phone.hold = true
+            val job = several(ids)["jobId"]
+            phone.hold = false
+            until("$why：停下了") { runCatching { call("wv_offline_convert", """{"jobId":"$job"}""") }.exceptionOrNull() is McpNo }
+            assertEquals(why, 0, WarmShelf.trial.size)
+            until("$why：留下的关了") { closed.toList() == listOf("留下的") }
+            hand.done(model) { closed += "晚到的" }
+            assertEquals(why, listOf("留下的", "晚到的") to 0, closed.toList() to WarmShelf.trial.size)
+        }
+        fails("取消") { desk.room.bench.drop() }
+        fails("用户要变声") { phone.starting = true }
+    }
+
+    /** 上一次刚做完、引擎还在收尾，紧接着再来一次：等它一下，不说正忙。 */
+    @Test fun theNextTrialWaitsForTheLastEngineToLeave() {
+        phone.leavingMs = 300
+        val clip = upload()
+        assertEquals("done", convert(clip = clip)["state"])
+        assertEquals("done", convert(clip = clip)["state"])
+        assertEquals(2, phone.orders.size)
+    }
+
+    @Test fun theAverageSkipsWhatWasNotHeard() {
+        val quiet = mapOf("f0MedianHz" to null, "rmsDbfs" to -40.0, "clippingSamples" to 0, "bandsDb" to mapOf("low" to -3.0, "air" to null))
+        val sung = mapOf("f0MedianHz" to 200.0, "rmsDbfs" to -20.0, "clippingSamples" to 3L, "bandsDb" to mapOf("low" to -6.0, "air" to null))
+        val expected = mapOf("f0MedianHz" to 200.0, "rmsDbfs" to -30.0, "clippingSamples" to 1.5, "bandsDb" to mapOf("low" to -4.5, "air" to null))
+        assertEquals(expected, VoiceMetrics.mean(listOf(quiet, sung)))
+        assertEquals(expected, VoiceMetrics.mean(listOf(sung, quiet)))
+        assertEquals(emptyMap<String, Any?>(), VoiceMetrics.mean(emptyList()))
     }
 
     @Test fun anotherVoiceIsTriedWithoutPuttingItOn() {

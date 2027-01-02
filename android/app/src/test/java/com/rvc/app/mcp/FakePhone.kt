@@ -29,6 +29,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 
 /** 一台假手机：参数真的记得住、机架和配方用真的规矩算，声音只记开没开。 */
@@ -180,19 +181,31 @@ internal class FakePhone : McpPhone {
 
     /** 结果比原来少几个采样点。 */
     var short = 0
+
+    /** 变完以后引擎还要这么久才收完尾，租约到那时才还。 */
+    var leavingMs = 0L
+
+    /** 每变完一段叫一次，收到的是变到第几段了。 */
+    var made: (Int) -> Unit = {}
     override fun busy(): PhoneBusy? = PhoneBusy.now() ?: PhoneBusy.STARTING.takeIf { starting }
 
     /** 和真的一样占着会话租约，被取消就停；「变声」就是音量减半。 */
     override fun convert(order: PhoneOrder, clip: File, into: File, cancel: AtomicBoolean, progress: (stage: String, done: Float) -> Unit): PhoneTake {
         val lease = PreviewSession.acquireExclusiveLease(PreviewSession.AI_HOLDER) ?: throw checkNotNull(busy()).refuse()
-        return lease.use {
+        val leaving = AutoCloseable {
+            if (leavingMs == 0L) lease.close() else thread(isDaemon = true) {
+                Thread.sleep(leavingMs)
+                lease.close()
+            }
+        }
+        return leaving.use {
             orders += order
             progress("正在变声", 0.5f)
             while (hold && !cancel.get()) Thread.sleep(2)
             if (cancel.get()) throw McpStudio.stopped()
             val facts = WavFacts.of(clip)
             val half = facts.mono(clip).let { it.copyOf(it.size - short) }.also { x -> for (i in x.indices) x[i] *= 0.5f }
-            PhoneTake(File(into, "made-${orders.size}.wav").apply { writeBytes(SoundKit.wav(half, facts.rate)) }, 0)
+            PhoneTake(File(into, "made-${orders.size}.wav").apply { writeBytes(SoundKit.wav(half, facts.rate)) }, 0, reused = orders.size > 1, tookMs = 7).also { made(orders.size) }
         }
     }
 }

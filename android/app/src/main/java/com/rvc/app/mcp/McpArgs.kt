@@ -41,6 +41,13 @@ internal class McpArgs private constructor(private val given: Map<*, *>, private
             ?: throw bad("「$at$name」要写成一列，只能是：${allowed.joinToString("、")}")
     }
 
+    /** 一列文字，不能是空的。 */
+    fun texts(name: String, most: Int, many: Int): List<String>? = given[name]?.let {
+        val list = (it as? List<*>)?.takeIf { said -> said.isNotEmpty() && said.all { one -> one is String } } ?: throw bad("「$at$name」要写成一列文字")
+        if (list.size > many) throw bad("「$at$name」最多 $many 项")
+        list.map { one -> (one as String).also { said -> if (said.length > most) throw bad("「$at$name」里有一项太长，最多 $most 个字") } }
+    }
+
     /** 收进 [range]、对齐到 [step]。 */
     fun number(name: String, range: ClosedFloatingPointRange<Float>, step: Float): Float? = figure(name)?.let { asked ->
         val low = range.start.plain()
