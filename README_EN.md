@@ -23,13 +23,21 @@
 
 ## Getting started
 
-1. **Install** `app-release.apk` (v1.0.0, about 17 MB) from [Releases](https://github.com/weijievpl/whale-vc/releases/latest).
+1. **Install** `app-release.apk` (v1.0.1, about 17 MB) from [Releases](https://github.com/weijievpl/whale-vc/releases/latest).
 2. **Get the required files**: open the app and follow the one-tap download.
 3. **Pick a voice** on the 音色 (Voices) tab; preview, then download.
 4. **Tap 一键变声 (Start)** and listen to yourself on headphones first.
 5. **Let others hear it**: set up Shizuku, allow WhaleVC in it, tap 一键变声 again, then talk in your chat app or game.
 
 > The app's interface is in Chinese. On first launch it lets you hold a button, speak for 5 seconds and, once the required files are downloaded, compare your own voice with the converted one. Up to that point it only asks for the microphone.
+
+## Fixed in v1.0.1
+
+- **Root channel**: it could not open on Android 17. The system paths used at launch now come from your own phone instead of a hard-coded old list.
+- **Stopping**: the sound stops first and the channel closes afterwards, so there is no more wait of ten seconds or so.
+- **Developer options**: 20 settled switches are gone, and the rest are sorted into three groups.
+
+This release build was not run on a phone before publishing, so reports from Root users are welcome.
 
 ## New in v1.0.0
 
