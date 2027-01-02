@@ -26,7 +26,7 @@ internal object PthInstall {
     private val voiceId = Regex("[\\p{L}\\p{N}_-]+")
     private const val READY_DIR_NAME = ".pth-ready"
     private const val MARKER_NAME = "voice"
-    private const val STAGE_PREFIX = ".pth-stage-"
+    internal const val STAGE_PREFIX = ".pth-stage-"
     private const val MAX_MANIFEST_BYTES = 256 * 1024
     // Only clear abandoned stages older than a full day: active conversions can outlive a model scan.
     private const val STALE_STAGE_AGE_MS = 24L * 60 * 60 * 1000

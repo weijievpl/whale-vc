@@ -92,8 +92,8 @@ object IndexConvert {
             stream.reset()
             if (header != null && header.known) mismatch(header.d, header.vectors, dim)?.let { throw Unusable(it) }
             val info = FaissImport.convert(stream, out, cap = cap, maxBytes = maxBytes, inputLength = length)
-            (mismatch(info.d, info.ntotal, dim) ?: trial(out, dim))?.let { throw Unusable(it) }
-            shrink(out)
+            mismatch(info.d, info.ntotal, dim)?.let { throw Unusable(it) }
+            settle(out, dim)
             return Result(info, out)
         } catch (t: Throwable) {
             out.delete()
@@ -114,7 +114,13 @@ object IndexConvert {
         else -> " $d 维的"
     }
 
-    /** 当场用一次：能读回来、能搜到相近的特征，才算数。 */
+    /** 刚写好的 [out] 当场用一次，用不了的抛 [Unusable]；能用就压小。 */
+    internal fun settle(out: File, dim: Int) {
+        trial(out, dim)?.let { throw Unusable(it) }
+        shrink(out)
+    }
+
+    /** 能读回来、能搜到相近的特征，才算数。 */
     private fun trial(out: File, dim: Int): String? = try {
         val hit = FaissIvfIndex.load(out, dim).search(FloatArray(dim))
         if (hit.indices[0] >= 0 && hit.distances[0].isFinite()) null else broken("转换后搜不到特征")

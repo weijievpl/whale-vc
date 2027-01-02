@@ -96,6 +96,19 @@ internal class OnnxPieces(file: ByteBuffer) {
         return out.out()
     }
 
+    /** 整个文件去掉常数，别的一个字节不改。常数另外一段一段接在后面，就又是一份完整的模型。 */
+    fun withoutConstants(out: java.io.OutputStream) {
+        for (top in fields(Piece(0, bytes.limit()))) {
+            if (top.number != 7 || top.wire != 2) {
+                out.write(read(Piece(top.start, top.to)))
+                continue
+            }
+            val kept = PthImport.Pb()
+            for (part in fields(Piece(top.from, top.to))) if (part.number != 5) kept.b.write(read(Piece(part.start, part.to)))
+            if (kept.b.size() > 0) out.write(PthImport.Pb().apply { bytes(7, kept.out()) }.out())
+        }
+    }
+
     /** 常数里的数，按小端原样存放的才认。 */
     fun values(name: String): ByteBuffer {
         val raw = constants[name]?.raw ?: throw Unfit("读不出 $name")

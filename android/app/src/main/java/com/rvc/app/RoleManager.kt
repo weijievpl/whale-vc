@@ -6,6 +6,7 @@ import android.net.Uri
 import android.util.Log
 import org.json.JSONObject
 import java.io.File
+import com.rvc.app.pthimport.BlendRecipe
 import com.rvc.app.pthimport.FastPatch
 import com.rvc.app.pthimport.IndexConvert
 import com.rvc.app.pthimport.MiniZip
@@ -18,6 +19,7 @@ import java.util.zip.ZipInputStream
 /**
  * 角色信息(从 filesDir/roles/<model_id>/manifest.json 读)。外部目录和旧版角色没有 [passport]。
  * [weights] 是它几档生成器的摘要：同一个名字换了模型就认得出来，后来补出来的那一档不算换。
+ * [recipe] 是 T-239 调色调出来的才有的：用了哪几个音色、各占多少。
  */
 data class RoleInfo(
     val modelId: String,
@@ -25,6 +27,7 @@ data class RoleInfo(
     val dir: File,
     val passport: ModelPassport? = null,
     val weights: Set<String> = emptySet(),
+    val recipe: BlendRecipe? = null,
 ) {
     /** 模型跟着音高走，移调对它有用。 */
     val pitched: Boolean get() = passport?.pitched != false
@@ -254,7 +257,7 @@ object RoleManager {
 
     internal fun mainDigest(roleDir: File): String? = modelDigests(roleDir).firstOrNull()
 
-    private fun readBoundedManifest(file: File): JSONObject =
+    internal fun readBoundedManifest(file: File): JSONObject =
         JSONObject(file.inputStream().use { it.readBoundedBytes(MAX_MANIFEST_BYTES).toString(Charsets.UTF_8) })
 
     private fun isValidInstalledRole(directory: File, modelId: String): Boolean = runCatching {
@@ -362,7 +365,7 @@ object RoleManager {
                 }
                 RoleInfo(
                     directoryId, j.optString("name", directoryId), d.canonicalFile, ModelPassport.read(j, d),
-                    runCatching { generatorDigests(j) }.getOrDefault(emptySet()),
+                    runCatching { generatorDigests(j) }.getOrDefault(emptySet()), BlendRecipe.read(j),
                 )
             } catch (e: Exception) {
                 onInvalid("bad role manifest: ${mf.name} (${e.javaClass.simpleName})")
@@ -894,6 +897,10 @@ object RoleManager {
         info: PthImport.Info? = null,
         /** T-133：附带的索引没用上的原因，同样记进 manifest。 */
         indexNote: String? = null,
+        /** T-239：调色调出来的，配方记进 manifest。同一份配方调两次就是两个音色，不拿旧的顶替。 */
+        recipe: BlendRecipe? = null,
+        /** 列表里显示的名字，不写就用 ID。 */
+        title: String? = null,
     ): RoleRegistrationPolicy.Registration = synchronized(recoveryLock) {
         ArchivePathSafety.validateModelId(vid)
         var generators = listOfNotNull(generatorStd, generatorB50)
@@ -908,7 +915,7 @@ object RoleManager {
         // T-196：文件夹在，和读不读得出是谁的，是两回事。读不出来的也不能盖上去。
         val damaged = !healthy && PthInstall.occupied(root, vid)
         if (healthy || damaged) {
-            if (healthy && holdsSameWeights(existing, generators)) {
+            if (healthy && recipe == null && holdsSameWeights(existing, generators)) {
                 // T-189：以前装的没有快速声码器的权重，这次做出来的补给它；别的文件不动。
                 val patch = com.rvc.app.pthimport.FastDecoder.adopt(staging, existing)
                 if (staging.name.startsWith(".pth-stage-") && staging.canonicalFile.parentFile == root) {
@@ -956,10 +963,11 @@ object RoleManager {
         try {
             val files = generators + listOfNotNull(stagedIndex)
             val manifest = JSONObject().apply {
-                put("model_id", targetId); put("name", targetId); put("author", "第三方（端上直导）")
+                put("model_id", targetId); put("name", title ?: targetId); put("author", if (recipe == null) "第三方（端上直导）" else "端上调色")
                 put("license", "第三方模型，使用前请确认授权"); put("runtime", "stream-qdq")
                 put("rvc_version", version); put("sr", sr)
                 info?.let { put(ModelPassport.KEY, ModelPassport.record(it, indexNote)) }
+                recipe?.let { put(BlendRecipe.KEY, it.toJson()) }
                 generatorStd?.let { put("generator", it.name) }
                 generatorB50?.let { put("generator_b50", it.name) }
                 if (stagedIndex != null) put("index", stagedIndex.name)

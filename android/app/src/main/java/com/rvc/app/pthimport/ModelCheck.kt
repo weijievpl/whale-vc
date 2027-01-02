@@ -99,6 +99,19 @@ object ModelCheck {
         }
     }
 
+    /** T-239：调出来的模型用浊音探针跑一次：输出要有形状、全部有限，还不能是一片静音。返回末维，供调用方推定输出采样率。 */
+    fun dryRunVoiced(env: OrtEnvironment, onnxFile: File, emb: Int): DryRun {
+        onnxProblem(onnxFile)?.let { return DryRun(it, 0) }
+        return try {
+            OrtSession.SessionOptions().use { opts ->
+                opts.setIntraOpNumThreads((Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4))
+                env.createSession(onnxFile.absolutePath, opts).use { session -> probeVoiced(env, session, emb, expected = null) }
+            }
+        } catch (e: Exception) {
+            DryRun("ORT 干跑失败：${e.message}", 0)
+        }
+    }
+
     // ---- T-107 F2：通用干跑（附图专用）——输入类型、非零浊音样本、外部重采样前的精确长度 ----
 
     /** 生成器图在外部重采样前的精确输出点数：L 帧 × 输出率 / 100（48k 时 L35 = 16,800、L55 = 26,400）。 */
@@ -124,7 +137,7 @@ object ModelCheck {
      * 输出张量的纯判定（可单测）：形状 [1,1,N]、N>0、全部有限、全零视为无效；给了 [expectedLength] 时必须逐点相等，
      * 失败在任何截长补短之前报出。
      */
-    fun checkAudio(shape: LongArray, values: FloatArray, expectedLength: Long?): DryRun {
+    fun checkAudio(shape: LongArray, values: FloatArray, expectedLength: Long?, voiced: Boolean = expectedLength != null): DryRun {
         if (shape.size != 3) return DryRun("干跑 audio 输出 rank 异常（rank=${shape.size}，应为 3）", 0)
         if (shape[0] != 1L || shape[1] != 1L) return DryRun("干跑 audio 输出形状异常（${shape.joinToString("×")}，应为 1×1×N）", 0)
         if (shape[2] <= 0L) return DryRun("干跑 audio 输出长度异常（dim[2]=${shape[2]}，应大于 0）", 0)
@@ -136,8 +149,8 @@ object ModelCheck {
             if (shape[2] != expectedLength || values.size.toLong() != expectedLength) {
                 return DryRun("干跑 audio 输出长度 ${shape[2]} ≠ 期望 $expectedLength（外部重采样前）", shape[2])
             }
-            if (values.all { it == 0f }) return DryRun("干跑浊音探针输出全零", shape[2])
         }
+        if (voiced && values.all { it == 0f }) return DryRun("干跑浊音探针输出全零", shape[2])
         return DryRun(null, shape[2])
     }
 
@@ -177,8 +190,8 @@ object ModelCheck {
         }
     }
 
-    /** 用固定的浊音探针跑一次已建好的会话（声明了 ph0 时给 0）；[expected] 是外部重采样前的精确长度。只在加载线程调用。 */
-    fun probeVoiced(env: OrtEnvironment, session: OrtSession, emb: Int, expected: Long): DryRun {
+    /** 用固定的浊音探针跑一次已建好的会话（声明了 ph0 时给 0）；[expected] 是外部重采样前的精确长度，null 就不核对。只在加载线程调用。 */
+    fun probeVoiced(env: OrtEnvironment, session: OrtSession, emb: Int, expected: Long?): DryRun {
         val (phoneData, pitchData, pitchfData) = voicedProbe(emb)
         val t = 100L
         val extra = HashMap<String, OnnxTensor>()
@@ -190,7 +203,7 @@ object ModelCheck {
                         if ("ph0" in session.inputNames) {
                             OnnxTensor.createTensor(env, FloatBuffer.allocate(1), longArrayOf(1L, 1L, 1L)).also { extra["ph0"] = it; inputs["ph0"] = it }
                         }
-                        session.run(inputs).use { out -> audioOf(out, expected) }
+                        session.run(inputs).use { out -> audioOf(out, expected, voiced = true) }
                     }
                 }
             }
@@ -199,13 +212,13 @@ object ModelCheck {
         }
     }
 
-    private fun audioOf(out: OrtSession.Result, expectedLength: Long?): DryRun {
+    private fun audioOf(out: OrtSession.Result, expectedLength: Long?, voiced: Boolean): DryRun {
         // onnxruntime-qnn-1.22.0.jar 实测：OrtSession.Result.get(String) 返回 Optional<OnnxValue>
         val audioValue = out.get("audio").orElse(null) ?: return DryRun("干跑无 audio 输出", 0)
         val audio = audioValue as? OnnxTensor ?: return DryRun("干跑 audio 输出不是张量", 0)
         val buf = audio.floatBuffer
         val values = FloatArray(buf.remaining()).also { buf.get(it) }
-        return checkAudio(audio.info.shape, values, expectedLength)
+        return checkAudio(audio.info.shape, values, expectedLength, voiced)
     }
 
     /**
@@ -224,7 +237,7 @@ object ModelCheck {
                         if ("ph0" in session.inputNames) {
                             OnnxTensor.createTensor(env, FloatBuffer.allocate(1), longArrayOf(1L, 1L, 1L)).also { extra["ph0"] = it; inputs["ph0"] = it }
                         }
-                        session.run(inputs).use { out -> return audioOf(out, expectedLength = null) }
+                        session.run(inputs).use { out -> return audioOf(out, expectedLength = null, voiced = false) }
                     }
                 }
             }
