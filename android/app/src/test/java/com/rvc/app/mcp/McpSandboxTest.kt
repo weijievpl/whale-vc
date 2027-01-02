@@ -59,6 +59,7 @@ class McpSandboxTest {
         // 编号的样子对，但其实是通到外面的一条链接。
         Files.createSymbolicLink(File(home, "clips/link1234.wav").toPath(), outside.toPath())
         assertEquals(McpNo.MISSING, refused { box.clipFile("link1234") })
+        assertEquals("列出来的也没有它", listOf(mine.id), box.clips().map { it.id })
         assertEquals("录音的编号拿不到结果那边去用", McpNo.MISSING, refused { box.outputFile(mine.id) })
     }
 
@@ -88,9 +89,14 @@ class McpSandboxTest {
         }
         assertEquals("搬走了，不留两份", emptyList<String>(), box.workDir().list().orEmpty().toList())
         assertEquals(ids.takeLast(McpSandbox.MOST_OUTPUTS), ids.filter { runCatching { box.outputFile(it) }.isSuccess })
-        now += McpSandbox.KEEP_MS + 1
+        now -= 3_600_000
+        val late = box.keep(made())
+        assertTrue("手机时间往回拨过，刚做好的也不会被当成最旧的清掉", box.outputFile(late).isFile)
+        assertEquals(McpSandbox.MOST_OUTPUTS, File(home, "outputs").list().orEmpty().size)
+        now += McpSandbox.KEEP_MS + 3_700_000
+        assertEquals("过了一天就不给了，哪怕还没轮到清", McpNo.MISSING, refused { box.outputFile(ids.last()) })
         box.tidy()
-        assertEquals(McpNo.MISSING, refused { box.outputFile(ids.last()) })
+        assertEquals(0, File(home, "outputs").list().orEmpty().size)
     }
 
     @Test fun theCleanerLeavesClipsAlone() {

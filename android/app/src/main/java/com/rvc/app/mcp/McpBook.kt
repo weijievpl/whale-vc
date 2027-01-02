@@ -11,6 +11,8 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,7 +27,7 @@ internal data class BookPage(
 
 internal data class PastTuning(val roleId: String, val roleName: String, val tuning: Tuning)
 
-/** AI 某一次动手之前的样子。[page] = null 是没动过档案；[live] 是边听边调的那种，接连几下算一次。 */
+/** AI 某一次动手之前的样子。[page] = null 是没动过档案；[live] 是边听边调的那种，接连几下算一次，只管一个音色。 */
 internal data class BookPast(val at: Long, val say: String, val epoch: String, val live: Boolean, val page: BookPage?, val tunings: List<PastTuning>)
 
 /**
@@ -34,6 +36,9 @@ internal data class BookPast(val at: Long, val say: String, val epoch: String, v
  */
 internal class McpBook(private val file: () -> File, private val clock: () -> Long = System::currentTimeMillis) {
     private var loaded = false
+
+    /** 有改动还没写进文件。 */
+    private var owed = false
     private var now = BookPage()
 
     /** 旧的在前。 */
@@ -47,22 +52,24 @@ internal class McpBook(private val file: () -> File, private val clock: () -> Lo
     /** 能退回的最近一次，给界面看；读过一次档案以后才有。 */
     val last: StateFlow<BookPast?> = seen.asStateFlow()
 
-    @Synchronized
-    fun page(): BookPage {
+    private val lock = ReentrantLock()
+
+    /** 一次改动从留退路到做完，中间插不进别的改动。里面会等主线程，所以主线程自己从不叫它。 */
+    fun <T> alone(work: () -> T): T = lock.withLock(work)
+
+    fun page(): BookPage = alone {
         load()
-        return now
+        now
     }
 
     /** 还能往回退几次。 */
-    @Synchronized
-    fun depth(): Int {
+    fun depth(): Int = alone {
         load()
-        return pasts.size
+        pasts.size
     }
 
     /** 换成 [next]，原来的和 [tunings] 一起留作退路。存不下就整个不换。 */
-    @Synchronized
-    fun turn(say: String, epoch: String, next: BookPage, tunings: List<PastTuning> = emptyList()): BookPast {
+    fun turn(say: String, epoch: String, next: BookPage, tunings: List<PastTuning> = emptyList()): BookPast = alone {
         load()
         val past = BookPast(clock(), say, epoch, live = false, now, tunings)
         val was = pasts.toList()
@@ -75,67 +82,61 @@ internal class McpBook(private val file: () -> File, private val clock: () -> Lo
             throw McpNo(McpNo.BROKE, "没能存下来，档案还是原来的。看看手机还有没有空间")
         }
         tell()
-        return past
+        past
     }
 
     /** 刚才那次没做成：当没发生过。 */
-    @Synchronized
-    fun undo(past: BookPast) {
-        if (!pasts.remove(past)) return
-        past.page?.let { now = it }
-        save()
-        tell()
+    fun undo(past: BookPast) = alone {
+        if (pasts.remove(past)) {
+            past.page?.let { now = it }
+            save()
+            tell()
+        }
     }
 
     /**
-     * 要动 [before] 这个音色的调音了。边听边调往往一连十几下，只记头一下之前的样子：同一次连接、隔得不久、
-     * 中间用户自己没动过，就还算同一次。返回新记的那一笔，不用记就是 null。
+     * 要动 [before] 这个音色的调音了。边听边调往往一连十几下，只记头一下之前的样子：同一次连接、同一个音色、隔得不久、
+     * 中间用户自己没动过，就还算同一次。换了音色另记一次，退的时候各退各的。返回新记的那一笔，不用记就是 null。
      */
-    @Synchronized
-    fun touch(say: String, epoch: String, before: PastTuning): BookPast? {
+    fun touch(say: String, epoch: String, before: PastTuning): BookPast? = alone {
         load()
-        val top = pasts.lastOrNull()?.takeIf { it.live && it.epoch == epoch && clock() - touchedAt <= ROUND_MS }
+        val top = pasts.lastOrNull()
         val own = left[before.roleId].let { it == null || it == before.tuning }
+        val same = top != null && top.live && top.epoch == epoch && clock() - touchedAt <= ROUND_MS && top.tunings.singleOrNull()?.roleId == before.roleId
         touchedAt = clock()
-        if (top != null && own) {
-            if (top.tunings.any { it.roleId == before.roleId }) return null
-            pasts[pasts.size - 1] = top.copy(tunings = top.tunings + before)
-        } else {
-            push(BookPast(clock(), say, epoch, live = true, page = null, listOf(before)))
-        }
+        if (same && own) return@alone null
+        push(BookPast(clock(), say, epoch, live = true, page = null, listOf(before)))
         // 存不下也照样让他调：这次开着应用时还退得回去。
         save()
         tell()
-        return pasts.last()
+        pasts.last()
     }
 
     /** 调完了，现在是 [after]，说不准就是 null。[past] 那一笔其实什么都没变的话就划掉。 */
-    @Synchronized
-    fun settle(roleId: String, after: Tuning?, past: BookPast?) {
-        if (after != null) left[roleId] = after
-        if (past == null || after == null || past.tunings.lastOrNull { it.roleId == roleId }?.tuning != after) return
-        val at = pasts.lastIndexOf(past)
-        if (at < 0) return
-        val rest = past.tunings.filter { it.roleId != roleId }
-        if (rest.isEmpty()) pasts.removeAt(at) else pasts[at] = past.copy(tunings = rest)
-        save()
-        tell()
+    fun settle(roleId: String, after: Tuning?, past: BookPast?) = alone {
+        if (after != null) left[roleId] = after else {
+            // 说不准成了什么样，也就看不出用户后来动没动过：下一下另记。
+            left.remove(roleId)
+            touchedAt = LONG_AGO
+        }
+        if (past != null && past.tunings.lastOrNull { it.roleId == roleId }?.tuning == after && pasts.remove(past)) {
+            // 露出来的是更早的那一次，中间可能隔着用户自己改的：下一下也另记，不并进去。
+            touchedAt = LONG_AGO
+            save()
+            tell()
+        }
     }
 
     /** 退回最近一次动手之前。[restore] 先把手机上的调音换回去，它抛了就什么都不动。 */
-    fun back(restore: (BookPast) -> Unit): BookPast {
-        val past = synchronized(this) {
-            load()
-            pasts.lastOrNull()
-        } ?: throw McpNo(McpNo.MISSING, "没有能回滚的改动")
+    fun back(restore: (BookPast) -> Unit): BookPast = alone {
+        load()
+        val past = pasts.lastOrNull() ?: throw McpNo(McpNo.MISSING, "没有能回滚的改动")
         restore(past)
         undo(past)
-        synchronized(this) {
-            past.tunings.forEach { left.remove(it.roleId) }
-            // 退过之后再调，是新的一次，不并进更早的那一次里。
-            touchedAt = LONG_AGO
-        }
-        return past
+        past.tunings.forEach { left.remove(it.roleId) }
+        // 退过之后再调，是新的一次，不并进更早的那一次里。
+        touchedAt = LONG_AGO
+        past
     }
 
     private fun push(past: BookPast) {
@@ -150,11 +151,21 @@ internal class McpBook(private val file: () -> File, private val clock: () -> Lo
     // ---- 存
 
     private fun load() {
-        if (loaded) return
+        if (loaded) {
+            // 上次没写进去的，这次补上。
+            if (owed) save()
+            return
+        }
+        val text = try {
+            file().takeIf { it.exists() }?.readText(Charsets.UTF_8)
+        } catch (_: IOException) {
+            // 在，可是这会儿读不出来：不能当它是空的，不然下一次存就把它盖掉了。
+            throw McpNo(McpNo.BROKE, "个人档案这会儿读不出来，没有动它，过一会儿再试")
+        }
         loaded = true
-        // 读不懂就当没有：里面只有备注和退路，手机上的调音一样没少。
-        runCatching {
-            val root = McpJson.read(file().readText(Charsets.UTF_8)) as Map<*, *>
+        // 读得出来但看不懂，就当没有：里面只有备注和退路，手机上的调音一样没少。
+        if (text != null) runCatching {
+            val root = McpJson.read(text) as Map<*, *>
             check(root["v"] == 1L)
             val page = page(root["page"] as Map<*, *>)
             val old = (root["pasts"] as List<*>).map { past(it as Map<*, *>) }
@@ -174,9 +185,11 @@ internal class McpBook(private val file: () -> File, private val clock: () -> Lo
                 out.fd.sync()
             }
             Files.move(part.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            owed = false
             true
         } catch (_: IOException) {
             part.delete()
+            owed = true
             false
         }
     }

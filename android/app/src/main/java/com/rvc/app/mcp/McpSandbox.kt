@@ -67,17 +67,17 @@ internal class McpSandbox(private val root: () -> File, private val clock: () ->
 
     /** 新的在前。 */
     @Synchronized
-    fun clips(): List<McpClip> = clips.listFiles().orEmpty().filter { it.isFile && it.extension == "wav" && ID.matches(it.nameWithoutExtension) }
-        .mapNotNull { runCatching { read(it.nameWithoutExtension, it) }.getOrNull() }.sortedByDescending { it.at }
+    fun clips(): List<McpClip> = clips.listFiles().orEmpty().filter { it.extension == "wav" }
+        .mapNotNull { runCatching { clip(it.nameWithoutExtension) }.getOrNull() }.sortedByDescending { it.at }
 
     fun clip(id: String): McpClip = read(id, clipFile(id))
     fun clipFile(id: String): File = find(clips, id) ?: throw McpNo(McpNo.MISSING, "没有这段录音，先用 wv_clip 看看有哪些")
-    fun outputFile(id: String): File = find(outputs, id) ?: throw McpNo(McpNo.MISSING, "没有这份变声结果，可能已经清理掉了，再转一次")
+    fun outputFile(id: String): File = find(outputs, id)?.takeIf { clock() - it.lastModified() <= KEEP_MS } ?: throw McpNo(McpNo.MISSING, "没有这份变声结果，可能已经清理掉了，再转一次")
 
     @Synchronized
     fun drop(id: String): McpClip {
         val clip = clip(id)
-        clipFile(id).delete()
+        if (!clipFile(id).delete()) throw McpNo(McpNo.BROKE, "没能删掉，再试一次")
         note(id).delete()
         return clip
     }
@@ -89,17 +89,17 @@ internal class McpSandbox(private val root: () -> File, private val clock: () ->
         val to = File(ready(outputs), "$id.wav")
         move(made, to)
         to.setLastModified(clock())
-        tidy()
+        tidy(just = to)
         return id
     }
 
-    /** 清掉过期的结果和没传完的。开门时、每次存东西时都来一遍。 */
+    /** 清掉过期的结果和没传完的，每次存东西时都来一遍。[just] 是刚放进来的：手机时间往回拨过也不会把它当旧的清掉。 */
     @Synchronized
-    fun tidy() {
+    fun tidy(just: File? = null) {
         val now = clock()
         clips.listFiles().orEmpty().filter { it.extension == "part" && now - it.lastModified() > STALE_MS }.forEach { it.delete() }
-        outputs.listFiles().orEmpty().sortedByDescending { it.lastModified() }
-            .filterIndexed { i, it -> i >= MOST_OUTPUTS || now - it.lastModified() > KEEP_MS }.forEach { it.delete() }
+        outputs.listFiles().orEmpty().filter { it != just }.sortedByDescending { it.lastModified() }
+            .filterIndexed { i, it -> i >= MOST_OUTPUTS - (if (just == null) 0 else 1) || now - it.lastModified() > KEEP_MS }.forEach { it.delete() }
     }
 
     /** 转换时写临时文件的地方。 */

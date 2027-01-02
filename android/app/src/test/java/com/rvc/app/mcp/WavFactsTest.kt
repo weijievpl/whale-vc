@@ -43,8 +43,9 @@ class WavFactsTest {
     @Test fun extraChunksAndTheLongFormatAreFine() {
         val format = SoundKit.format(16_000)
         assertEquals(1.0, WavFacts.of(file(SoundKit.riff("LIST" to ByteArray(7), "fmt " to format, "fact" to ByteArray(4), "data" to data))).seconds, 0.0)
-        fun long(sub: Byte) = SoundKit.format(16_000, kind = 0xFFFE) + byteArrayOf(22, 0, 16, 0, 4, 0, 0, 0, sub, 0) + ByteArray(14)
+        fun long(sub: Byte, last: Int = 0x71) = SoundKit.format(16_000, kind = 0xFFFE) + byteArrayOf(22, 0, 16, 0, 4, 0, 0, 0, sub, 0, 0, 0, 0, 0, 0x10, 0, 0x80.toByte(), 0, 0, 0xAA.toByte(), 0, 0x38, 0x9B.toByte(), last.toByte())
         assertEquals(1.0, WavFacts.of(file(SoundKit.riff("fmt " to long(1), "data" to data))).seconds, 0.0)
+        assertTrue("只有开头像，不算", "16 位" in refused(SoundKit.riff("fmt " to long(1, last = 0), "data" to data)))
         assertTrue("扩展里写的是浮点", "16 位" in refused(SoundKit.riff("fmt " to long(3), "data" to data)))
     }
 

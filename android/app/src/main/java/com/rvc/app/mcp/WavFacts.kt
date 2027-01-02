@@ -9,7 +9,7 @@ import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** 一段 WAV 的底细（纯 JVM）。只收 16 位 PCM、单声道或双声道；文件头和内容对不上的整个不收。 */
+/** 一段 WAV 的底细（纯 JVM）。只收 16 位 PCM、单声道或双声道；文件头写得比真的长、写得不通的整个不收。 */
 internal class WavFacts private constructor(val rate: Int, val channels: Int, private val dataAt: Long, val frames: Long) {
     val seconds: Double get() = frames.toDouble() / rate
 
@@ -41,6 +41,10 @@ internal class WavFacts private constructor(val rate: Int, val channels: Int, pr
         /** 录音机和剪辑软件会用的那几种；稀奇的采样率不收，免得量音高时要现凑一大张表。 */
         private val RATES = setOf(8_000, 11_025, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000, 88_200, 96_000)
 
+        /** 扩展写法里表示「普通 PCM」的那 16 个字节。 */
+        private val PCM = byteArrayOf(1, 0, 0, 0, 0, 0, 0x10, 0, 0x80.toByte(), 0, 0, 0xAA.toByte(), 0, 0x38, 0x9B.toByte(), 0x71)
+
+        /** 声音后面多出来的东西不看也不算错：有的录音软件会在末尾添自己的一段。 */
         fun of(file: File): WavFacts = RandomAccessFile(file, "r").use { from ->
             val length = from.length()
             if (length == 0L) throw no("文件是空的")
@@ -70,7 +74,7 @@ internal class WavFacts private constructor(val rate: Int, val channels: Int, pr
                         val f = bytes(body, size.toInt())
                         val kind = f.getShort(0).toInt() and 0xFFFF
                         // 0xFFFE 是「看后面」：真正的格式写在扩展的那一段里。
-                        val pcm = kind == 1 || kind == 0xFFFE && size >= 40 && f.getShort(24).toInt() == 1
+                        val pcm = kind == 1 || kind == 0xFFFE && size >= 40 && f.array().copyOfRange(24, 40).contentEquals(PCM)
                         if (!pcm || f.getShort(14).toInt() != 16) throw no("要 16 位 PCM 的 WAV，别的先转换一下")
                         channels = f.getShort(2).toInt()
                         rate = f.getInt(4)
