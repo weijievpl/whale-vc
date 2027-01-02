@@ -1975,6 +1975,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _offlineHighPrecision = MutableStateFlow(false)
     val offlineHighPrecision: StateFlow<Boolean> = _offlineHighPrecision.asStateFlow()
 
+    /** T-238：转文件前先照实时变声那一档降噪。和高精度一样只管这一次打开应用，不落盘。 */
+    private val _offlineFollowsDenoise = MutableStateFlow(true)
+    val offlineFollowsDenoise: StateFlow<Boolean> = _offlineFollowsDenoise.asStateFlow()
+
+    fun setOfflineFollowsDenoise(on: Boolean) {
+        _offlineFollowsDenoise.value = on
+    }
+
     fun setOfflineHighPrecision(on: Boolean) {
         _offlineHighPrecision.value = on && _offlineVariant.value != null
     }
@@ -2009,6 +2017,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         offlineCancelFlag = cancel
         val roleName = _roles.value.firstOrNull { it.modelId == _currentRoleId.value }?.name ?: "当前音色"
         val p = params()
+        val denoise = if (_offlineFollowsDenoise.value) core.denoiseLevel() else DenoiseLevel.OFF
 
         _offlineConvert.value = OfflineConvertUiState(
             running = true,
@@ -2035,6 +2044,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         rack = rack.view.value.settled,
                         cancelFlag = cancel,
                         variant = _offlineVariant.value.takeIf { _offlineHighPrecision.value },
+                        denoise = denoise,
                         onProgress = { prog ->
                             _offlineConvert.value = _offlineConvert.value.copy(
                                 running = true,
@@ -5014,7 +5024,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** T-235：拿 [id] 用 [t] 转一段声音要的全部东西；之后界面上怎么动都不影响它。 */
-    internal fun orderOf(id: String, t: com.rvc.app.audio.Tuning): com.rvc.app.mcp.PhoneOrder? {
+    internal fun orderOf(id: String, t: com.rvc.app.audio.Tuning, denoise: DenoiseLevel?): com.rvc.app.mcp.PhoneOrder? {
         val role = _roles.value.firstOrNull { it.modelId == id } ?: return null
         val outfit = outfitOf(id) ?: return null
         return com.rvc.app.mcp.PhoneOrder(
@@ -5023,7 +5033,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 pitchShift = t.tone, indexRate = t.index, rmsMix = t.rms, protect = t.protect, formantShift = t.formant,
                 vitality = t.vitality ?: 0, formantExact = t.formantExact, prosody = t.pro.prosody, pitchBy = t.pro.pitchBy,
             ),
-            t.rack, outfit.range,
+            t.rack, outfit.range, denoise ?: core.denoiseLevel(),
         )
     }
 

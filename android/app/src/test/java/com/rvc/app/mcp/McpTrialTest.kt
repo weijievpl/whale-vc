@@ -4,6 +4,7 @@
  */
 package com.rvc.app.mcp
 
+import com.rvc.app.DenoiseLevel
 import com.rvc.app.EchidnaRack
 import com.rvc.app.PreviewSession
 import com.rvc.app.audio.OwnRack
@@ -162,6 +163,43 @@ class McpTrialTest {
         val notes = (said["notes"] as List<*>).map { it as String }
         assertTrue("没录过音高、目标没收拢，都说一声：$notes", notes.any { "录过自己的音高" in it } && notes.any { "compressRatio 是 0" in it })
         assertEquals(was, phone.tuning)
+    }
+
+    /** T-238：不写就跟着实时变声选的那一档；写了就照写的，手机上选的不动。 */
+    @Test fun denoiseFollowsThePhoneUnlessToldOtherwise() {
+        val asks = (checkNotNull(McpTools.named("wv_offline_convert")).card(grant.scopes)["inputSchema"] as Map<*, *>).at("properties", "denoise") as Map<*, *>
+        assertEquals(listOf("auto", "off", "light", "ai"), asks["enum"])
+        val clip = upload()
+        for (live in DenoiseLevel.entries) {
+            phone.denoise = live
+            for (more in listOf("", ""","denoise":"auto"""")) assertEquals("$live$more", live.pref, convert(more, clip)["denoiseUsed"])
+            for (asked in DenoiseLevel.entries) {
+                val said = convert(""","denoise":"${asked.pref}"""", clip)
+                assertEquals("手机上是 $live", asked.pref to asked, said["denoiseUsed"] to phone.orders.last().denoise)
+                assertEquals("用上了就不多说", emptyList<Any>(), said["notes"])
+            }
+            assertEquals(live, phone.denoise)
+        }
+        val ran = phone.orders.size
+        for (bad in listOf("\"AI\"", "\"rnnoise\"", "\"\"", "true", "1")) assertEquals(bad, McpNo.ARGUMENT, refused("wv_offline_convert", """{"clipId":"$clip","denoise":$bad}""").code)
+        assertEquals("看不懂的不跑", ran, phone.orders.size)
+    }
+
+    /** T-238：手机上跑不起来的，用了低一档要说出来；一批里每段用的是开始时的那一档，中途换了也不跟着变。 */
+    @Test fun aLowerDenoiseIsReportedAndABatchStaysOnOne() {
+        phone.denoise = DenoiseLevel.AI
+        val ids = listOf(tone(150.0), tone(220.0))
+        for ((best, say) in listOf(DenoiseLevel.LIGHT to "这次用的是轻度", DenoiseLevel.OFF to "这次没有降噪")) {
+            phone.canDenoise = best
+            val said = several(ids, ""","denoise":"ai"""")
+            assertEquals(listOf(best.pref, best.pref), (said["clips"] as List<*>).map { (it as Map<*, *>)["denoiseUsed"] })
+            assertEquals("两段一样的毛病只说一遍", listOf("AI 降噪没用上，$say"), said["notes"])
+        }
+        phone.canDenoise = DenoiseLevel.AI
+        phone.made = { phone.denoise = DenoiseLevel.OFF }
+        val said = several(ids)
+        assertEquals(listOf("ai", "ai"), (said["clips"] as List<*>).map { (it as Map<*, *>)["denoiseUsed"] })
+        assertEquals("下一次才是新选的", "off", convert(clip = ids[0])["denoiseUsed"])
     }
 
     private fun tone(hz: Double, loud: Float = 1f): String =

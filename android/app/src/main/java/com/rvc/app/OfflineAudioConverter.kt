@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * 离线音频 / 视频音轨整段变声（原生 ORT 引擎，免 Root）。
  *
- * 流程：MediaExtractor + MediaCodec 流式解码 → 下混单声道 → 三次插值重采样到 48k → 独立前级机架 →
+ * 流程：MediaExtractor + MediaCodec 流式解码 → 下混单声道 → 三次插值重采样到 48k → 独立降噪 → 独立尾音收口 → 独立前级机架 →
  * 攒成档位 hop 送进**独立的** [NativeRvcEngine] 实例（与实时会话同一套模型、音高 / 检索 / 保护 / 包络参数、
  * 声学开关与拼接方式；生成器输出率按 P0 规则判定）→ 引擎合成线程上过独立后级机架 → 按 [OfflineRenderPlan]
  * 去掉固定延迟、与原文件逐点对齐 → 边算边写 48k 单声道 16 位 WAV。
@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * 边界：
  *  - 全程流式、边收边写：开头丢固定延迟后来一块写一块，内存只占几个块，不随文件时长增长；
  *    时长上限 [OfflineRenderPlan.MAX_SECONDS]，超出截断并标注；
- *  - 不碰实时会话的任何共享资源：引擎、机架句柄都是本次转换自有的，合成后端固定 ORT（不占 NPU 上下文）；
+ *  - 不碰实时会话的任何共享资源：引擎、降噪、机架句柄都是本次转换自有的，合成后端固定 ORT（不占 NPU 上下文）；
  *    与实时变声共用原子会话租约（[PreviewSession.acquireExclusiveLease]），两者互斥；
  *  - 先写 `.part` 临时文件，末块返回后重查取消再原子改名发布；取消 / 失败时删除临时文件、旧结果保留；
  *  - 后级机架句柄与租约在引擎工作线程全部退出后由回调释放一次，杜绝泄漏与双重释放。
@@ -66,6 +66,10 @@ object OfflineAudioConverter {
         val fallbackReason: String? = null,
         /** T-236：用的是上一次留下的模型，没有重新加载。 */
         val reused: Boolean = false,
+        /** T-238：这一次要用哪一档降噪。 */
+        val denoiseAsked: DenoiseLevel = DenoiseLevel.OFF,
+        /** T-238：实际用的是哪一档；没有模型、跑不起来时会比要的低。 */
+        val denoiseUsed: DenoiseLevel = DenoiseLevel.OFF,
     ) {
         val rtf: Double
             get() = if (inputDurationSec > 0.05) (elapsedMs / 1000.0) / inputDurationSec else 0.0
@@ -119,6 +123,8 @@ object OfflineAudioConverter {
         holder: String = PreviewSession.OFFLINE_HOLDER,
         /** T-236：连着转几次时，模型从这上面拿、做完放回去；不给就每次现开现关。 */
         warm: WarmShelf? = null,
+        /** T-238：变声之前先用哪一档降噪；null = 和实时变声现在选的一样。 */
+        denoise: DenoiseLevel? = null,
     ): Result {
         val startedAt = SystemClock.elapsedRealtime()
         // 复审 #6：与实时变声共用原子会话租约（覆盖启动 → 运行 → 引擎工作线程退出）；实时在册时拿不到，
@@ -136,6 +142,8 @@ object OfflineAudioConverter {
         try {
             // T-235：等租约的工夫里已经叫停了的，不再去加载引擎。
             if (cancelFlag.get()) throw Cancelled()
+            val level = denoise ?: core.denoiseLevel()
+            val aiModel = if (level == DenoiseLevel.AI) runCatching { NativeModelStore().resolveGtcrn(context.filesDir) }.getOrNull() else null
             // T-107 F3：附图一轮失败（首块前 / 途中 / 补静音）→ 等上一轮工作线程真实退出 → 同参数 QDQ 从第 0 点重跑，最多一次。
             val outcome = OfflinePrecisionPolicy.runWithFallback(
                 initial = if (variant != null) com.rvc.app.pthimport.Precision.OFFLINE_MIX16 else com.rvc.app.pthimport.Precision.QDQ,
@@ -151,7 +159,7 @@ object OfflineAudioConverter {
                 lastExit = exited
                 runAttempt(
                     context, core, sourceUri, roleDir, roleName, voice, rack, cancelFlag, onProgress,
-                    startedAt, precision, variant.takeIf { precision != com.rvc.app.pthimport.Precision.QDQ }, exited, outDir, roleRange, warm,
+                    startedAt, precision, variant.takeIf { precision != com.rvc.app.pthimport.Precision.QDQ }, exited, outDir, roleRange, warm, level, aiModel,
                 )
             }
             return outcome.value.copy(precisionUsed = outcome.precision, fallbackReason = outcome.fallbackReason)
@@ -180,9 +188,12 @@ object OfflineAudioConverter {
         outDir: File,
         roleRange: com.rvc.app.audio.RoleRange?,
         warm: WarmShelf?,
+        denoise: DenoiseLevel,
+        aiModel: File?,
     ): Result {
         val mixed = precision != com.rvc.app.pthimport.Precision.QDQ
         var engine: NativeRvcEngine? = null
+        var denoiser: StreamDenoiser? = null
         var preRack: EchidnaRack.Detached? = null
         var postRack: EchidnaRack.Detached? = null
         var postRackHandedOff = false
@@ -321,15 +332,23 @@ object OfflineAudioConverter {
             }
 
             val assembler = OfflineRenderPlan.HopAssembler(hop) { feed(it) }
+            // T-238：收麦那一头的次序，降噪 → 尾音收口 → 前级机架，和实时变声一样；三样都是这一轮自己的。
+            val tail = com.rvc.app.audio.TailGate().apply { enabled = core.tailGateEnabled() }
+            val front = StreamDenoiser(denoise, { LateDenoiser.open(it, aiModel) }) { buf, n ->
+                tail.process(buf, n)
+                preRack?.processInPlace(buf, n)
+                assembler.push(buf, n)
+            }
+            denoiser = front
             val decoded = decodeTo48k(
                 context, sourceUri, cancelFlag,
                 onDuration = { us ->
                     if (us > 0) expectedInput = minOf(us * OfflineRenderPlan.OUTPUT_RATE / 1_000_000L, OfflineRenderPlan.MAX_INPUT_SAMPLES.toLong())
                 },
-                preRack = preRack,
-                sink = { buf, n -> assembler.push(buf, n) },
+                sink = front::push,
             )
             if (decoded.samples == 0L) throw OfflinePrecisionPolicy.AttemptFailed(OfflinePrecisionPolicy.FailureKind.DECODE, "没能从这个文件里读到声音，请换一个试试")
+            front.finish()
             expectedInput = decoded.samples
             aligner.finishInput(decoded.samples)
             assembler.finish(OfflineRenderPlan.hopsFor(decoded.samples, hop, latency))
@@ -376,7 +395,7 @@ object OfflineAudioConverter {
             dir.listFiles()?.filter { it.isFile && it != outFile && (it.name.endsWith(".wav") || it.name.endsWith(".part")) }
                 ?.forEach { it.delete() }
             if (failedBlocks.get() == 0) e.leaveWarm()
-            Log.i(TAG, "offline done src=$sourceName in=${decoded.samples} out=${w.samplesWritten} tier=$tier precision=$precision failed=${failedBlocks.get()} truncated=${decoded.truncated} reused=$reused")
+            Log.i(TAG, "offline done src=$sourceName in=${decoded.samples} out=${w.samplesWritten} tier=$tier precision=$precision failed=${failedBlocks.get()} truncated=${decoded.truncated} reused=$reused denoise=$denoise/${front.used}")
             return Result(
                 outputFile = outFile,
                 sourceUri = sourceUri,
@@ -388,10 +407,13 @@ object OfflineAudioConverter {
                 truncated = decoded.truncated,
                 failedBlocks = failedBlocks.get(),
                 reused = reused,
+                denoiseAsked = denoise,
+                denoiseUsed = front.used,
             )
         } finally {
             runCatching { writer?.close() }
             partFile?.delete()
+            denoiser?.close()
             runCatching { preRack?.close() }
             val e = engine
             if (e != null) {
@@ -451,8 +473,7 @@ object OfflineAudioConverter {
     private class Decoded(val samples: Long, val truncated: Boolean)
 
     /**
-     * 流式解码首条音轨 → 单声道 → 48k（三次插值）→ 前级机架（每段 ≤ 4096 点，与实时前级同上限），
-     * 逐段交给 [sink]（缓冲复用，sink 须在返回前用完）。
+     * 流式解码首条音轨 → 单声道 → 48k（三次插值），逐段交给 [sink]：每段 ≤ 4096 点，与前级机架同上限；缓冲复用，sink 须在返回前用完，可以就地改。
      * 达到时长上限即停止解码并标记截断。
      */
     private fun decodeTo48k(
@@ -460,7 +481,6 @@ object OfflineAudioConverter {
         uri: Uri,
         cancelFlag: AtomicBoolean,
         onDuration: (Long) -> Unit,
-        preRack: EchidnaRack.Detached?,
         sink: (FloatArray, Int) -> Unit,
     ): Decoded {
         val extractor = MediaExtractor()
@@ -554,7 +574,6 @@ object OfflineAudioConverter {
                     while (off < m) {
                         val n = minOf(PRE_RACK_MAX_FRAMES, m - off)
                         System.arraycopy(out48, off, chunk, 0, n)
-                        preRack?.processInPlace(chunk, n)
                         sink(chunk, n)
                         off += n
                     }
