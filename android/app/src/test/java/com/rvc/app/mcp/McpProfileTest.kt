@@ -5,6 +5,11 @@
 package com.rvc.app.mcp
 
 import com.rvc.app.rack.RackPreset
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -123,6 +128,25 @@ class McpProfileTest {
         assertEquals(emptyList<String>(), phone.did)
         assertEquals(depth, book.depth())
         assertNull(book.page().note)
+    }
+
+    /** 两边同时改档案：后到的等前一个改完再读，谁也不盖掉谁。 */
+    @Test fun twoChangesAtOnceBothCount() {
+        val other = Executors.newSingleThreadExecutor()
+        lateinit var second: Future<Map<*, *>>
+        desk.before = {
+            desk.before = {}
+            second = other.submit(Callable { call("wv_profile", """{"action":"update","microphone":"领夹麦"}""") })
+            assertThrows(TimeoutException::class.java) { second.get(200, TimeUnit.MILLISECONDS) }
+        }
+        call("wv_profile", """{"action":"update","note":"唱歌用","saveSnapshot":{"name":"一"}}""")
+        second.get(5, TimeUnit.SECONDS)
+        other.shutdown()
+        val page = book.page()
+        assertEquals("唱歌用", page.note)
+        assertEquals("领夹麦", page.microphone)
+        assertEquals("一", page.shots.single().name)
+        assertEquals(2, book.depth())
     }
 
     /** 档案先存好了、调音还在排队，这时用户按了断开：两样都不算。 */

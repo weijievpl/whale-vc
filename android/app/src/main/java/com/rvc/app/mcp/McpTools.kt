@@ -80,19 +80,21 @@ internal class McpCall(val desk: McpDesk, val args: McpArgs, private val first: 
     /** 动现在这个音色的调音：先把它原来的样子存进档案，再动手。没做成、或者做完什么都没变，就不留那一笔。 */
     fun <T> retune(scope: McpScope, say: String, work: (McpPhone) -> T): T {
         need(scope)
-        val was = now()
-        val voice = was.voice ?: return write(scope, work)
         val book = desk.room.book
-        val past = book.touch(say, still(), PastTuning(voice.id, voice.name, was.tuning))
-        var after: Tuning? = was.tuning
-        try {
-            return write(scope) { phone ->
-                // 动到一半出了错，就当变过了：宁可多留一笔退路。
-                after = null
-                work(phone).also { after = phone.now().takeIf { it.voice?.id == voice.id }?.tuning }
+        return book.alone {
+            val was = now()
+            val voice = was.voice ?: return@alone write(scope, work)
+            val past = book.touch(say, still(), PastTuning(voice.id, voice.name, was.tuning))
+            var after: Tuning? = was.tuning
+            try {
+                write(scope) { phone ->
+                    // 动到一半出了错，就当变过了：宁可多留一笔退路。
+                    after = null
+                    work(phone).also { after = phone.now().takeIf { it.voice?.id == voice.id }?.tuning }
+                }
+            } finally {
+                book.settle(voice.id, after, past)
             }
-        } finally {
-            book.settle(voice.id, after, past)
         }
     }
 

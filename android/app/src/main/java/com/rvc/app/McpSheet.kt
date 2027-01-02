@@ -315,7 +315,8 @@ private fun Studio(host: McpHost, seen: McpSeen, onSaid: (String?) -> Unit) {
     var asking by remember { mutableStateOf<StudioAsk?>(null) }
     LaunchedEffect(seen.lastAt, seen.entries) {
         clips = withContext(Dispatchers.IO) {
-            room.book.depth()
+            // 读过一次才知道有没有能退的；这会儿读不出来就先不显示那一行。
+            runCatching { room.book.depth() }
             room.sandbox.clips()
         }
     }

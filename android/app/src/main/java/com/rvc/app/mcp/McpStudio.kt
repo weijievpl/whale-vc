@@ -260,8 +260,9 @@ internal object McpStudio {
                 call.need(McpScope.PROFILE_READ)
                 McpDone(linkedMapOf("profile" to sheet(call, outside = true), "rollback" to way(call)), "导出了个人档案")
             }
-            "update" -> update(call, args)
-            "import" -> bring(call, args)
+            // 从读到存中间插不进别的改动，两边同时改也不会互相盖掉。
+            "update" -> call.desk.room.book.alone { update(call, args) }
+            "import" -> call.desk.room.book.alone { bring(call, args) }
             else -> {
                 call.need(McpScope.PROFILE_WRITE)
                 val skipped = ArrayList<Map<String, Any?>>()
