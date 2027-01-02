@@ -5,7 +5,9 @@
 package com.rvc.app.nativeengine
 
 import com.rvc.app.audio.PitchRangeMapper
+import com.rvc.app.audio.Prosody
 import com.rvc.app.audio.VitalityPlan
+import com.rvc.app.audio.VoicePro
 import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
@@ -20,11 +22,13 @@ import kotlin.math.pow
  *
  * 窗口每块右移一段。已经播出的帧带着当时的差值留在前面，只作上文；只有这一块要播出的帧推进状态，
  * 后面几帧临时算一遍给接缝用，下一块重新算。差值全部回到零之后，输出和没有这个类时逐位相同。
+ * T-236：句尾抬多少也加在这个差值里，和活力一起过软膝、一起平滑。
  */
 internal class VitalityShaper(private val frames: Int = NativeRvcEngine.T) {
     /** 每帧在原来的映射之上抬了几个半音。 */
     private val lift = FloatArray(frames)
     private val clean = FloatArray(frames)
+    private val tails = TailSense(frames)
 
     /** 逐帧能不能信，由 [FormantVoicing.targets] 写：1 才算靠得住的浊音。 */
     val trust = FloatArray(frames)
@@ -57,10 +61,12 @@ internal class VitalityShaper(private val frames: Int = NativeRvcEngine.T) {
      * @param plan null = 已经关了，只把剩下的差值撤完
      * @param owner 这一块属于哪个音色；换了就重新开始
      * @param epoch 见 [F0Track.epoch]
+     * @param tail 一句话收尾时抬几个半音，[energy] 是逐帧均方能量；0 = 不管句尾
      */
     fun shape(
         f0: FloatArray, seq: Long, shiftFrames: Int, emittedStart: Int, shift: Float,
         plan: VitalityPlan?, range: PitchRangeMapper.Config?, driver: AdaptiveFrameDriver?, owner: Any, epoch: Long,
+        tail: Float = 0f, energy: FloatArray? = null,
     ) {
         val n = min(frames, f0.size)
         System.arraycopy(f0, 0, clean, 0, n)
@@ -72,6 +78,7 @@ internal class VitalityShaper(private val frames: Int = NativeRvcEngine.T) {
             java.util.Arrays.fill(lift, 0f)
             rise = 0f
             weight = 0f
+            tails.reset()
         }
         prevSeq = seq
         prevEpoch = epoch
@@ -79,6 +86,8 @@ internal class VitalityShaper(private val frames: Int = NativeRvcEngine.T) {
 
         val start = emittedStart.coerceIn(0, n)
         val end = min(n, start + shiftFrames)
+        val ending = if (tail != 0f) energy else null
+        if (ending != null) tails.read(ending, clean, start, end, n) else tails.reset()
         for (i in 0 until start) f0[i] = if (heard(clean[i])) raised(f0[i], lift[i], shift) else 0f
         var u = rise
         var w = weight
@@ -96,9 +105,10 @@ internal class VitalityShaper(private val frames: Int = NativeRvcEngine.T) {
                 continue
             }
             val before = f0[i]
-            var aim = 0f
+            val last = if (ending != null) tail * tails.amount[i] else 0f
+            var aim = last
             if (plan != null) {
-                val wide = plan.stretch(f)
+                val wide = plan.stretch(f) + last
                 val kept = plan.fold(wide)
                 aim = (kept - VitalityPlan.semitones(before) - shift).toFloat()
                 if (i < end && kept != wide) gathered++
@@ -132,10 +142,13 @@ internal class VitalityShaper(private val frames: Int = NativeRvcEngine.T) {
     fun describe(voice: RoleVoice?): String {
         val strength = voice?.params?.vitality ?: 0
         val plan = voice?.vitality
+        val prosody = voice?.params?.prosody ?: Prosody.PLAIN
         val state = when {
-            strength == 0 -> "关"
+            strength == 0 && prosody.plain -> "关"
+            strength == 0 && !prosody.shapes -> "关（${VoicePro(prosody = prosody).say()}）"
             plan == null -> "$strength%（没有生效：${if (voice?.speakerHz == null) "没有声纹" else "移调没对准角色"}）"
-            else -> String.format(java.util.Locale.US, "%d%%（起伏 ×%.2f · 中心 %.0f Hz）", strength, plan.gain, voice.speakerHz)
+            else -> String.format(java.util.Locale.US, "%d%%（起伏 ×%.2f · 中心 %.0f Hz）", strength, plan.gain, voice.speakerHz) +
+                if (prosody.plain) "" else "（${VoicePro(prosody = prosody).say()}）"
         }
         return if (gathered == 0L && bypassed == 0L) state else "$state · 收拢 $gathered 帧 · 旁路 $bypassed 帧"
     }

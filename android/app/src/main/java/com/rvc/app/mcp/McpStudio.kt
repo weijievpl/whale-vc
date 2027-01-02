@@ -8,7 +8,9 @@ import com.rvc.app.audio.Recipe
 import com.rvc.app.audio.RecipeCode
 import com.rvc.app.audio.RecipeFit
 import com.rvc.app.audio.Tuning
+import com.rvc.app.audio.TuningExtra
 import com.rvc.app.audio.VitalityLook
+import com.rvc.app.audio.calm
 import com.rvc.app.mcp.McpSchema.flag
 import com.rvc.app.mcp.McpSchema.given
 import com.rvc.app.mcp.McpSchema.list
@@ -158,7 +160,7 @@ internal object McpStudio {
             val role = phone.role(roleId) ?: throw McpNo(McpNo.MISSING, if (roleId == null) "还没选音色，写上 roleId，或者先用 wv_voice_select 选一个" else "没有这个音色，先用 wv_catalog 看看装了哪些")
             role.trouble?.let { throw McpNo(McpNo.CANNOT, it) }
             val base = dish?.let { RecipeFit.of(it, role.tuning, role.reach).next }
-            val sung = (base ?: role.tuning).let { now -> tuning?.over(now, bare = base?.copy(vitality = 0) ?: role.bare) ?: now }
+            val sung = (base ?: role.tuning).let { now -> tuning?.over(now, bare = base?.calm() ?: role.bare) ?: now }
             val whole = rack?.let { sung.copy(rack = it.over(sung.rack)) } ?: sung
             Picked(role, whole, phone.order(role.voice.id, whole))
         }
@@ -169,9 +171,10 @@ internal object McpStudio {
             "voice" to McpFaces.voice(voice), "tuning" to McpFaces.tuning(now, VitalityLook(now.vitality ?: 0)), "rackName" to McpFaces.rackName(now.rack), "rack" to McpFaces.rack(now.rack),
         )
         val notes = listOfNotNull(
-            "这个音色不能移调，音调和免夹嗓对它不起作用".takeIf { !reach.pitched && ((now.pitch ?: 0) != 0 || (now.vitality ?: 0) > 0) },
+            "这个音色不能移调，音调、韵律和免夹嗓对它不起作用".takeIf { !reach.pitched && (now.tone != 0f || (now.vitality ?: 0) > 0 || !now.pro.prosody.plain) },
             "这个音色没有索引文件，音色度和辅音保护对它不起作用".takeIf { !reach.indexed && tuning != null },
-            "还没在手机上录过自己的音高，免夹嗓不起作用".takeIf { reach.pitched && !reach.profiled && (now.vitality ?: 0) > 0 },
+            "还没在手机上录过自己的音高，免夹嗓、rangeScale 和 compressRatio 不起作用".takeIf { reach.pitched && !reach.profiled && ((now.vitality ?: 0) > 0 || now.pro.prosody.shapes) },
+            TuningAsk.IDLE_TARGET.takeIf { TuningAsk.idle(now) },
             "机架总开关关着，这一遍没有经过机架".takeIf { !now.rack.masterEnabled },
             rack?.unheard(now.rack),
         )
@@ -226,6 +229,8 @@ internal object McpStudio {
 
     private const val SCHEMA = "whalevc.profile"
     private const val VERSION = 1
+    private const val EXTRA = "配方码写不下的细处，原样带回来就好"
+    private const val MOST_EXTRA = 2_000
     private val actions = listOf("get", "update", "export", "import", "rollback")
     private val about = arrayOf(
         "note" to text(WORDS, "备注；写空的就是清掉"), "microphone" to text(WORDS, "用的什么麦克风"), "environment" to text(WORDS, "在什么环境里用"),
@@ -251,11 +256,11 @@ internal object McpStudio {
                 "profile" to table(
                     "schema" to word(listOf(SCHEMA), "固定写法"), "version" to whole(VERSION..VERSION, "版本"), "exportedAt" to plain("integer", "导出时间，不看"),
                     "about" to table(*about.map { (name, each) -> name to orNull(each) }.toTypedArray()), "baseline" to maybe("object", "音高统计，只给人看，不会导入"), "defaultClipId" to maybe("string", "默认试音录音"),
-                    "roles" to list(table("roleId" to text(ROLE_CHARS, "音色"), "name" to text(ROLE_CHARS, "名字"), "recipe" to maybe("string", "配方码"), need = listOf("roleId")), "每个音色的调音", MOST_ROLES),
+                    "roles" to list(table("roleId" to text(ROLE_CHARS, "音色"), "name" to text(ROLE_CHARS, "名字"), "recipe" to maybe("string", "配方码"), "extra" to maybe("string", EXTRA), need = listOf("roleId")), "每个音色的调音", MOST_ROLES),
                     "snapshots" to list(
                         table(
                             "name" to text(McpSandbox.MOST_NAME, "名字"), "roleId" to text(ROLE_CHARS, "音色"), "roleName" to text(ROLE_CHARS, "音色名"),
-                            "recipe" to text(RecipeCode.MOST_CHARS, "配方码"), "savedAt" to plain("integer", "什么时候存的"), need = listOf("name", "roleId", "recipe"),
+                            "recipe" to text(RecipeCode.MOST_CHARS, "配方码"), "extra" to maybe("string", EXTRA), "savedAt" to plain("integer", "什么时候存的"), need = listOf("name", "roleId", "recipe"),
                         ),
                         "存下的调音", MOST_SHOTS,
                     ),
@@ -316,8 +321,9 @@ internal object McpStudio {
         linkedMapOf("available" to (depth > 0), "depth" to depth, "last" to last?.let { linkedMapOf("at" to it.at, "what" to it.say, "voices" to it.tunings.map { past -> past.roleName }) })
     }
 
+    /** 配方码写不下的由 [TuningExtra] 另外带着，不算写不下来。 */
     private fun code(role: PhoneRole): Pair<String?, String?> = try {
-        RecipeCode.write(Recipe.of(role.tuning, RecipeFit.heardFormant(role.tuning, role.reach.autoFormant))) to null
+        RecipeCode.write(Recipe.of(TuningExtra.bare(role.tuning), RecipeFit.heardFormant(role.tuning, role.reach.autoFormant))) to null
     } catch (no: PostRackUnfit) {
         null to no.why
     }
@@ -336,12 +342,15 @@ internal object McpStudio {
         out["roles"] = call.desk.aside { it.shelf() }.mapNotNull { item -> call.look { it.role(item.voice.id) } }.map { role ->
             val (code, why) = code(role)
             linkedMapOf<String, Any?>("roleId" to role.voice.id, "name" to role.voice.name, "recipe" to code).apply {
+                TuningExtra.of(role.tuning)?.let { put("extra", it.encode()) }
                 if (outside) return@apply
                 put("current", role.voice.id == current)
                 put("problem", role.trouble ?: why)
             }
         }
-        out["snapshots"] = page.shots.map { linkedMapOf("name" to it.name, "roleId" to it.roleId, "roleName" to it.roleName, "recipe" to it.code, "savedAt" to it.at) }
+        out["snapshots"] = page.shots.map {
+            linkedMapOf<String, Any?>("name" to it.name, "roleId" to it.roleId, "roleName" to it.roleName, "recipe" to it.code, "savedAt" to it.at).apply { it.extra?.let { extra -> put("extra", extra) } }
+        }
         // 拼好的工夫里收回了权限，就不交出去了。
         call.still()
         return out
@@ -389,7 +398,7 @@ internal object McpStudio {
         named("saveSnapshot")?.let { (name, role) ->
             val (code, why) = code(role)
             if (code == null) throw McpNo(McpNo.CANNOT, why ?: "这套调音存不下来")
-            next = next.copy(shots = next.shots.with(BookShot(name, role.voice.id, role.voice.name, code, System.currentTimeMillis())))
+            next = next.copy(shots = next.shots.with(BookShot(name, role.voice.id, role.voice.name, code, System.currentTimeMillis(), TuningExtra.of(role.tuning)?.encode())))
             applied += "存下调音「$name」"
         }
         if (applied.isEmpty() && about.none { (name) -> args.text(name, WORDS) != null }) {
@@ -405,6 +414,10 @@ internal object McpStudio {
         if (rest.size >= MOST_SHOTS) throw McpNo(McpNo.CANNOT, "最多存 $MOST_SHOTS 套调音，先删掉不用的")
         return rest + shot
     }
+
+    private class Asked(val id: String, val name: String, val recipe: Recipe?, val extra: TuningExtra?)
+
+    private fun McpArgs.extra(): TuningExtra? = text("extra", MOST_EXTRA)?.let { TuningExtra.decode(it) ?: throw bad("extra 看不懂，要原样交回 export 给的那一段") }
 
     private class Plan(val role: PhoneRole, val next: Tuning, val notes: List<String>)
 
@@ -428,30 +441,31 @@ internal object McpStudio {
         }
         // 先全部读懂，再去问手机。
         val tunings = from.tables("roles", MOST_ROLES).orEmpty().map { each ->
-            each.only("roleId", "name", "recipe", "problem", "current")
+            each.only("roleId", "name", "recipe", "extra", "problem", "current")
             val id = each.text("roleId", ROLE_CHARS) ?: throw each.bad("每个音色都要写 roleId")
-            Triple(id, each.words("name", ROLE_CHARS)?.ifEmpty { null } ?: "没写名字", each.text("recipe", RecipeCode.MOST_CHARS)?.let { recipe(it) })
+            Asked(id, each.words("name", ROLE_CHARS)?.ifEmpty { null } ?: "没写名字", each.text("recipe", RecipeCode.MOST_CHARS)?.let { recipe(it) }, each.extra())
         }
         val shots = from.tables("snapshots", MOST_SHOTS).orEmpty().map { each ->
-            each.only("name", "roleId", "roleName", "recipe", "savedAt")
+            each.only("name", "roleId", "roleName", "recipe", "extra", "savedAt")
             val code = each.text("recipe", RecipeCode.MOST_CHARS) ?: throw each.bad("每套调音都要写 recipe")
             recipe(code)
             BookShot(
                 each.words("name", McpSandbox.MOST_NAME)?.ifEmpty { null } ?: throw each.bad("每套调音都要写 name"), each.text("roleId", ROLE_CHARS) ?: throw each.bad("每套调音都要写 roleId"),
-                each.words("roleName", ROLE_CHARS).orEmpty(), code, each.long("savedAt") ?: System.currentTimeMillis(),
+                each.words("roleName", ROLE_CHARS).orEmpty(), code, each.long("savedAt") ?: System.currentTimeMillis(), each.extra()?.encode(),
             )
         }
-        if (tunings.distinctBy { it.first }.size != tunings.size) throw from.bad("同一个音色写了两次")
+        if (tunings.distinctBy { it.id }.size != tunings.size) throw from.bad("同一个音色写了两次")
 
-        val here = (tunings.map { it.first } + shots.map { it.roleId }).distinct().mapNotNull { id -> call.look { it.role(id) } }.associateBy { it.voice.id }
+        val here = (tunings.map { it.id } + shots.map { it.roleId }).distinct().mapNotNull { id -> call.look { it.role(id) } }.associateBy { it.voice.id }
         val plans = ArrayList<Plan>()
-        for ((id, name, wanted) in tunings) {
-            val role = here[id]
+        for (each in tunings) {
+            val role = here[each.id]
+            val wanted = each.recipe
             when {
-                role == null -> skipped += skip("音色「$name」", "这台手机上没有这个音色")
+                role == null -> skipped += skip("音色「${each.name}」", "这台手机上没有这个音色")
                 wanted == null -> skipped += skip("音色「${role.voice.name}」", "导出时这套调音就没写下来")
-                code(role).first == RecipeCode.write(wanted) -> applied += "「${role.voice.name}」本来就是这样"
-                else -> RecipeFit.of(wanted, role.tuning, role.reach).let { fit ->
+                code(role).first == RecipeCode.write(wanted) && TuningExtra.of(role.tuning) == each.extra -> applied += "「${role.voice.name}」本来就是这样"
+                else -> RecipeFit.of(wanted, role.tuning, role.reach, each.extra).let { fit ->
                     plans += Plan(role, fit.next, fit.rows.mapNotNull { row -> row.note?.let { "${row.name}：$it" } })
                 }
             }

@@ -31,7 +31,12 @@ internal data class Tuning(
     val formantExact: Boolean = false,
     /** T-217：语调活力 0–100；null = 套用时不动它。 */
     val vitality: Int? = null,
+    /** T-236：AI 另外调的细处；整套换的时候没有就是没有。 */
+    val pro: VoicePro = VoicePro.NONE,
 ) {
+    /** 真正移多少半音，带着零头。 */
+    val tone: Float get() = (pitch ?: 0) + pro.cents / 100f
+
     /** 套用之前就能看见的三个数。 */
     fun line(): String = listOfNotNull(
         pitch?.let { "移调 ${BusHomeCopy.signed(it)}" },

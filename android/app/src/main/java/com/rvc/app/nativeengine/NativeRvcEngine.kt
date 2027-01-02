@@ -758,7 +758,7 @@ class NativeRvcEngine(
      * 正在出声的旧角色不受影响。
      */
     fun updateLiveParams(roleDir: File?, params: LiveVoiceParams): Boolean =
-        voiceBoard.updateParams(roleDir?.let { com.rvc.app.audio.PitchRangeSession.keyOf(it) }, params)
+        voiceBoard.updateParams(roleDir?.let { com.rvc.app.audio.PitchRangeSession.keyOf(it) }, params).also { if (it) steerPitch() }
 
     private val _hotSwapState = MutableStateFlow<NativeHotSwapState>(NativeHotSwapState.Idle)
     val hotSwapState: StateFlow<NativeHotSwapState> = _hotSwapState.asStateFlow()
@@ -1156,6 +1156,7 @@ class NativeRvcEngine(
     @Volatile private var indexNote = ""
     /** 手上这个音高会话到底是哪一种（[F0Core.id]）；点名的没用上时，记的是真正在用的。停机以后还说得出来。 */
     @Volatile private var f0KindInUse = config.f0Kind
+    private val steer = PitchSteer(config.pitchBy, config.f0Plan)
     private val pitches = PitchLadder(F0Choice.chain(F0Core.of(config.f0Kind), config.f0Plan))
     /** 跟不上时可以试着换过去的：手机里有、比现在这个小、还没试过。启动和换核时算好，合成线程只看空不空。 */
     @Volatile private var f0Lighter: List<F0Core> = emptyList()
@@ -1619,7 +1620,7 @@ class NativeRvcEngine(
     fun pitchNow(): F0Core = F0Core.of(f0KindInUse)
     /** 换一台引擎接着变声时，音高模型从现在这个接着用。 */
     fun pitchPlanNow(): F0Plan =
-        (config.f0Plan ?: F0Choice.plan(F0Core.of(config.f0Kind), 0, emptySet())).carriedOn(F0Core.of(f0KindInUse), pitches.broken)
+        (steer.plan ?: F0Choice.plan(F0Core.of(config.f0Kind), 0, emptySet())).carriedOn(F0Core.of(f0KindInUse), pitches.broken)
     fun tierBlockMsSnapshot(): Int = config.tier.blockMs
 
     private fun pct(a: List<Long>, p: Double): Long {
@@ -1960,6 +1961,7 @@ class NativeRvcEngine(
             hotSwapCoordinator?.cancelPending()
             // 作废之后不会再有切换落地；若在那之前恰好已经切走，就不是「保持」，往下按普通热切换换回来。
             if (voiceBoard.returnToActive(roleKey, params, range)) {
+                steerPitch()
                 _hotSwapState.value = NativeHotSwapState.Applied(current.role.vid)
                 // T-189：刚才准备换走时已经退掉了它的快速声码器，现在又留下来了，重新备好。
                 current.route?.let { if (it.kind == CandidateKind.FAST && it.lastReason == null) probeCandidateLater(current) }
@@ -2085,6 +2087,7 @@ class NativeRvcEngine(
         // T-116 P2-A1：移调 / 检索 / 保护 / 包络、C2 音域与 D1 驱动都在新会话自带的快照里，换这一个指针就同时生效。
         activeGenerator = candidate
         voiceBoard.activate(candidate.voice)
+        steerPitch()
         role = candidate.role
         index = candidate.index
         indexNote = candidate.index?.describe().orEmpty()
@@ -2167,7 +2170,7 @@ class NativeRvcEngine(
 
     /** 诊断报告用：点名要的是哪个、真正在用哪个、算一窗多久。 */
     private fun pitchNote(): String = buildString {
-        append(config.f0Plan?.requested?.label ?: "自动").append(" → ").append(f0BackendName())
+        append(steer.plan?.requested?.label ?: "自动").append(" → ").append(f0BackendName())
         val spectrum = pitchCore?.spectrum() ?: spectrumNote
         if (spectrum != null) append("，频谱 ").append(spectrum)
         if (f0CostUs > 0f) append("，一窗约 ").append((f0CostUs / 1_000f).toInt()).append(" ms")
@@ -2290,6 +2293,20 @@ class NativeRvcEngine(
             return@onPitchThread
         }
         reliefLog.undone(Relief.FCPE)
+    }
+
+    /**
+     * T-236：出声的音色自己点的算法和现在照的不一样，就在后台打开它要的那个，两块之间换过去，声音不停。
+     * 手机里没有、打不开、没换上，都接着用现在这个。
+     */
+    private fun steerPitch() {
+        val route = config.pitchRoute ?: return
+        if (!running || !steer.asks(voiceBoard.activeParams?.pitchBy)) return
+        onPitchThread {
+            val next = steer.next(route, pitches, pitchNow())
+            // 没换模型，吃紧时能换去的那几个也要照新的次序重排。
+            if (next == null) findLighter() else adoptPitch(openF0(listOf(next)))
+        }
     }
 
     /** 换音高模型的事一件一件来，都不在实时线程上。 */
@@ -2568,8 +2585,8 @@ class NativeRvcEngine(
                 val formantSt = params.formant(acoustic.formantShift)
                 val formantShift = formantSt != 0f || lastFormantSt != 0f
                 lastFormantSt = formantSt
-                // T-217：活力开着，或者刚关掉还有差值没撤完。
-                val lively = voice.vitality != null || vitality.settling
+                // T-217：活力或句尾开着，或者刚关掉还有差值没撤完。
+                val lively = voice.lively || vitality.settling
                 if (frameWeighting || driver != null || prosody || transientGuard || formantShift || lively) FrameWeights.frameEnergies(win48, T, UPP, frameEnergy)
                 if (frameWeighting || prosody || transientGuard || formantShift || lively) FrameWeights.lowEnergyMask(frameEnergy, T, frameEnergySort, frameLowEnergy)
                 if (frameWeighting) FrameWeights.indexFactors(frameLowEnergy, T, frameIndexFactor)
@@ -2652,6 +2669,7 @@ class NativeRvcEngine(
                     vitality.shape(
                         f0, id, config.tier.block, config.tier.emittedStart, params.pitchShift,
                         voice.vitality, rangeConfig, driver, owner = generatorAtFeature.voice, epoch = pitchTrack.epoch,
+                        tail = params.prosody.tailLift, energy = frameEnergy,
                     )
                 } else {
                     if (rangeConfig != null) {

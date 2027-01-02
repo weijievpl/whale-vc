@@ -9,6 +9,7 @@ import com.rvc.app.RoleReferenceStore.Reference
 import com.rvc.app.RoleReferenceStore.Source
 import com.rvc.app.audio.ComfortZone.Gate
 import com.rvc.app.nativeengine.LiveVoiceParams
+import com.rvc.app.nativeengine.PitchBy
 import com.rvc.app.nativeengine.RoleVoice
 import com.rvc.app.nativeengine.RoleVoiceBoard
 import org.junit.Assert.assertEquals
@@ -82,6 +83,12 @@ class ComfortZoneTest {
         assertFalse(up.inUse(now.copy(pitch = 11), auto = false))
         assertFalse("开着自动补偿，听到的是 +3.60", up.inUse(now, auto = true))
         assertTrue("说好以写的为准，就不再叠加", up.inUse(now.copy(formantExact = true), auto = true))
+        val fine = now.copy(pitch = 11, formant = 0f, pro = VoicePro(35, PitchBy.FCPE, Prosody(tailLift = 1f)))
+        assertFalse("听到的是 +12.35，不是建议的 +12", up.inUse(now.copy(pro = fine.pro), auto = false))
+        val worn = up.on(fine)
+        assertEquals("零头不留，别的细处不动", fine.copy(pitch = 12, formant = up.formant, formantExact = true, pro = fine.pro.copy(cents = 0)), worn)
+        assertEquals(12f, worn.tone, 0f)
+        assertTrue(up.inUse(worn, auto = true))
     }
 
     // ---- 「已生效」 ----

@@ -62,6 +62,70 @@ class F0ChoiceTest {
         }
     }
 
+    /** T-236：音色自己点的压过设置里点的；跟着设置的和从前一样。 */
+    @Test fun aVoiceCanAskForItsOwn() {
+        for (global in listOf(null, RMVPE, FCPE, ASTRA)) {
+            val prefs = com.rvc.app.rack.MemoryPrefs()
+            global?.let { prefs.edit().putString(F0Choice.KEY, it.key).apply() }
+            for (shelf in shelves) {
+                assertEquals("跟着设置", F0Choice.plan(prefs, shelf), F0Choice.plan(prefs, shelf, PitchBy.INHERIT))
+                assertEquals("自动：不管设置里点了谁", F0Choice.plan(null, F0Choice.bigCores, shelf), F0Choice.plan(prefs, shelf, PitchBy.AUTO))
+                for (by in listOf(PitchBy.RMVPE, PitchBy.FCPE, PitchBy.ASTRAF0)) {
+                    val plan = F0Choice.plan(prefs, shelf, by)
+                    assertEquals(by.core, plan.requested)
+                    assertEquals("手机里有就用它，没有就往下找", if (by.core in shelf) by.core else F0Choice.plan(by.core, 0, shelf).effective, plan.effective)
+                }
+            }
+        }
+        assertEquals(listOf("inherit", "auto", "rmvpe", "fcpe", "astraf0"), PitchBy.entries.map { it.key })
+        for (by in PitchBy.entries) assertEquals(by, PitchBy.named(by.key))
+        assertNull(PitchBy.named("crepe"))
+    }
+
+    /** T-236：变声中换算法，只听「点的」换没换。 */
+    @Test fun theEngineFollowsTheVoiceNotTheNoise() {
+        val all = setOf(RMVPE, FCPE, ASTRA)
+        fun route(shelf: Set<F0Core>) = { by: PitchBy -> F0Choice.plan(by.core, 6, shelf) }
+        val steer = PitchSteer(PitchBy.INHERIT, F0Choice.plan(null, 6, all))
+        assertEquals("别的参数动来动去不算", listOf(false, false), listOf(steer.asks(PitchBy.INHERIT), steer.asks(null)))
+        assertTrue(steer.asks(PitchBy.FCPE))
+        val ladder = PitchLadder(F0Choice.order(null, 6))
+        assertEquals(FCPE, steer.next(route(all), ladder, RMVPE))
+        assertEquals("报告和换引擎时照新的计划说", FCPE, steer.plan?.requested)
+        assertEquals("同一个点两次只换一次", false, steer.asks(PitchBy.FCPE))
+        assertNull("已经在用了", steer.next(route(all), ladder, FCPE))
+
+        // 跟不上时自动从 RMVPE 换到了 FCPE：只要没有新点的，就不去换回来。
+        val eased = PitchSteer(PitchBy.RMVPE, F0Choice.plan(RMVPE, 6, all))
+        assertEquals(false, eased.asks(PitchBy.RMVPE))
+
+        // 连着换了两个音色，后台才轮到：照最后那个的来。
+        steer.asks(PitchBy.ASTRAF0)
+        steer.asks(PitchBy.RMVPE)
+        assertEquals(RMVPE, steer.next(route(all), ladder, FCPE))
+        steer.asks(PitchBy.ASTRAF0)
+        assertEquals("这次已经打不开的跳过", RMVPE, steer.next(route(all), PitchLadder(listOf(RMVPE)).apply { broke(ASTRA); broke(FCPE) }, FCPE))
+        assertNull("一个都没有就接着用现在的", steer.next(route(emptySet()), ladder, FCPE))
+    }
+
+    /** 换了音色以后再坏一个：照新音色点的次序往下找，不照开始变声时的；不用换模型的那一次也算。 */
+    @Test fun afterASwitchTheFallbackFollowsTheNewVoice() {
+        val all = setOf(RMVPE, FCPE, ASTRA)
+        val route = { by: PitchBy -> F0Choice.plan(by.core, 6, all) }
+        val ladder = PitchLadder(F0Choice.chain(RMVPE, F0Choice.plan(RMVPE, 6, all)))
+        fun next(): F0Core = ladder.open(find = { File(it.name) }, none = { IllegalStateException(it) }) { core, _ -> core }.value
+        val steer = PitchSteer(PitchBy.RMVPE, F0Choice.plan(RMVPE, 6, all))
+        steer.asks(PitchBy.ASTRAF0)
+        assertEquals(ASTRA, steer.next(route, ladder, RMVPE))
+        ladder.broke(ASTRA)
+        assertEquals("点名 AstraF0 的，坏了先换 FCPE，不是开始时的 RMVPE", FCPE, next())
+        steer.asks(PitchBy.FCPE)
+        assertNull("正用着 FCPE，不用换模型", steer.next(route, ladder, FCPE))
+        assertEquals(listOf(FCPE, RMVPE, ASTRA), ladder.order)
+        ladder.broke(FCPE)
+        assertEquals("坏过的一直不碰", RMVPE, next())
+    }
+
     private fun letter(core: F0Core?) = core?.name?.take(1) ?: "-"
 
     @Test fun nothingOnThePhoneAsksForTheFirstChoice() {

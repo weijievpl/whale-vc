@@ -7,11 +7,14 @@ package com.rvc.app.mcp
 import com.rvc.app.EchidnaRack
 import com.rvc.app.PreviewSession
 import com.rvc.app.audio.OwnRack
+import com.rvc.app.audio.Prosody
 import com.rvc.app.audio.RackMove
 import com.rvc.app.audio.Tuning
 import com.rvc.app.audio.TuningLedger
 import com.rvc.app.audio.VitalityDesk
 import com.rvc.app.audio.VitalityPreset
+import com.rvc.app.audio.calm
+import com.rvc.app.nativeengine.PitchBy
 import com.rvc.app.rack.MemoryPrefs
 import com.rvc.app.rack.Band
 import com.rvc.app.rack.BandShape
@@ -138,6 +141,21 @@ class McpTrialTest {
         val rack = phone.orders.single().rack
         assertEquals(listOf(Band(100f, 2f, 0.9f, BandShape.LOW_SHELF), Band(7_000f, 9f, 0.9f)) to Exciter(drive = 50f), rack.proBands to rack.pro?.exciter)
         assertEquals("没写就是峰", "peak", said.at("used", "rack", "eq", "bands", 1, "type"))
+        assertEquals(was, phone.tuning)
+    }
+
+    /** T-236：微调、音高算法、韵律都进得了试变声，手机上一样不动。 */
+    @Test fun theFinerTuningIsTriedToo() {
+        call("wv_tuning_set", """{"pitchFine":3.15,"prosodyPro":{"tailLift":0.5}}""")
+        val was = phone.tuning
+        val said = convert(""","tuningOverride":{"pitchFine":11.35,"f0Method":"fcpe","prosodyPro":{"rangeScale":1.2,"targetRefHz":240}}""")
+        val used = phone.orders.single().voice
+        assertEquals(11.35f, used.pitchShift, 1e-5f)
+        assertEquals(PitchBy.FCPE, used.pitchBy)
+        assertEquals("没点名的用它自己记着的", Prosody(1.2f, 0.5f, 240f), used.prosody)
+        assertEquals(11.35, said.at("used", "tuning", "pitchFine").number(), 0.0)
+        val notes = (said["notes"] as List<*>).map { it as String }
+        assertTrue("没录过音高、目标没收拢，都说一声：$notes", notes.any { "录过自己的音高" in it } && notes.any { "compressRatio 是 0" in it })
         assertEquals(was, phone.tuning)
     }
 
@@ -283,7 +301,7 @@ class McpTrialTest {
             """{"vitality":{"preset":"girl"},"indexRate":0.7}""", """{"vitality":{"strength":0}}""", """{"vitality":{"preset":"sassy"}}""", """{"vitality":{"preset":"off"},"protect":0.1}""", """{"vitality":{"preset":"off"}}""",
         )) {
             val ask = TuningAsk.of(McpArgs(McpJson.read(asked) as Map<*, *>))
-            val bare = (ledger.worn("a")?.without(body.held, null)?.tuning ?: body.held).copy(vitality = 0)
+            val bare = (ledger.worn("a")?.without(body.held, null)?.tuning ?: body.held).calm()
             val expected = ask.over(body.held, bare)
             ask.on(live)
             assertEquals(asked, expected, body.held)

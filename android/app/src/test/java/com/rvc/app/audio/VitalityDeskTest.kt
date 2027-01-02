@@ -5,6 +5,7 @@
 package com.rvc.app.audio
 
 import com.rvc.app.EchidnaRack
+import com.rvc.app.nativeengine.PitchBy
 import com.rvc.app.VoiceParamText
 import com.rvc.app.rack.MemoryPrefs
 import com.rvc.app.rack.AirTouch
@@ -70,7 +71,7 @@ class VitalityDeskTest {
             voice = next
             rack.open(next)
             val kept = ledger.load(next.id, next.weights)
-            held = held.copy(formant = kept.formant, formantExact = kept.exact, vitality = kept.vitality)
+            held = held.copy(formant = kept.formant, formantExact = kept.exact, vitality = kept.vitality, pro = kept.pro)
             ledger.unfinished(next.id)?.let(::move)
         }
 
@@ -109,6 +110,37 @@ class VitalityDeskTest {
         when (preset) {
             VitalityPreset.SASSY -> assertEquals(RackPreset.CLEAR, RackPreset.matching(rack.settled))
             VitalityPreset.GIRL -> assertEquals("贴耳，再加一点气声", AirTouch.SOFT.on(RackPreset.NEAR.on(rack.settled)).split(), rack.settled)
+        }
+    }
+
+    /** T-236：AI 加的起伏和收拢不会叠在用户点的那一档上；别的细处（微调、音高算法）不归这一档管。 */
+    @Test fun aPresetNeverStacksOnWhatAiAdded() {
+        val phone = Phone()
+        val app = phone.app(a)
+        val pro = VoicePro(cents = -35, pitchBy = PitchBy.FCPE, prosody = Prosody(rangeScale = 1.8f, tailLift = 1f))
+        app.wear(app.now().copy(pro = pro), RackMove.Keep)
+        assertEquals("换了别的音色再回来还在", pro, app.also { it.open(b) }.also { assertEquals(VoicePro.NONE, it.now().pro) }.also { it.open(a) }.now().pro)
+        assertEquals("重开应用也在", pro, phone.app(a).now().pro)
+        app.desk.pick(VitalityPreset.GIRL)
+        app.wears(VitalityPreset.GIRL)
+        assertEquals(pro.copy(prosody = Prosody.PLAIN), app.now().pro)
+        app.desk.close()
+        assertEquals("关掉就是关掉，不把原来的放回来", pro.copy(prosody = Prosody.PLAIN), app.now().pro)
+
+        app.wear(app.now().copy(pro = pro), RackMove.Keep)
+        app.desk.close()
+        assertEquals("没有套着哪一档，点关闭也清掉", Prosody.PLAIN, app.now().pro.prosody)
+    }
+
+    /** 同一个名字换了模型：给原来那个调的细处作废；后来才调的留着。 */
+    @Test fun anotherModelUnderTheSameNameDropsWhatCameWithTheSet() {
+        for (later in listOf(false, true)) {
+            val phone = Phone()
+            val app = phone.app(a)
+            app.desk.pick(VitalityPreset.SASSY)
+            val mine = VoicePro(prosody = Prosody(tailLift = -1f))
+            if (later) app.wear(app.now().copy(pro = mine), RackMove.Keep)
+            assertEquals(if (later) mine else VoicePro.NONE, phone.app(RackVoice("a", setOf("别的"))).now().pro)
         }
     }
 

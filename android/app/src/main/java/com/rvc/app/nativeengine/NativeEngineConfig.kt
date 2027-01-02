@@ -49,6 +49,11 @@ data class NativeEngineConfig(
     /** T-217：语调活力与共振峰的补偿方式，见 [LiveVoiceParams]。 */
     val vitality: Int = 0,
     val formantExact: Boolean = false,
+    /** T-236：韵律细杆和这个音色自己的音高算法，见 [LiveVoiceParams]。 */
+    val prosody: com.rvc.app.audio.Prosody = com.rvc.app.audio.Prosody.PLAIN,
+    val pitchBy: PitchBy = PitchBy.INHERIT,
+    /** T-236：换了音色、改了 [pitchBy] 时拿它重新算该用谁；null = 从头到尾照 [f0Plan]。要翻文件，不在实时线程上叫。 */
+    val pitchRoute: ((PitchBy) -> F0Plan)? = null,
     /** 相位锁定：把生成器 l_sin_gen 的初相换成 ph0 输入（MicMask 默认开）。 */
     val phaseLock: Boolean = true,
     /** true = 特征与合成串行（等这块合成完才接下一块）；false = 两段并行流水。 */
@@ -76,10 +81,14 @@ data class NativeEngineConfig(
     fun with(voice: LiveVoiceParams): NativeEngineConfig = copy(
         pitchShift = voice.pitchShift, indexRate = voice.indexRate, rmsMix = voice.rmsMix, protect = voice.protect,
         formantShift = voice.formantShift, vitality = voice.vitality, formantExact = voice.formantExact,
+        prosody = voice.prosody, pitchBy = voice.pitchBy,
     )
 
     /** 音高模型按 [plan] 来。 */
     fun withPitch(plan: F0Plan): NativeEngineConfig = copy(f0Kind = plan.needed.id, f0Plan = plan)
+
+    /** 音高模型按 [route] 给这个音色算的来，跑起来以后换了音色也照它重新算。先 [with] 再叫它。 */
+    fun withPitch(route: (PitchBy) -> F0Plan): NativeEngineConfig = copy(pitchRoute = route).withPitch(route(pitchBy))
 
     /**
      * 档位（MicMask LiveRvc.kt:82-100 同构；blockMs = block×10，blockSamples = block×480）。

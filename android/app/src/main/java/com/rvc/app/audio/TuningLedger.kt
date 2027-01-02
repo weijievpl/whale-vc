@@ -51,9 +51,11 @@ internal data class TuningWorn(
     fun without(now: Tuning, own: OwnRack?): Bare {
         val voice = close(now.formant, worn.formant) && now.formantExact == worn.formantExact
         val rack = holdsRack(now)
+        // 零头跟着整半音走：只还一半的话，音调就成了谁都没定过的数。
+        val tone = now.pitch == worn.pitch && now.pro.cents == worn.pro.cents
         return Bare(
             Tuning(
-                pitch = if (now.pitch == worn.pitch) base.pitch else now.pitch,
+                pitch = if (tone) base.pitch else now.pitch,
                 index = if (close(now.index, worn.index)) base.index else now.index,
                 protect = if (close(now.protect, worn.protect)) base.protect else now.protect,
                 rms = if (close(now.rms, worn.rms)) base.rms else now.rms,
@@ -61,6 +63,11 @@ internal data class TuningWorn(
                 rack = if (rack) base.rack.withMicOf(now.rack) else now.rack,
                 formantExact = if (voice) base.formantExact else now.formantExact,
                 vitality = if (now.vitality == worn.vitality) base.vitality else now.vitality,
+                pro = VoicePro(
+                    cents = (if (tone) base else now).pro.cents,
+                    pitchBy = (if (now.pro.pitchBy == worn.pro.pitchBy) base else now).pro.pitchBy,
+                    prosody = (if (now.pro.prosody == worn.pro.prosody) base else now).pro.prosody,
+                ),
             ),
             own = if (rack) baseOwn else own,
             rackMoved = rack,
@@ -94,9 +101,9 @@ internal data class TuningWorn(
  * 关着「为此音色记住」时换的、撤的整套只放在内存里：手机里的几项和机架都不动，重新打开还是上次记住的那一套。
  */
 internal class TuningLedger(private val prefs: SharedPreferences) {
-    /** 共振峰、补偿方式、活力。 */
-    data class Kept(val formant: Float, val exact: Boolean, val vitality: Int) {
-        constructor(t: Tuning) : this(t.formant, t.formantExact, t.vitality ?: 0)
+    /** 共振峰、补偿方式、活力，和 AI 另外调的细处。 */
+    data class Kept(val formant: Float, val exact: Boolean, val vitality: Int, val pro: VoicePro = VoicePro.NONE) {
+        constructor(t: Tuning) : this(t.formant, t.formantExact, t.vitality ?: 0, t.pro)
     }
 
     /** [all] = 连音调、音色度这几样也只放在内存里（用了别人的配方，又关着「记住」）；null = 那几样照常存。 */
@@ -191,6 +198,7 @@ internal class TuningLedger(private val prefs: SharedPreferences) {
         val worn = noted(id)
         saveFormant(edit, id, kept)
         edit.putInt(key(id, VoiceParamText.VITALITY_KEY), kept.vitality)
+        savePro(edit, id, kept.pro)
         if (worn == null) edit.remove(key(id, WORN)) else edit.putString(key(id, WORN), text(worn))
         edit.putLong(REVISION, revision)
         if (rack == RackMove.Keep) return
@@ -201,6 +209,10 @@ internal class TuningLedger(private val prefs: SharedPreferences) {
     private fun saveFormant(edit: SharedPreferences.Editor, id: String, kept: Kept) {
         edit.putString(key(id, VoiceParamText.FORMANT_KEY), VoiceParamText.formant(kept.formant))
         edit.putBoolean(key(id, VoiceParamText.FORMANT_EXACT_KEY), kept.exact)
+    }
+
+    private fun savePro(edit: SharedPreferences.Editor, id: String, pro: VoicePro) {
+        if (pro == VoicePro.NONE) edit.remove(key(id, PRO)) else edit.putString(key(id, PRO), pro.toJson().toString())
     }
 
     /**
@@ -217,15 +229,17 @@ internal class TuningLedger(private val prefs: SharedPreferences) {
             VoiceParamText.parse(prefs.getString(key(id, VoiceParamText.FORMANT_KEY), null), VoiceParamDefaults.FORMANT),
             prefs.getBoolean(key(id, VoiceParamText.FORMANT_EXACT_KEY), false),
             prefs.getInt(key(id, VoiceParamText.VITALITY_KEY), 0).coerceIn(0, VitalityCurve.FULL),
+            VoicePro.decode(prefs.getString(key(id, PRO), null)) ?: VoicePro.NONE,
         )
         if (worn == null || worn.fits(weights)) return kept
         if (TuningWorn.close(kept.formant, worn.worn.formant)) kept = kept.copy(formant = worn.base.formant, exact = worn.base.formantExact)
-        kept = kept.copy(vitality = worn.base.vitality ?: 0)
+        kept = kept.copy(vitality = worn.base.vitality ?: 0, pro = if (kept.pro == worn.worn.pro) worn.base.pro else kept.pro)
         seen[id] = null
         owed.remove(id)
         prefs.edit().also {
             saveFormant(it, id, kept)
             it.putInt(key(id, VoiceParamText.VITALITY_KEY), kept.vitality)
+            savePro(it, id, kept.pro)
             it.remove(key(id, WORN)).remove(key(id, RACK_DUE))
         }.apply()
         return kept
@@ -266,7 +280,7 @@ internal class TuningLedger(private val prefs: SharedPreferences) {
         owed.remove(id)
         prefs.edit().also {
             if (worn != null && TuningWorn.close(formant, worn.worn.formant)) saveFormant(it, id, Kept(worn.base.formant, worn.base.formantExact, 0))
-            for (name in listOf(WORN, RACK_DUE, VoiceParamText.VITALITY_KEY, ZoneChoice.KEY)) it.remove(key(id, name))
+            for (name in listOf(WORN, RACK_DUE, VoiceParamText.VITALITY_KEY, PRO, ZoneChoice.KEY)) it.remove(key(id, name))
         }.apply()
     }
 
@@ -295,7 +309,7 @@ internal class TuningLedger(private val prefs: SharedPreferences) {
         .put("pitch", t.pitch ?: JSONObject.NULL)
         .put("index", t.index.toDouble()).put("protect", t.protect.toDouble()).put("rms", t.rms.toDouble())
         .put("formant", t.formant.toDouble()).put("exact", t.formantExact).put("vitality", t.vitality ?: 0)
-        .put("rack", RackCodec.encode(t.rack))
+        .put("rack", RackCodec.encode(t.rack)).also { o -> if (t.pro != VoicePro.NONE) o.put("pro", t.pro.toJson()) }
 
     /** 坏了一处就整份不要：没有它，各项参数都还在，只是不能一键撤回。 */
     private fun decode(text: String?): TuningWorn? = runCatching {
@@ -317,12 +331,14 @@ internal class TuningLedger(private val prefs: SharedPreferences) {
             index = number("index"), protect = number("protect"), rms = number("rms"), formant = number("formant"),
             rack = requireNotNull(RackCodec.decode(o.getString("rack"))),
             formantExact = o.getBoolean("exact"), vitality = o.getInt("vitality").coerceIn(0, VitalityCurve.FULL),
+            pro = if (o.has("pro")) VoicePro.of(o.getJSONObject("pro")) else VoicePro.NONE,
         )
     }
 
     companion object {
         private const val WORN = "worn"
         private const val RACK_DUE = "rackdue"
+        private const val PRO = "pro"
         private const val FOLLOW = "-"
         private const val REVISION = "tuning_revision"
 

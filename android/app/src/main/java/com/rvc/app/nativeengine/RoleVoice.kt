@@ -25,7 +25,10 @@ internal class RoleVoice(
     val vitality: VitalityPlan? = null,
     /** T-219：哪个角色的；引擎回执要说清楚用的是谁那一份。 */
     val roleKey: String = "",
-)
+) {
+    /** 音高要不要从 [VitalityShaper] 过一遍。 */
+    val lively: Boolean get() = vitality != null || params.prosody.tailLift != 0f
+}
 
 /** 跟着一个生成器会话走的快照格：只有 [RoleVoiceBoard] 写，特征线程只做一次 volatile 读。 */
 internal class RoleVoiceCell(
@@ -146,7 +149,7 @@ internal class RoleVoiceBoard(
     private fun voice(roleKey: String, params: LiveVoiceParams, range: PitchRangeMapper.Config?, driver: AdaptiveFrameDriver?, rev: Long, speakerHz: Float?): RoleVoice =
         RoleVoice(
             params, range, driver, rev, speakerHz,
-            VitalityPlan.of(params.vitality, params.pitchShift, speakerHz, if (rangeOn()) range else null), roleKey,
+            VitalityPlan.of(params.vitality, params.pitchShift, speakerHz, if (rangeOn()) range else null, params.prosody), roleKey,
         )
 
     private fun center(range: RoleRange): Float = RoleCenterPolicy.center(range.roleRefHz, range.config?.roleCenterHz)

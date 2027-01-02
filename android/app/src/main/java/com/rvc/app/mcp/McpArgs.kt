@@ -60,6 +60,9 @@ internal class McpArgs private constructor(private val given: Map<*, *>, private
     private fun figure(name: String): Double? =
         given[name]?.let { (it as? Number)?.toDouble()?.takeIf(Double::isFinite) ?: throw bad("「$at$name」要写一个数") }
 
+    /** 写的正好是 0。 */
+    fun zero(name: String): Boolean = (given[name] as? Number)?.toDouble() == 0.0
+
     fun whole(name: String, range: IntRange): Int? = number(name, range.first.toFloat()..range.last.toFloat(), 1f)?.toInt()
 
     /** 整数，原样拿，不收范围：时间、版本号这种。 */

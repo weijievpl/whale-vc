@@ -17,6 +17,7 @@ import com.rvc.app.audio.Tuning
 import com.rvc.app.audio.VitalityLook
 import com.rvc.app.audio.VitalityPlan
 import com.rvc.app.audio.VitalityPreset
+import com.rvc.app.audio.calm
 import com.rvc.app.nativeengine.F0Core
 import com.rvc.app.nativeengine.LiveVoiceParams
 import com.rvc.app.nativeengine.StreamEarMode
@@ -81,18 +82,19 @@ internal class FakePhone : McpPhone {
 
     override fun tune(next: Tuning, pitchPicked: Boolean) {
         tuning = next
+        look = look.copy(pro = next.pro, proVerdict = if (next.pro.prosody.shapes) VitalityPlan.Verdict.NO_PROFILE else VitalityPlan.Verdict.OFF)
         this.pitchPicked = this.pitchPicked || pitchPicked
         did += "tune"
     }
 
     override fun vitality(preset: VitalityPreset?) {
-        tuning = tuning.copy(vitality = preset?.strength ?: 0, formant = preset?.formant ?: 0f)
+        tuning = tuning.calm().copy(vitality = preset?.strength ?: 0, formant = preset?.formant ?: 0f)
         look = VitalityLook(preset?.strength ?: 0, preset, if (preset == null) VitalityPlan.Verdict.OFF else VitalityPlan.Verdict.NO_PROFILE)
         did += "vitality $preset"
     }
 
     override fun vitality(strength: Int) {
-        tuning = tuning.copy(vitality = strength)
+        tuning = if (strength == 0) tuning.calm() else tuning.copy(vitality = strength)
         did += "strength $strength"
     }
 
@@ -157,7 +159,7 @@ internal class FakePhone : McpPhone {
     override fun role(id: String?): PhoneRole? {
         val item = shelf.firstOrNull { it.voice.id == (id ?: voice?.id) } ?: return null
         val now = if (item.voice.id == voice?.id) tuning else others[item.voice.id] ?: Tuning(0, 0.3f, 0.33f, 1f, 0f, EchidnaRack.Params())
-        return PhoneRole(item.voice, now, now.copy(vitality = 0), reach(item.voice), item.trouble)
+        return PhoneRole(item.voice, now, now.calm(), reach(item.voice), item.trouble)
     }
 
     override fun wearOn(id: String, next: Tuning): String? {
@@ -170,7 +172,7 @@ internal class FakePhone : McpPhone {
 
     override fun baseline(): Map<String, Any?>? = facts
     override fun order(id: String, tuning: Tuning) = PhoneOrder(
-        id, File("role-$id"), LiveVoiceParams.clamped((tuning.pitch ?: 0).toFloat(), tuning.index, tuning.rms, tuning.protect, tuning.formant, tuning.vitality ?: 0, tuning.formantExact), tuning.rack, null,
+        id, File("role-$id"), LiveVoiceParams.clamped(tuning.tone, tuning.index, tuning.rms, tuning.protect, tuning.formant, tuning.vitality ?: 0, tuning.formantExact, tuning.pro.prosody, tuning.pro.pitchBy), tuning.rack, null,
     )
 
     /** 用户点了开始变声，会话还没登记上。 */

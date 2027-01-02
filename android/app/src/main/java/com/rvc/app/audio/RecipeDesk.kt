@@ -40,29 +40,33 @@ internal class RecipeFit(val next: Tuning, val rows: List<RecipeRow>, val notes:
     val partial: Boolean get() = rows.any { it.note != null }
 
     companion object {
-        fun of(recipe: Recipe, now: Tuning, reach: RecipeReach): RecipeFit {
+        /** [extra] = 个人档案里跟着配方码走的那几样；分享来的配方没有。 */
+        fun of(recipe: Recipe, now: Tuning, reach: RecipeReach, extra: TuningExtra? = null): RecipeFit {
             val pitch = if (reach.pitched) recipe.pitch else now.pitch
             val index = if (reach.indexed) recipe.index / 100f else now.index
             val lively = recipe.vitality == 0 || reach.pitched && reach.profiled
             val vitality = if (lively) recipe.vitality else now.vitality
             // 总开关会连麦克风那一头一起打开；那一头有东西等着的话，不替用户开。
-            val asks = !recipe.rack.bypass
+            val asks = !recipe.rack.bypass || extra?.rack != null
             val micWaits = now.rack.gateOn || now.rack.captureHz > 0f
             val master = now.rack.masterEnabled || asks && !micWaits
-            val next = Tuning(
+            val bare = Tuning(
                 pitch, index, recipe.protect / 100f, recipe.rms / 100f, recipe.formant / 100f,
                 recipe.rack.on(now.rack).copy(masterEnabled = master), formantExact = true, vitality = vitality,
             )
+            val next = extra?.on(bare) ?: bare
+            val fine = extra?.pro?.say().orEmpty().ifEmpty { "没有" }
             // 自动补偿也算在里头：表上写的是真正听到的。
             val heard = heardFormant(now, reach.autoFormant)
-            val rows = listOf(
+            val rows = listOfNotNull(
                 RecipeRow("音调", semitones(now.pitch), semitones(recipe.pitch), semitones(pitch), NO_PITCH.takeIf { !reach.pitched && recipe.pitch != (now.pitch ?: 0) }),
                 RecipeRow("共振峰", BusHomeCopy.signedHundredths(heard), BusHomeCopy.signedHundredths(recipe.formant / 100f), BusHomeCopy.signedHundredths(next.formant)),
                 RecipeRow("音色度", BusHomeCopy.percent(now.index), "${recipe.index}%", BusHomeCopy.percent(index), NO_INDEX.takeIf { !reach.indexed && "${recipe.index}%" != BusHomeCopy.percent(now.index) }),
                 RecipeRow("辅音保护", VoiceParamText.format(now.protect), VoiceParamText.format(recipe.protect / 100f), VoiceParamText.format(next.protect)),
                 RecipeRow("音量比", BusHomeCopy.percent(now.rms), "${recipe.rms}%", BusHomeCopy.percent(next.rms)),
                 RecipeRow("语调活力", lift(now.vitality), lift(recipe.vitality), lift(vitality), (if (reach.pitched) NO_PROFILE else NO_PITCH).takeIf { !lively }),
-                rackRow(now.rack, recipe.rack.on(EchidnaRack.Params()), next.rack, MASTER_OFF.takeIf { asks && !master }),
+                rackRow(now.rack, recipe.rack.on(EchidnaRack.Params()).copy(pro = extra?.rack), next.rack, MASTER_OFF.takeIf { asks && !master }),
+                now.pro.say().ifEmpty { "没有" }.takeIf { it != "没有" || fine != "没有" }?.let { RecipeRow("AI 细调", it, fine, fine) },
             )
             return RecipeFit(
                 next, rows,
@@ -74,7 +78,7 @@ internal class RecipeFit(val next: Tuning, val rows: List<RecipeRow>, val notes:
         }
 
         fun heardFormant(now: Tuning, auto: Boolean): Float =
-            now.formant + if (auto && !now.formantExact) FormantShifter.autoShiftSt((now.pitch ?: 0).toFloat()) else 0f
+            now.formant + if (auto && !now.formantExact) FormantShifter.autoShiftSt(now.tone) else 0f
 
         private fun semitones(v: Int?) = v?.let { BusHomeCopy.signed(it) } ?: "—"
         private fun lift(v: Int?) = if (v == null || v == 0) "关" else "$v%"

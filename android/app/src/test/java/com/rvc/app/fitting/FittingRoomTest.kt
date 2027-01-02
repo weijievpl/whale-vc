@@ -341,7 +341,7 @@ class FittingRoomTest {
     @Test fun whatYouHearIsWhatTheLiveVoiceWillDo() {
         val engine = src("fitting/FittingEngine.kt")
         assertTrue("不占 NPU、不带附图", engine.contains("purpose = GeneratorPurpose.OFFLINE,") && engine.contains("backend = NativeEngineConfig.BackendPreference.ORT,") && !engine.contains("variant ="))
-        for (setting in listOf("\"tier\", \"standard\"", "F0Choice.plan(prefs, context.filesDir)", "\"splice_mode\", \"AUTO\"")) {
+        for (setting in listOf("\"tier\", \"standard\"", "F0Choice.route(prefs, context.filesDir)", "\"splice_mode\", \"AUTO\"")) {
             assertTrue("$setting 和离线转换同一口径", engine.contains(setting) && src("OfflineAudioConverter.kt").contains(setting))
         }
         assertTrue("后级机架用自己的句柄", engine.contains("detachedPostRack = postRack,") && !engine.contains("processPost("))
