@@ -4,6 +4,7 @@
  */
 package com.rvc.app.mcp
 
+import com.rvc.app.UnseenText
 import com.rvc.app.VoiceMakeover
 import com.rvc.app.mcp.McpSchema.given
 import com.rvc.app.mcp.McpSchema.plain
@@ -28,20 +29,13 @@ internal object McpRoles {
     fun name(said: String): String {
         val name = said.trim()
         val why = when {
-            name.isEmpty() -> "名字不能是空的"
+            UnseenText.blank(name) -> "名字不能是空的"
             name.codePointCount(0, name.length) > MOST_NAME -> "名字最多 $MOST_NAME 个字"
             name.any { it == '/' || it == '\\' } -> "名字里不能有斜杠"
-            name.codePoints().anyMatch(::unseen) -> "名字里有换行或者看不见的字"
+            UnseenText.inside(name) -> "名字里有换行或者看不见的字"
             else -> return name
         }
         throw McpNo(McpNo.ARGUMENT, why)
-    }
-
-    /** 控制字符、换行、把字倒过来排的记号、落单的半个字。表情里连着用的那个连接符放过。 */
-    private fun unseen(point: Int): Boolean = when (Character.getType(point).toByte()) {
-        Character.CONTROL, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR, Character.SURROGATE, Character.PRIVATE_USE -> true
-        Character.FORMAT -> point != JOINER
-        else -> false
     }
 
     /** 换头像的两条路最后都走这里。返回换好以后的样子。 */
@@ -107,6 +101,4 @@ internal object McpRoles {
             }
         }
     }
-
-    private const val JOINER = 0x200D
 }

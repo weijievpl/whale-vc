@@ -71,6 +71,7 @@ class BlendPicksTest {
     @Test fun aNameIsSuggested() {
         assertEquals("小鲸 × 御姐", BlendPicks.suggest(listOf("小鲸", "御姐")))
         assertEquals("", BlendPicks.suggest(emptyList()))
+        assertEquals("来源名字里看不见的字不带过来", "小鲸 × 御姐", BlendPicks.suggest(listOf("小\u200B鲸", "御姐\n")))
         val long = BlendPicks.suggest(List(6) { "很长很长的音色名字$it" })
         assertTrue(long, long.startsWith("很长很长的音色名字0") && long.endsWith("等 6 个"))
         for (names in listOf(List(2) { "长".repeat(40) }, List(6) { "\uD83D\uDC33".repeat(20) })) {

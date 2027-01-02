@@ -67,7 +67,8 @@ class McpBlendTest {
 
     @Test fun aBlendIsMadeAndDescribed() {
         val done = call("wv_voice_blend", ask())
-        assertEquals(listOf("done", "blending", "mix", listOf("要留意的")), listOf("state", "phase", "roleId", "notes").map { done[it] })
+        assertEquals(listOf("done", "blending", listOf("要留意的")), listOf("state", "phase", "notes").map { done[it] })
+        assertEquals("和装来的音色一样列在 roles 里", listOf("mix" to "鲸声"), (done["roles"] as List<*>).map { it as Map<*, *> }.map { it["roleId"] to it["name"] })
         val blend = done["blend"] as Map<*, *>
         assertEquals(listOf("mix", "鲸声", 48_000L, true, false, 1234L), listOf("roleId", "name", "sampleRate", "hasIndex", "hasFastDecoder", "tookMs").map { blend[it] })
         assertEquals("比例归一以后给", listOf(Triple("a", "小鲸", 0.75), Triple("b", "平声", 0.25)), (blend["sources"] as List<*>).map { it as Map<*, *> }.map { Triple(it["roleId"], it["name"], it["weight"]) })

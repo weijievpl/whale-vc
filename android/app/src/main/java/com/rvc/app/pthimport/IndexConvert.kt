@@ -114,6 +114,11 @@ object IndexConvert {
         else -> " $d 维的"
     }
 
+    /** 原样抄来的 [file] 也要当场用一次，用不了的抛 [Unusable]。 */
+    internal fun proven(file: File, dim: Int) {
+        trial(file, dim)?.let { throw Unusable(it) }
+    }
+
     /** 刚写好的 [out] 当场用一次，用不了的抛 [Unusable]；能用就压小。 */
     internal fun settle(out: File, dim: Int) {
         trial(out, dim)?.let { throw Unusable(it) }

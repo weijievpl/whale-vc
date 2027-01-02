@@ -45,7 +45,7 @@ internal object IndexBlend {
         val (group, groups) = if (picks.size <= LISTS) IntArray(picks.size) { it } to picks.size else {
             val centres = FloatArray(picks.size * dim)
             picks.forEachIndexed { p, pick -> pick.index.centroidValues().let { it.position(pick.list * dim); it.get(centres, p * dim, dim) } }
-            FaissImport.regroup(centres, IntArray(picks.size) { picks[it].slots.size }, picks.size, dim, LISTS)
+            FaissImport.regroup(centres, IntArray(picks.size) { picks[it].slots.size }, picks.size, dim, LISTS, step = step)
         }
         val members = (0 until groups).map { g -> picks.filterIndexed { p, _ -> group[p] == g } }.filter { it.isNotEmpty() }
         val rows = quotas.sum()

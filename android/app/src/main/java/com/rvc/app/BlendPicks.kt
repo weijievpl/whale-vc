@@ -59,7 +59,8 @@ internal data class BlendPicks(val ids: List<String> = emptyList(), val shares: 
         }
 
         /** 没起名字时用的：「小鲸 × 御姐」，太长就只写头一个。 */
-        fun suggest(names: List<String>): String {
+        fun suggest(from: List<String>): String {
+            val names = from.map(UnseenText::cleaned)
             if (names.isEmpty()) return ""
             val all = names.joinToString(" × ")
             return if (long(all) <= VoiceBlender.MOST_NAME) all else " 等 ${names.size} 个".let { tail -> cut(names.first(), VoiceBlender.MOST_NAME - long(tail)).trim() + tail }

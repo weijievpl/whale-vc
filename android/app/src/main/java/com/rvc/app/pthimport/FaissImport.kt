@@ -277,12 +277,13 @@ object FaissImport {
         }
     }
 
-    /** 把 [n] 个聚类中心归成 [k] 组，[w] 是每个中心底下有几条特征。返回各归哪一组。 */
-    internal fun regroup(c: FloatArray, w: IntArray, n: Int, d: Int, k: Int, iters: Int = 10): Pair<IntArray, Int> {
+    /** 把 [n] 个聚类中心归成 [k] 组，[w] 是每个中心底下有几条特征。返回各归哪一组。[step] 每过一遍叫一次，里面抛异常就停下。 */
+    internal fun regroup(c: FloatArray, w: IntArray, n: Int, d: Int, k: Int, iters: Int = 10, step: () -> Unit = {}): Pair<IntArray, Int> {
         val cen = FloatArray(k * d)
         for (g in 0 until k) System.arraycopy(c, (g.toLong() * n / k).toInt() * d, cen, g * d, d)
         val asg = IntArray(n)
         repeat(iters) {
+            step()
             for (i in 0 until n) {
                 var best = 0; var bd = Float.MAX_VALUE
                 for (g in 0 until k) {
