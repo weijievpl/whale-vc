@@ -124,9 +124,10 @@ class McpService : Service() {
             }
         }
 
-        /** 急停：先停声音，再断开。停声音要等它真的停了，断开不等它。 */
+        /** 急停：当场什么都不再答应，排着队的「开始变声」也作废；再停声音、断开。停声音要等它真的停了，断开不等它。 */
         internal fun halt(context: Context) {
             val home = context.applicationContext
+            McpLink.host(home).shut()
             hands.launch { McpLink.halt(home) }
             off(home)
         }
