@@ -756,11 +756,13 @@ internal fun GlassRealModelScreen(
                             }
                         } catch (_: CancellationException) {
                             vm.postNotice("导入已取消")
-                        } finally {
-                            communityImporting = false
-                            vm.pageImporting = false
-                            communityImportJob = null
                         }
+                    }
+                    // 挂在任务上，不写在 finally 里：刚点完就取消的，里面一行都不会跑。
+                    communityImportJob?.invokeOnCompletion {
+                        communityImporting = false
+                        vm.pageImporting = false
+                        communityImportJob = null
                     }
                 }
             },

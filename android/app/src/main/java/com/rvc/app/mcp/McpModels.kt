@@ -297,20 +297,25 @@ internal object McpModels {
     internal suspend fun order(plaza: ModelPlaza, hub: CommunitySource, owner: String, name: String, path: String, index: String?, withIndex: Boolean): ImportOrder {
         val card = look { plaza.find(hub, owner, name) } ?: throw McpNo(McpNo.MISSING, "没有这个仓库，或者没有公开")
         if (card.needsAccount) throw McpNo(McpNo.CANNOT, CommunityFit.NEEDS_ACCOUNT)
-        var got = look { plaza.files(card, "") }
-        var folder = ""
-        if (got.files.none { it.metadata.path == path } && !got.whole && '/' in path) {
-            folder = path.substringBeforeLast('/')
-            got = look { plaza.files(card, folder) }
+        val all = look { plaza.files(card, "") }
+        // 整个仓库列不全的，再单独看 [at] 在的那个文件夹。
+        suspend fun near(at: String) = if (all.whole || '/' !in at) null else look { plaza.files(card, at.substringBeforeLast('/')) }
+        fun pick(got: ModelHubNetwork.ModelScopeFilesResult, folder: String) = voices(card, got, folder).all.firstOrNull { it.key == path }
+        var voice = pick(all, "")
+        var issue = all.issues.firstOrNull()
+        // 模型露了面、配好的索引没露面也要再看：不然悄悄少装一个索引。
+        if (voice == null || withIndex && index == null && voice.index == null) near(path)?.let { got ->
+            voice = pick(got, path.substringBeforeLast('/')) ?: voice
+            issue = got.issues.firstOrNull() ?: issue
         }
-        val voice = voices(card, got, folder).all.firstOrNull { it.key == path }
-            ?: throw McpNo(McpNo.MISSING, got.issues.firstOrNull()?.let(PlainWords::reason) ?: "仓库里没有这个文件，或者它不是能装的 .pth / .zip")
+        val found = voice ?: throw McpNo(McpNo.MISSING, issue?.let(PlainWords::reason) ?: "仓库里没有这个文件，或者它不是能装的 .pth / .zip")
+        fun named(got: ModelHubNetwork.ModelScopeFilesResult) = got.files.firstOrNull { it.metadata.path == index && it.metadata.kind == ModelScopeCatalog.FileKind.INDEX }
         val beside = when {
             !withIndex -> null
-            index == null -> voice.index
-            else -> got.files.firstOrNull { it.metadata.path == index && it.metadata.kind == ModelScopeCatalog.FileKind.INDEX } ?: throw McpNo(McpNo.MISSING, "仓库里没有这个 .index")
+            index == null -> found.index
+            else -> named(all) ?: near(index)?.let(::named) ?: throw McpNo(McpNo.MISSING, "仓库里没有这个 .index")
         }
-        return ImportOrder(card, voice.main, beside, voice.doubts).also { order -> order.refusal?.let { throw McpNo(McpNo.CANNOT, it) } }
+        return ImportOrder(card, found.main, beside, found.doubts).also { order -> order.refusal?.let { throw McpNo(McpNo.CANNOT, it) } }
     }
 
     private val progress = McpTool(
@@ -326,6 +331,8 @@ internal object McpModels {
         val id = args.text("opId", ID_CHARS)
         val wait = args.whole("waitSeconds", 0..MOST_WAIT) ?: 0
         val cancel = args.flag("cancel") == true
+        // 断开以前发的、晚到了的，不能把后来新开始的那个取消掉。
+        call.still()
         val op = (if (id == null) ops.latest() else ops.find(id)) ?: throw McpNo(McpNo.MISSING, "没有这一次导入，可能是太久以前的了")
         if (cancel) op.stop("AI 取消了")
         val look = op.await(if (cancel) QUICK_MS else wait * 1_000L)

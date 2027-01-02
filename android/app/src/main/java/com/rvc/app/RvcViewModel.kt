@@ -7,7 +7,6 @@ import androidx.lifecycle.viewModelScope
 import com.rvc.app.audio.calm
 import com.rvc.app.rack.withMicOf
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -1748,25 +1747,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private fun importCommunityVoice(order: ImportOrder, watch: ImportWatch): Boolean =
         startImport("正在下载音色…", ImportFrom.COMMUNITY, ImportAbout.of(order.card, null), ImportRepo.of(order.card), watch) { task ->
             endOfVoice(task) {
-                val result = kotlinx.coroutines.runBlocking {
-                    val work = async {
-                        ModelHubNetwork.importModelScopeFiles(
-                            task.app, order, licenseConfirmed = true,
-                            onProgress = { now ->
-                                val percent = now.percent ?: 0
-                                showStep(now.stage, if (now.fetching) ArchiveProgress.downloading(percent.toLong(), 100L) else ArchiveProgress.installing(percent), now.fetching)
-                            },
-                        )
-                    }
-                    val guard = launch {
-                        while (!task.isCancelled()) kotlinx.coroutines.delay(100)
-                        work.cancel()
-                    }
-                    try {
-                        work.await()
-                    } finally {
-                        guard.cancel()
-                    }
+                val result = stoppable(task.isCancelled) { registering ->
+                    ModelHubNetwork.importModelScopeFiles(
+                        task.app, order, licenseConfirmed = true,
+                        onProgress = { now ->
+                            val percent = now.percent ?: 0
+                            showStep(now.stage, if (now.fetching) ArchiveProgress.downloading(percent.toLong(), 100L) else ArchiveProgress.installing(percent), now.fetching)
+                        },
+                        onRegistering = registering,
+                    )
                 }
                 val made = result.imported
                 if (made == null) {
@@ -1863,6 +1852,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val plan = borrowZip(task, uri, local) { zip ->
             if (RoleManager.isRolePackage(zip)) {
                 task.refuseShared(zip)
+                // 已经在自己手里的包不用再拷一份，也就没有别的地方会看一眼取消。
+                if (task.isCancelled()) throw PthImportCancelled()
                 stage("正在解压…", 0)
                 BatchImportPlan(listOf(BatchImportPlan.Item(uri.toString(), name))).apply {
                     try {

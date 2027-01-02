@@ -32,6 +32,9 @@ class McpModelsTest {
         val cards = ArrayList<ModelScopeCatalog.ModelCard>()
         var paths = listOf("v/yujie.pth", "v/yujie.index", "loli.pth", "G_2333333.pth", "pack.zip", "readme.index")
         var down: String? = null
+
+        /** 写了就是仓库太大、[paths] 列不全：单独看某个文件夹，才看得见里面的全部。 */
+        var folders = emptyMap<String, List<String>>()
         var onFiles: () -> Unit = {}
 
         override suspend fun search(ask: CommunityAsk, sort: ModelScopeCatalog.SortBy): ModelScopeCatalog.SearchResult {
@@ -47,10 +50,11 @@ class McpModelsTest {
         }
 
         override suspend fun files(card: ModelScopeCatalog.ModelCard, folder: String): ModelHubNetwork.ModelScopeFilesResult {
-            asked += "files ${card.repoId}"
+            asked += "files ${card.repoId} $folder".trim()
             onFiles()
             down?.let { throw IOException(it) }
-            return ModelHubNetwork.ModelScopeFilesResult(paths.map { file(card, it) }, emptyList(), emptyList())
+            val inside = folders[folder]
+            return ModelHubNetwork.ModelScopeFilesResult((inside ?: paths).map { file(card, it) }, emptyList(), emptyList(), truncated = folders.isNotEmpty() && inside == null)
         }
 
         private fun file(card: ModelScopeCatalog.ModelCard, path: String): ModelHubNetwork.ModelScopeFile {
@@ -191,6 +195,26 @@ class McpModelsTest {
         assertEquals("装好不自动换过去", "a", phone.now().voice?.id)
     }
 
+    /** 仓库太大列不全的时候，模型露了面、索引没露面，也要再看一眼那个文件夹：不能悄悄少装一个索引。 */
+    @Test fun aListCutShortIsLookedAtAgain() {
+        shop.paths = listOf("v/yujie.pth", "loli.pth")
+        shop.folders = mapOf("v" to listOf("v/yujie.pth", "v/yujie.index"), "w" to listOf("w/suxi.pth"), "x" to listOf("x/other.index"))
+        fun got() = (phone.asked.last() as PhoneImport.Community).order.let { it.main.metadata.path to it.index?.metadata?.path }
+        install()
+        assertEquals("自动配的", "v/yujie.pth" to "v/yujie.index", got())
+        install(more = ""","index":"v/yujie.index"""")
+        assertEquals("点名要的", "v/yujie.pth" to "v/yujie.index", got())
+        install(more = ""","index":"x/other.index"""")
+        assertEquals("索引放在别的文件夹里", "v/yujie.pth" to "x/other.index", got())
+        install(path = "w/suxi.pth")
+        assertEquals("模型自己都没露面的", "w/suxi.pth" to null, got())
+        shop.asked.clear()
+        install(more = ""","withIndex":false""")
+        assertEquals("不要索引就不用多问一次", 1, shop.asked.count { it.startsWith("files") })
+        val only = call("wv_model_search", """{"hub":"modelscope","repo":"u/one","folder":"v"}""")["repos"].rows().single().files()
+        assertEquals("只看一个文件夹", mapOf("v/yujie.pth" to "v/yujie.index"), only.mapValues { it.value["index"] })
+    }
+
     @Test fun whatCannotBeInstalledNeverReachesThePhone() {
         shop.cards += card("gated", needsAccount = true)
         for ((op, why) in listOf(
@@ -237,6 +261,18 @@ class McpModelsTest {
         assertEquals("cancelled" to "AI 取消了", stopped["state"] to stopped["problem"])
         assertEquals("再取消一次也不算错", stopped, call("wv_op_get", """{"opId":"$id","cancel":true}"""))
         assertEquals(McpNo.MISSING, refused("wv_op_get", """{"opId":"op_没有"}""").code)
+    }
+
+    /** 断开以前发出来、晚到的一句「取消」，动不了后来新开始的那个。 */
+    @Test fun aLateCancelLeavesTheNextImportAlone() {
+        val late = grant
+        grant = grant.copy(epoch = "e2")
+        val id = stuck()
+        val no = assertThrows(McpNo::class.java) {
+            checkNotNull(McpTools.named("wv_op_get")).run(McpCall(desk, McpArgs(McpJson.read("""{"cancel":true}""") as Map<*, *>), late) { grant })
+        }
+        assertEquals(McpNo.CLOSED, no.code)
+        assertEquals(OpState.RUNNING to false, checkNotNull(desk.room.ops.find(id)).look.let { it.state to it.stopping })
     }
 
     /** 装着的时候，第二个导入、试变声、开始变声都说忙，并且说得出是谁占着。 */

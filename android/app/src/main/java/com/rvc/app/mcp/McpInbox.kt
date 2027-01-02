@@ -31,9 +31,16 @@ internal class McpInbox(
     /** 正在装的那一个，不能清。 */
     private var held: String? = null
 
+    /** 装着的时候断开了：装完不管成没成都删。 */
+    private var leaving = false
+
+    /** 断开过几次。传着的时候断开过的，传完了也不留。 */
+    private var turn = 0
+
     /** 收一个。[declared] 是对方说的大小，没说按最大的算。[fill] 往里写；半路断了、写多了、不是模型，都不留下半个文件。 */
     fun take(name: String, declared: Long?, fill: (OutputStream) -> Unit): McpUpload {
         val called = checked(name)
+        val began = synchronized(this) { turn }
         val dir = root()
         if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) throw McpNo(McpNo.BROKE, "没能建好存放的地方")
         tidy()
@@ -44,6 +51,7 @@ internal class McpInbox(
             FileOutputStream(part).use { out -> Doorman(out, zipped(called)).also(fill).finish() }
             val file = File(dir, id + if (zipped(called)) ".zip" else ".pth")
             return synchronized(this) {
+                if (turn != began) throw McpNo(McpNo.CLOSED, "连接已经断开了，这个包没有留下")
                 if (!part.renameTo(file)) throw IOException("rename")
                 McpUpload(id, called, file, clock()).also {
                     kept[id] = it
@@ -67,11 +75,15 @@ internal class McpInbox(
     @Synchronized
     fun hold(id: String): McpUpload = find(id).also { held = id }
 
-    /** 装完了。[used] = 真的装上了，原来的包不用留；没装上的还留着，可以再试。 */
+    /** 装完了。[used] = 真的装上了，原来的包不用留；没装上的还留着，可以再试，除非中间断开过。 */
     @Synchronized
     fun release(id: String, used: Boolean) {
-        if (held == id) held = null
-        if (used) kept[id]?.let(::forget)
+        val gone = held == id && leaving
+        if (held == id) {
+            held = null
+            leaving = false
+        }
+        if (used || gone) kept[id]?.let(::forget)
     }
 
     /** 清掉过期的，和不知道是谁留下的。 */
@@ -82,9 +94,13 @@ internal class McpInbox(
         root().listFiles().orEmpty().filter { it.name !in known }.forEach { it.delete() }
     }
 
-    /** 连接断开了：没在装的都不留。 */
+    /** 连接断开了：都不留。正在装的等它停下来再删，还在传的传完也不收。 */
     @Synchronized
-    fun clear() = kept.values.filter { it.id != held }.forEach(::forget)
+    fun clear() {
+        turn++
+        leaving = held != null
+        kept.values.filter { it.id != held }.forEach(::forget)
+    }
 
     private fun forget(old: McpUpload) {
         kept.remove(old.id)

@@ -141,12 +141,31 @@ class McpInboxTest {
     @Test fun aPackThatFailedCanBeTriedAgain() {
         val one = put("一.pth", zip)
         inbox.hold(one.id)
-        inbox.clear()
-        assertTrue("断开时正在装的先不动", one.file.isFile)
         inbox.release(one.id, used = false)
         assertEquals(one, inbox.find(one.id))
         inbox.clear()
         assertEquals("连接断开，没装的都不留", emptyList<String>(), left())
+    }
+
+    @Test fun aPackBeingInstalledGoesOnceItIsLetGo() {
+        val one = put("一.pth", zip)
+        inbox.hold(one.id)
+        inbox.clear()
+        assertTrue("断开时正在装的先不动", one.file.isFile)
+        inbox.release(one.id, used = false)
+        assertEquals("停下来了，没装上也不留", emptyList<String>(), left())
+        assertEquals(McpNo.MISSING, assertThrows(McpNo::class.java) { inbox.find(one.id) }.code)
+        val two = put("二.pth", zip)
+        inbox.hold(two.id)
+        inbox.release(two.id, used = false)
+        assertEquals("只管断开时的那一个", two, inbox.find(two.id))
+    }
+
+    @Test fun aPackThatArrivesAfterTheLineDroppedIsNotKept() {
+        val no = assertThrows(McpNo::class.java) { inbox.take("甲.pth", null) { it.write(zip); inbox.clear() } }
+        assertEquals(McpNo.CLOSED, no.code)
+        assertEquals(emptyList<String>(), left())
+        assertEquals("重新连上以后照收", zip.size.toLong(), put("甲.pth", zip).bytes)
     }
 
     /** 上次中途被杀掉留下的，重开时清掉；不知道编号，谁也问不到。 */
