@@ -1,0 +1,194 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app.mcp
+
+import com.rvc.app.EarbackState
+import com.rvc.app.EchidnaRack
+import com.rvc.app.EchidnaRackPresets
+import com.rvc.app.EngineMode
+import com.rvc.app.audio.Recipe
+import com.rvc.app.audio.RecipeCode
+import com.rvc.app.audio.RecipeFit
+import com.rvc.app.audio.RecipeReach
+import com.rvc.app.audio.Tuning
+import com.rvc.app.audio.VitalityLook
+import com.rvc.app.audio.VitalityPlan
+import com.rvc.app.audio.VitalityPreset
+import com.rvc.app.nativeengine.F0Core
+import com.rvc.app.nativeengine.StreamEarMode
+import com.rvc.app.rack.RackPreset
+
+/** 一台假手机：参数真的记得住、机架和配方用真的规矩算，声音只记开没开。 */
+internal class FakePhone : McpPhone {
+    val shelf = mutableListOf(
+        PhoneShelfItem(PhoneVoice("a", "小鲸", pitched = true, indexed = true), 40_000, 220f, "catalog", null),
+        PhoneShelfItem(PhoneVoice("b", "平声", pitched = false, indexed = false), 48_000, null, null, null),
+    )
+    var voice: PhoneVoice? = shelf[0].voice
+    var tuning = Tuning(0, 0.3f, 0.33f, 1f, 0f, EchidnaRack.Params())
+    var look = VitalityLook()
+    var engine = EngineMode.OFF
+    var ears = EarbackState()
+    var volume = 100
+    var f0: F0Core? = null
+    var ear = StreamEarMode.OFF
+    var earReady = true
+    var inFront = true
+    var recipeOpen = false
+    var startRefusal: String? = null
+    var report = "一切正常"
+
+    /** 按次序记下改过什么。 */
+    val did = ArrayList<String>()
+    var pitchPicked = false
+
+    val live get() = engine == EngineMode.PREVIEW
+    private val reach get() = RecipeReach(pitched = voice?.pitched != false, indexed = voice?.indexed != false, profiled = false)
+
+    override fun now() = PhoneNow(
+        voice, engine, null, "shizuku", false, ears, volume, f0, if (live) "RMVPE" else null, ear, earReady, tuning, look, reach, inFront, true,
+    )
+
+    override fun wearVoice(id: String): String? {
+        voice = shelf.firstOrNull { it.voice.id == id }?.voice ?: return "没有这个音色"
+        did += "voice $id"
+        return null
+    }
+
+    override fun tune(next: Tuning, pitchPicked: Boolean) {
+        tuning = next
+        this.pitchPicked = this.pitchPicked || pitchPicked
+        did += "tune"
+    }
+
+    override fun vitality(preset: VitalityPreset?) {
+        tuning = tuning.copy(vitality = preset?.strength ?: 0, formant = preset?.formant ?: 0f)
+        look = VitalityLook(preset?.strength ?: 0, preset, if (preset == null) VitalityPlan.Verdict.OFF else VitalityPlan.Verdict.NO_PROFILE)
+        did += "vitality $preset"
+    }
+
+    override fun vitality(strength: Int) {
+        tuning = tuning.copy(vitality = strength)
+        did += "strength $strength"
+    }
+
+    override fun rack(preset: RackPreset) {
+        tuning = tuning.copy(rack = preset.on(tuning.rack))
+        did += "preset ${preset.id}"
+    }
+
+    override fun rack(change: (EchidnaRack.Params) -> EchidnaRack.Params) {
+        tuning = tuning.copy(rack = change(tuning.rack))
+        did += "rack"
+    }
+
+    override fun scene(preset: EchidnaRackPresets.Preset) {
+        tuning = tuning.copy(rack = preset.params.copy(masterEnabled = true))
+        did += "scene ${preset.id}"
+    }
+
+    override fun recipe(code: String): String? {
+        if (recipeOpen) return "用户正在看配方"
+        val recipe: Recipe = (RecipeCode.read(code) as RecipeCode.Read.Good).recipe
+        tuning = RecipeFit.of(recipe, tuning, reach).next
+        did += "recipe"
+        return null
+    }
+
+    override fun run(on: Boolean): String? {
+        if (on) startRefusal?.let { return it }
+        engine = if (on) EngineMode.PREVIEW else EngineMode.OFF
+        did += if (on) "start" else "stop"
+        return null
+    }
+
+    override fun earback(on: Boolean): String? {
+        ears = ears.copy(wanted = on)
+        did += "earback $on"
+        return null
+    }
+
+    override fun earbackVolume(percent: Int) {
+        volume = percent
+    }
+
+    override fun f0(core: F0Core?): String? {
+        if (live) return "变声中不能换音高算法"
+        f0 = core
+        did += "f0 ${core?.key}"
+        return null
+    }
+
+    override fun streamEar(on: Boolean): String? {
+        if (on && !earReady) return "还没下载"
+        ear = if (on) StreamEarMode.LIVE else StreamEarMode.OFF
+        return null
+    }
+
+    override fun shelf(): List<PhoneShelfItem> = shelf
+    override fun f0OnHand() = setOf(F0Core.RMVPE)
+    override fun report() = report
+    override fun gist(): Map<String, Any?> = linkedMapOf("blocks" to 12, "workMs" to null)
+}
+
+/** 当场就做，不换线程。[before] 在轮到它之前叫，单测拿来模拟「排队时用户按了停」。 */
+internal class FakeDesk(val phone: FakePhone = FakePhone()) : McpDesk {
+    var before: () -> Unit = {}
+    var halts = 0
+    override val version = "9.9.9"
+    override val build = 999
+    override fun <T> onMain(work: (McpPhone) -> T): T {
+        before()
+        return work(phone)
+    }
+
+    override fun <T> aside(work: (McpPhone) -> T): T = work(phone)
+    override fun halt(): PhoneHalt {
+        halts++
+        phone.run(false)
+        phone.earback(false)
+        return PhoneHalt(silent = true, sending = false, earback = false)
+    }
+}
+
+/** 照着工具自己给的表核对一份 JSON，只认表里用到的那几种写法。返回哪里对不上。 */
+internal object SchemaCheck {
+    private val KNOWN = setOf("type", "description", "properties", "required", "additionalProperties", "minimum", "maximum", "enum", "maxLength", "items", "maxItems")
+
+    fun wrong(schema: Map<*, *>, value: Any?, at: String = "$"): List<String> {
+        val odd = schema.keys.filter { it !in KNOWN }
+        if (odd.isNotEmpty()) return listOf("$at 表里有没见过的写法 $odd")
+        val types = when (val type = schema["type"]) {
+            is List<*> -> type.map { it as String }
+            else -> listOf(type as String)
+        }
+        if (types.none { fits(it, value) }) return listOf("$at 应该是 $types，给的是 $value")
+        val out = ArrayList<String>()
+        (schema["enum"] as? List<*>)?.let { if (value !in it) out += "$at 不在 $it 里：$value" }
+        (schema["minimum"] as? Number)?.let { if ((value as Number).toDouble() < it.toString().toDouble()) out += "$at 太小：$value" }
+        (schema["maximum"] as? Number)?.let { if ((value as Number).toDouble() > it.toString().toDouble()) out += "$at 太大：$value" }
+        if (value is Map<*, *>) {
+            val fields = schema["properties"] as? Map<*, *> ?: emptyMap<Any?, Any?>()
+            (schema["required"] as? List<*>).orEmpty().filter { it !in value }.forEach { out += "$at 少了 $it" }
+            value.forEach { (name, each) ->
+                val field = fields[name] as? Map<*, *>
+                if (field != null) out += wrong(field, each, "$at.$name") else if (schema["additionalProperties"] == false) out += "$at 多了 $name"
+            }
+        }
+        if (value is List<*>) (schema["items"] as? Map<*, *>)?.let { item -> value.forEachIndexed { i, each -> out += wrong(item, each, "$at[$i]") } }
+        return out
+    }
+
+    private fun fits(type: String, value: Any?) = when (type) {
+        "object" -> value is Map<*, *>
+        "array" -> value is List<*>
+        "string" -> value is String
+        "boolean" -> value is Boolean
+        "integer" -> value is Long
+        "number" -> value is Long || value is Double
+        "null" -> value == null
+        else -> error("没见过的类型 $type")
+    }
+}

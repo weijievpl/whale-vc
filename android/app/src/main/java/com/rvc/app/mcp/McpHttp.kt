@@ -1,0 +1,195 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app.mcp
+
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.SocketTimeoutException
+
+/** 请求不合规矩，或者太大、太慢。[status] 是要回给对方的状态码。 */
+internal class HttpTrouble(val status: Int, why: String) : IOException(why)
+
+/** 请求头。名字不分大小写。 */
+internal class HttpHead(val method: String, val target: String, private val fields: List<Pair<String, String>>) {
+    val path: String get() = target.substringBefore('?')
+
+    /** 只该出现一次的字段写了两遍，就不猜该信哪个。 */
+    fun one(name: String): String? {
+        val found = fields.filter { it.first.equals(name, ignoreCase = true) }
+        if (found.size > 1) throw HttpTrouble(400, "$name 写了不止一次")
+        return found.firstOrNull()?.second
+    }
+
+    /** 可以分几次写的字段，合成一行。 */
+    fun all(name: String): String? = fields.filter { it.first.equals(name, ignoreCase = true) }.takeIf { it.isNotEmpty() }?.joinToString(", ") { it.second }
+}
+
+internal class HttpAnswer(
+    val status: Int,
+    val body: ByteArray = NOTHING,
+    val type: String = JSON,
+    val extra: List<Pair<String, String>> = emptyList(),
+) {
+    val text: String get() = body.toString(Charsets.UTF_8)
+
+    companion object {
+        const val JSON = "application/json"
+        private val NOTHING = ByteArray(0)
+        fun json(status: Int, value: Any?, extra: List<Pair<String, String>> = emptyList()) =
+            HttpAnswer(status, McpJson.write(value).toByteArray(Charsets.UTF_8), extra = extra)
+    }
+}
+
+/**
+ * 只够这一件事用的 HTTP/1.1（纯 JVM）：一条连接一个请求，读多少、等多久都有上限。
+ * 头和正文分开读：口令不对的人，正文一个字节都不收。
+ */
+internal class HttpReader(
+    input: InputStream, private val deadlineMs: Long,
+    /** 每次去读之前告诉外面：最多还能等多少毫秒。 */
+    private val limit: (Long) -> Unit = {},
+    private val clock: () -> Long,
+) {
+    private val input = input.buffered(4_096)
+    private var headBytes = 0
+
+    fun head(): HttpHead {
+        val first = line().split(' ')
+        if (first.size != 3 || !first[0].all { it in 'A'..'Z' } || first[0].isEmpty()) throw HttpTrouble(400, "请求行不对")
+        if (first[2] != "HTTP/1.1" && first[2] != "HTTP/1.0") throw HttpTrouble(505, "只认 HTTP/1.1")
+        if (!first[1].startsWith("/")) throw HttpTrouble(400, "请求地址不对")
+        val fields = ArrayList<Pair<String, String>>()
+        while (true) {
+            val line = line()
+            if (line.isEmpty()) break
+            if (fields.size >= MOST_FIELDS) throw HttpTrouble(431, "请求头太多")
+            val colon = line.indexOf(':')
+            val name = line.take(colon.coerceAtLeast(0))
+            if (name.isEmpty() || !name.all { token(it) }) throw HttpTrouble(400, "请求头不对")
+            fields += name to line.substring(colon + 1).trim(' ', '\t')
+        }
+        return HttpHead(first[0], first[1], fields)
+    }
+
+    /** 读正文。[goOn] 在对方等着「可以发了」时叫一次。 */
+    fun body(head: HttpHead, most: Int, goOn: () -> Unit = {}): ByteArray {
+        val length = head.one("Content-Length")
+        val coding = head.one("Transfer-Encoding")
+        if (coding != null) {
+            if (length != null) throw HttpTrouble(400, "长度写了两种")
+            if (!coding.equals("chunked", ignoreCase = true)) throw HttpTrouble(501, "不支持这种传法")
+            greet(head, goOn)
+            return chunks(most)
+        }
+        if (length == null) return ByteArray(0)
+        if (length.isEmpty() || length.length > 12 || !length.all { it in '0'..'9' }) throw HttpTrouble(400, "长度不对")
+        if (length.toLong() > most) throw HttpTrouble(413, "请求太大")
+        greet(head, goOn)
+        return ByteArray(length.toInt()).also { fill(it) }
+    }
+
+    private fun greet(head: HttpHead, goOn: () -> Unit) {
+        val wish = head.one("Expect") ?: return
+        if (!wish.equals("100-continue", ignoreCase = true)) throw HttpTrouble(417, "不支持这种约定")
+        goOn()
+    }
+
+    private fun chunks(most: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        while (true) {
+            val size = line().substringBefore(';').trim()
+            if (size.isEmpty() || size.length > 8 || !size.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) throw HttpTrouble(400, "分块长度不对")
+            val n = size.toLong(16)
+            if (n == 0L) break
+            if (out.size() + n > most) throw HttpTrouble(413, "请求太大")
+            out.write(ByteArray(n.toInt()).also { fill(it) })
+            if (line().isNotEmpty()) throw HttpTrouble(400, "分块没收尾")
+        }
+        while (line().isNotEmpty()) Unit
+        return out.toByteArray()
+    }
+
+    private fun fill(into: ByteArray) {
+        var at = 0
+        while (at < into.size) {
+            val n = waiting { input.read(into, at, into.size - at) }
+            if (n < 0) throw HttpTrouble(400, "没发完就断了")
+            at += n
+        }
+    }
+
+    /** 一行，必须以回车换行收尾。头和分块长度合起来不超过 [MOST_HEAD]。 */
+    private fun line(): String {
+        val out = StringBuilder()
+        while (true) {
+            val c = next()
+            if (c == '\r'.code) {
+                if (next() != '\n'.code) throw HttpTrouble(400, "换行不对")
+                return out.toString()
+            }
+            if (c < ' '.code && c != '\t'.code || c == 0x7F) throw HttpTrouble(400, "请求头里有不该有的字")
+            out.append(c.toChar())
+        }
+    }
+
+    private fun next(): Int {
+        if (++headBytes > MOST_HEAD) throw HttpTrouble(431, "请求头太长")
+        val c = waiting { input.read() }
+        if (c < 0) throw HttpTrouble(400, "没发完就断了")
+        return c
+    }
+
+    private inline fun waiting(read: () -> Int): Int {
+        val left = deadlineMs - clock()
+        if (left <= 0) throw HttpTrouble(408, "等太久了")
+        limit(left)
+        val got = try {
+            read()
+        } catch (_: SocketTimeoutException) {
+            throw HttpTrouble(408, "等太久了")
+        }
+        if (clock() > deadlineMs) throw HttpTrouble(408, "等太久了")
+        return got
+    }
+
+    companion object {
+        const val MOST_HEAD = 16 * 1024
+        const val MOST_FIELDS = 64
+        private fun token(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in "!#$%&'*+-.^_`|~"
+    }
+}
+
+internal object HttpWriter {
+    private val GO_ON = "HTTP/1.1 100 Continue\r\n\r\n".toByteArray(Charsets.US_ASCII)
+
+    fun goOn(out: OutputStream) {
+        out.write(GO_ON)
+        out.flush()
+    }
+
+    fun write(out: OutputStream, answer: HttpAnswer) {
+        val head = buildString {
+            append("HTTP/1.1 ").append(answer.status).append(' ').append(WORDS[answer.status] ?: "Status").append("\r\n")
+            if (answer.body.isNotEmpty()) append("Content-Type: ").append(answer.type).append("\r\n")
+            append("Content-Length: ").append(answer.body.size).append("\r\n")
+            // 里面有这台手机的设置，不许中间的代理留一份。
+            append("Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n")
+            for ((name, value) in answer.extra) append(name).append(": ").append(value).append("\r\n")
+            append("\r\n")
+        }
+        out.write(head.toByteArray(Charsets.US_ASCII))
+        out.write(answer.body)
+        out.flush()
+    }
+
+    private val WORDS = mapOf(
+        200 to "OK", 202 to "Accepted", 400 to "Bad Request", 401 to "Unauthorized", 403 to "Forbidden", 404 to "Not Found",
+        405 to "Method Not Allowed", 406 to "Not Acceptable", 408 to "Request Timeout", 413 to "Content Too Large",
+        415 to "Unsupported Media Type", 417 to "Expectation Failed", 429 to "Too Many Requests", 431 to "Request Header Fields Too Large",
+        500 to "Internal Server Error", 501 to "Not Implemented", 503 to "Service Unavailable", 505 to "HTTP Version Not Supported",
+    )
+}

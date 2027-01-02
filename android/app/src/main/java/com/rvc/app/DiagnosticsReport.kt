@@ -36,7 +36,7 @@ internal object ReportScrub {
         // 密钥和口令
         Regex("""(?i)(?<![A-Za-z0-9_])bearer\s+[A-Za-z0-9._~+/=-]{6,}""") to HIDDEN,
         Regex("""(?i)(?<![A-Za-z0-9])(authorization|access[_-]?token|token|password|passwd|secret|api[_-]?key|cookie)(["']?\s*[=:]\s*)[^\s,;，；]+""") to "$1$2$HIDDEN",
-        Regex("""(?<![A-Za-z0-9_])(?:gh[pousr]_|github_pat_|hf_|sk-)[A-Za-z0-9_-]{12,}""") to HIDDEN,
+        Regex("""(?<![A-Za-z0-9_])(?:gh[pousr]_|github_pat_|hf_|sk-|wvk_)[A-Za-z0-9_-]{12,}""") to HIDDEN,
         // 手机的编号
         Regex("""(?i)(?<![A-Za-z0-9])(android[_-]?id|imei|meid|imsi|serial(?:no)?|device[_-]?id|ssaid)(["']?\s*[=:]\s*)[^\s,;，；]+""") to "$1$2$HIDDEN",
         // 录音和播放设备写成「类型/名字/地址」，蓝牙耳机的名字里常有人名
