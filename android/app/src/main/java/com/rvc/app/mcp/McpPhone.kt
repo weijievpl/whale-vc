@@ -118,6 +118,15 @@ internal interface McpPhone {
     /** 把 [id] 整套换成 [next]，不用切过去。 */
     fun wearOn(id: String, next: Tuning): String?
 
+    /** 改名字，列表刷新好了才回来。返回没改成的原因。要写文件，不在主线程上叫。 */
+    fun rename(id: String, name: String): String?
+
+    /** 换头像，[picture] 是一整张图片；裁方、压缩、让页面跟着换都在这一步。返回没换成的原因。要解码，不在主线程上叫。 */
+    fun dress(id: String, picture: ByteArray): String?
+
+    /** 去掉头像，本来就没有返回 false，动不了的返回 null。不在主线程上叫。 */
+    fun undress(id: String): Boolean?
+
     /** 手机上录过的音高统计，只有几个数；没录过是 null。 */
     fun baseline(): Map<String, Any?>?
     fun order(id: String, tuning: Tuning): PhoneOrder

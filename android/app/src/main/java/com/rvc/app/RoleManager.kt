@@ -489,12 +489,16 @@ object RoleManager {
         return dir to manifest
     }
 
+    /** 鲸变自己目录里、清单也对得上的那个音色；外面文件夹里的、没有的都是 null。 */
+    internal fun ownDir(filesDir: File, modelId: String): File? = synchronized(recoveryLock) { resolveOwnedRoleDirLocked(filesDir, modelId)?.first }
+
     fun deleteRole(filesDir: File, prefs: SharedPreferences, modelId: String): Boolean = synchronized(recoveryLock) {
         val dir = resolveOwnedRoleDirLocked(filesDir, modelId)?.first ?: return@synchronized false
         val ok = runCatching { dir.deleteRecursively() }.getOrDefault(false)
         if (ok && currentRoleId(prefs) == modelId) {
             setCurrentRole(prefs, null)
         }
+        if (ok) PresetStore.unpin(filesDir, modelId)
         // T-107 F1：同摘要的基础图可能被其它角色共用，按引用回收附图，在用的绝不删。
         if (ok) runCatching {
             liveGeneratorDigests(filesDir)?.let { live ->
@@ -658,6 +662,18 @@ object RoleManager {
     /** 解码、裁方、压缩 [source]，放进 [dir]。 */
     private fun saveCover(source: File, dir: File, modelId: String, keepOld: Boolean): Boolean {
         val temp = File(dir, ".cover-out-${System.nanoTime()}.tmp")
+        try {
+            temp.writeBytes(squeezeCover(source))
+            val placed = placeCover(temp, dir, keepOld)
+            android.util.Log.i("RoleManager", "cover role=$modelId placed=$placed")
+            return placed
+        } finally {
+            temp.delete()
+        }
+    }
+
+    /** 解码、居中裁方、缩到 512、压成不超过 300 KB 的 WebP。不是图片、太大、太细长的都抛出原因。 */
+    internal fun squeezeCover(source: File): ByteArray {
         var decoded: android.graphics.Bitmap? = null
         var square: android.graphics.Bitmap? = null
         var scaled: android.graphics.Bitmap? = null
@@ -697,15 +713,12 @@ object RoleManager {
                 bytes.size
             } ?: error("图片压缩后仍超过 300 KB")
             require(bytes.isNotEmpty()) { "图片编码失败" }
-            temp.writeBytes(bytes)
-            val placed = placeCover(temp, dir, keepOld)
-            android.util.Log.i("RoleManager", "cover role=$modelId ${side}px q=$quality ${bytes.size}B placed=$placed")
-            return placed
+            android.util.Log.i("RoleManager", "cover ${side}px q=$quality ${bytes.size}B")
+            return bytes
         } finally {
             scaled?.takeIf { it !== square }?.recycle()
             square?.takeIf { it !== decoded }?.recycle()
             decoded?.recycle()
-            temp.delete()
         }
     }
 

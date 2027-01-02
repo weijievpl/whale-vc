@@ -33,6 +33,9 @@ internal enum class McpScope(val key: String, val title: String, val note: Strin
     /** 读和写在手机上是同一个开关，名字一样就一起开、一起关。 */
     PROFILE_READ("profile.read", "个人档案读写", PROFILE, atFirst = false),
     PROFILE_WRITE("profile.write", "个人档案读写", PROFILE, atFirst = false),
+
+    /** T-237：只能改样子，没有删掉音色的权限。 */
+    ROLES("role.manage", "改音色的名字和头像", "只改样子，不动声音，也删不了音色", atFirst = false),
     ;
 
     companion object {

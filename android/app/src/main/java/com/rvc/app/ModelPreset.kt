@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 
 /**
  * 每个模型自带的调试预设（v0.2.8）。
@@ -99,6 +100,7 @@ data class ModelPreset(
  *   <modelId>.json          该模型的最终预设（三层合并后的结果，读时直接取）
  *   <modelId>.auto.json     3 分钟人声自动适配产出的参数
  *   <modelId>.user.json     用户手动调过的参数
+ *   <modelId>.<编号摘要>.pinned.json  改名以前照老名字定下来的音调，见 [PresetStore.keepPitch]
  *
  * 合并规则见 [resolve]。
  */
@@ -106,26 +108,29 @@ object PresetStore {
     private const val TAG = "PresetStore"
     private const val DIR = "presets"
 
-    private fun dir(ctx: Context): File {
-        val d = File(ctx.filesDir, DIR)
+    private fun dir(ctx: Context): File = dir(ctx.filesDir)
+    private fun dir(home: File): File {
+        val d = File(home, DIR)
         if (!d.exists()) d.mkdirs()
         return d
     }
 
-    private fun f(ctx: Context, modelId: String, kind: String) =
-        File(dir(ctx), "$modelId.$kind.json")
+    private fun f(ctx: Context, modelId: String, kind: String) = f(ctx.filesDir, modelId, kind)
+    private fun f(home: File, modelId: String, kind: String) =
+        File(dir(home), "$modelId.$kind.json")
 
     private fun safeId(modelId: String): String =
         modelId.replace(Regex("[^A-Za-z0-9_.-]"), "_").ifBlank { "default" }
 
-    private fun read(ctx: Context, modelId: String, kind: String): ModelPreset? {
-        val file = f(ctx, safeId(modelId), kind)
+    private fun read(home: File, modelId: String, kind: String): ModelPreset? {
+        val file = f(home, safeId(modelId), kind)
         return PresetFiles.read(file) { Log.w(TAG, it) }
     }
 
-    private fun write(ctx: Context, modelId: String, kind: String, p: ModelPreset) {
+    private fun write(ctx: Context, modelId: String, kind: String, p: ModelPreset) = write(ctx.filesDir, modelId, kind, p)
+    private fun write(home: File, modelId: String, kind: String, p: ModelPreset) {
         runCatching {
-            f(ctx, safeId(modelId), kind).writeText(p.toJson().toString(2))
+            f(home, safeId(modelId), kind).writeText(p.toJson().toString(2))
         }.onFailure { Log.w(TAG, "写 $kind 失败: $it") }
     }
 
@@ -136,16 +141,44 @@ object PresetStore {
      * 整份 user 预设生效。字段级合并会产生"key 来自 user、rms 来自 auto"
      * 这种用户无法理解、也无法复现的组合。
      */
-    fun resolve(ctx: Context, modelId: String, displayName: String? = null): ModelPreset {
-        read(ctx, modelId, "user")?.let { return it }
-        read(ctx, modelId, "auto")?.let { return it }
-        read(ctx, modelId, "builtin")?.let { return it }
+    fun resolve(ctx: Context, modelId: String, displayName: String? = null): ModelPreset = resolve(ctx.filesDir, modelId, displayName)
+
+    internal fun resolve(home: File, modelId: String, displayName: String?): ModelPreset {
+        read(home, modelId, "user")?.let { return it }
+        read(home, modelId, "auto")?.let { return it }
+        read(home, modelId, "builtin")?.let { return it }
+        PresetFiles.read(pinned(home, modelId)) { Log.w(TAG, it) }?.let { return it }
         val hintedPitch = ModelPreset.parsePitchHint(displayName)
             ?: ModelPreset.parsePitchHint(modelId)
         if (hintedPitch != null) {
             return ModelPreset.DEFAULT.copy(key = hintedPitch, source = "filename")
         }
         return ModelPreset.DEFAULT
+    }
+
+    /**
+     * T-237：没调过的音色，音调可能是照名字里的 `_p+12` 来的。名字从 [old] 换成 [next] 会让它变的话，先把原来那一份记成这个音色自己的：
+     * 改的是名字，不是声音。没记住返回 false，这时名字不能改。
+     */
+    internal fun keepPitch(home: File, modelId: String, old: String, next: String): Boolean {
+        val now = resolve(home, modelId, old)
+        if (resolve(home, modelId, next).key == now.key) return true
+        val file = pinned(home, modelId)
+        return runCatching { file.writeText(now.copy(source = "builtin").toJson().toString(2)) }.onFailure {
+            Log.w(TAG, "记音调失败: $it")
+            file.delete()
+        }.isSuccess
+    }
+
+    /** 音色删掉了：以后装个同名的，照它自己的名字来。 */
+    internal fun unpin(home: File, modelId: String) {
+        pinned(home, modelId).delete()
+    }
+
+    /** [safeId] 会把中文都变成下划线，「甲」和「乙」成了同一个文件；这一份带上编号的摘要，不会串。 */
+    private fun pinned(home: File, modelId: String): File {
+        val mark = MessageDigest.getInstance("SHA-256").digest(modelId.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+        return f(home, "${safeId(modelId)}.$mark", "pinned")
     }
 
     /** 保存用户手动预设（会覆盖 auto 的优先级，但 auto 文件保留）。 */
@@ -185,6 +218,7 @@ object PresetStore {
             n.removeSuffix(".json")
                 .removeSuffix(".auto")
                 .removeSuffix(".user")
+                .replace(Regex("\\.[0-9a-f]{16}\\.pinned$"), "")
         }.distinct()
     }
 }

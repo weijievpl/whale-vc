@@ -171,6 +171,27 @@ internal class FakePhone : McpPhone {
         return null
     }
 
+    /** 各音色换上的头像，和改名、换头像时手机要说的「不行」。 */
+    val faces = HashMap<String, ByteArray>()
+    var makeoverRefusal: String? = null
+
+    override fun rename(id: String, name: String): String? {
+        makeoverRefusal?.let { return it }
+        val at = shelf.indexOfFirst { it.voice.id == id }
+        shelf[at] = shelf[at].copy(voice = shelf[at].voice.copy(name = name))
+        if (voice?.id == id) voice = shelf[at].voice
+        did += "rename $id"
+        return null
+    }
+
+    override fun dress(id: String, picture: ByteArray): String? {
+        makeoverRefusal?.let { return it }
+        faces[id] = picture
+        did += "dress $id"
+        return null
+    }
+
+    override fun undress(id: String): Boolean? = if (makeoverRefusal != null) null else faces.remove(id) != null
     override fun baseline(): Map<String, Any?>? = facts
     override fun order(id: String, tuning: Tuning) = PhoneOrder(
         id, File("role-$id"), LiveVoiceParams.clamped(tuning.tone, tuning.index, tuning.rms, tuning.protect, tuning.formant, tuning.vitality ?: 0, tuning.formantExact, tuning.pro.prosody, tuning.pro.pitchBy), tuning.rack, null,

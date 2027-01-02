@@ -373,6 +373,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _avatarRevision = MutableStateFlow(0L)
     val avatarRevision: StateFlow<Long> = _avatarRevision.asStateFlow()
 
+    /** T-237：AI 改名字、换头像走这里；换一次图片，[avatarRevision] 也加一。 */
+    internal val makeover = VoiceMakeover({ core.filesDir }, _avatarRevision, RoleManager::squeezeCover)
+
     private val _currentRoleId = MutableStateFlow<String?>(null)
     val currentRoleId: StateFlow<String?> = _currentRoleId.asStateFlow()
 
@@ -1326,14 +1329,21 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      * 【A3】`renameRole` 现在持 `recoveryLock` 并做原子写回，绝不能在主线程同步跑。
      */
     fun renameRole(modelId: String, newName: String, onResult: (Boolean) -> Unit = {}) {
+        val old = _roles.value.firstOrNull { it.modelId == modelId }?.name.orEmpty()
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching { RoleManager.renameRole(core.filesDir, modelId, newName) }.getOrDefault(false)
-            }
+            val ok = withContext(Dispatchers.IO) { runCatching { makeover.rename(modelId, old, newName) == null }.getOrDefault(false) }
             if (ok) refreshRoles()
             _notice.value = if (ok) "已重命名为 ${newName.trim()}" else "重命名失败"
             onResult(ok)
         }
+    }
+
+    /** T-237：AI 改的名字，不弹提示。列表刷新好了才回来，不在主线程上叫。返回没改成的原因。 */
+    internal fun renameQuietly(modelId: String, newName: String): String? {
+        val old = _roles.value.firstOrNull { it.modelId == modelId }?.name ?: return "没有这个音色"
+        makeover.rename(modelId, old, newName)?.let { return it }
+        kotlinx.coroutines.runBlocking { refreshRoles(adopt = false).join() }
+        return null
     }
 
     // ---------------- 【A3】无 journal 残留共享件备份：只读统计 + 受控清理 ----------------

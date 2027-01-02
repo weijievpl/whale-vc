@@ -18,7 +18,7 @@ internal class McpProtocol(
     private class Refuse(val status: Int, val code: Int, message: String, val data: Any? = null) : Exception(message)
 
     /** 手上有能收大东西的权限。没有的话，大的请求一个字节都不多收。 */
-    fun takesMore(): Boolean = grant().scopes.let { McpScope.OFFLINE in it || McpScope.PROFILE_WRITE in it }
+    fun takesMore(): Boolean = grant().scopes.let { McpScope.OFFLINE in it || McpScope.PROFILE_WRITE in it || McpScope.ROLES in it }
 
     fun answer(head: HttpHead, body: ByteArray): HttpAnswer {
         var id: Any? = null
