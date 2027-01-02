@@ -54,6 +54,9 @@ internal class McpArgs private constructor(private val given: Map<*, *>, private
 
     fun whole(name: String, range: IntRange): Int? = number(name, range.first.toFloat()..range.last.toFloat(), 1f)?.toInt()
 
+    /** 整数，原样拿，不收范围：时间、版本号这种。 */
+    fun long(name: String): Long? = given[name]?.let { it as? Long ?: throw bad("「$at$name」要写一个整数") }
+
     fun table(name: String): McpArgs? = given[name]?.let { McpArgs(it as? Map<*, *> ?: throw bad("「$at$name」要写成一组参数"), "$at$name.", moved) }
 
     fun tables(name: String, most: Int): List<McpArgs>? = given[name]?.let {

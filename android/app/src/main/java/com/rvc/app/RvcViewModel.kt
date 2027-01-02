@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.rvc.app.rack.withMicOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -1912,9 +1913,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             error = null,
         )
 
+        com.rvc.app.mcp.McpLink.yieldTrial()
         val job = viewModelScope.launch {
             fitting.vacate()
             val outcome = withContext(Dispatchers.IO) {
+                com.rvc.app.mcp.McpLink.awaitTrialGone()
                 runCatching {
                     OfflineAudioConverter.convert(
                         context = getApplication(),
@@ -2418,6 +2421,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             WhaleCommandCoordinator.startFailed()
             return
         }
+        // T-235：人要说话，AI 的试变声让开。
+        if (active) com.rvc.app.mcp.McpLink.yieldTrial()
         // 复审 #6：离线转换持有会话租约期间（含引擎退出收尾），实时变声不启动。
         if (active && PreviewSession.exclusiveHolder() == PreviewSession.OFFLINE_HOLDER) {
             _notice.value = PreviewSession.exclusiveNote() ?: "正在转换文件，请等它完成，或先取消"
@@ -2465,8 +2470,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             if (active) {
                 pendingStop?.join()
-                // 试衣间占着麦克风和一台引擎，先请它让出来。
+                // 试衣间占着麦克风和一台引擎，先请它让出来；AI 的试变声也等它放干净。
                 fitting.vacate()
+                withContext(Dispatchers.IO) { com.rvc.app.mcp.McpLink.awaitTrialGone() }
                 SamplePlayer.quiet()
             } else {
                 pendingStart?.join()
@@ -4199,7 +4205,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 现在这个音色用得上哪几样。 */
-    internal fun recipeReach(): com.rvc.app.audio.RecipeReach = _roles.value.firstOrNull { it.modelId == _currentRoleId.value }.let { role ->
+    internal fun recipeReach(id: String? = _currentRoleId.value): com.rvc.app.audio.RecipeReach = _roles.value.firstOrNull { it.modelId == id }.let { role ->
         com.rvc.app.audio.RecipeReach(
             pitched = role?.pitched != false, indexed = role?.indexed != false, profiled = _voiceProfile.value != null,
             autoFormant = autoFormant,
@@ -4822,6 +4828,85 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         // 共振峰、它的补偿方式、活力和「套着哪一套」归账本存。
         ledger.save(e, mid, currentTuning(), rack)
         e.apply()
+    }
+
+    /** T-235：[id] 现在是哪一整套。没在用的照选中它时会有的样子算，次序和 [restoreParams] 一样；只读，不换过去。 */
+    internal fun tuningOf(id: String): com.rvc.app.audio.Tuning {
+        if (id == _currentRoleId.value) return currentTuning()
+        fun saved(name: String) = paramPrefKey(id, name)?.let { core.prefs.getString(it, null) }
+        val trial = ledger.trial(id)
+        val kept = ledger.load(id, rackVoice(id).weights)
+        val kind = modelKind(id)
+        val card = com.rvc.app.audio.ModelVoiceCard.defaults(kind)
+        val pitch = trial?.pitch ?: saved("key")?.let(VoiceParamText::parseKey)
+        val protect = trial?.protect ?: saved("prot")?.let { VoiceParamText.parse(it, card.protect) }
+        // 两样都没手动定过，才照预设、个人声纹和名片来。
+        val preset = if (pitch == null && protect == null) PresetStore.resolve(getApplication(), id, _roles.value.firstOrNull { it.modelId == id }?.name) else null
+        val byVoice = if (preset == null || preset.source == "user" || !pitched(id)) null else com.rvc.app.audio.ModelVoiceCard.autoPitch(_voiceProfile.value, roleRefF0(id))
+        return com.rvc.app.audio.Tuning(
+            pitch ?: byVoice ?: preset?.key ?: 0,
+            trial?.index ?: VoiceParamText.parse(saved(VoiceParamText.INDEX_RATE_KEY), card.indexRate),
+            protect ?: preset?.takeIf { it.source == "user" || kind == com.rvc.app.audio.ModelVoiceCard.Kind.GENERIC }?.prot ?: card.protect,
+            trial?.rms ?: VoiceParamText.parse(saved(VoiceParamText.RMS_MIX_KEY), card.rmsMix),
+            kept.formant, rack.rackOf(rackVoice(id), due = if (rackVoice(id).weights == null) null else ledger.due(id)), formantExact = kept.exact, vitality = kept.vitality,
+        )
+    }
+
+    /** T-235：[id] 现在是 [now]，关掉免夹嗓以后该是什么样。只算，不关。 */
+    internal fun bareOf(id: String, now: com.rvc.app.audio.Tuning): com.rvc.app.audio.Tuning =
+        (ledger.worn(id)?.without(now, null)?.tuning ?: now).copy(vitality = 0)
+
+    /**
+     * T-235：把 [id] 整套换成 [t]，它此刻用不用着都行；每一项都算亲手定的。返回没换成的原因。
+     * 和配方走同一本账：参数和「机架该换成什么」一次写进偏好，写到一半被杀下次会补齐。
+     */
+    internal fun wearOn(id: String, t: com.rvc.app.audio.Tuning): String? {
+        if (_roles.value.none { it.modelId == id }) return "没有这个音色"
+        if (id == _currentRoleId.value) return wearHere(id, t)
+        val voice = rackVoice(id)
+        if (voice.weights.isNullOrEmpty()) return "这个音色的清单里没有模型摘要，只能在用着它的时候调"
+        val lasting = rack.lasting(id)
+        ledger.adopt(id, t, lasting)
+        val e = core.prefs.edit()
+        if (lasting) {
+            paramPrefKey(id, "key")?.let { e.putString(it, (t.pitch ?: 0).toString()) }
+            paramPrefKey(id, VoiceParamText.RMS_MIX_KEY)?.let { e.putString(it, VoiceParamText.format(t.rms)) }
+            paramPrefKey(id, VoiceParamText.INDEX_RATE_KEY)?.let { e.putString(it, VoiceParamText.format(t.index)) }
+            paramPrefKey(id, "prot")?.let { e.putString(it, VoiceParamText.format(t.protect)) }
+        }
+        ledger.save(e, id, t, if (lasting) com.rvc.app.audio.RackMove.Wear(t.rack) else com.rvc.app.audio.RackMove.Keep)
+        e.apply()
+        markPicked(id)
+        rack.leave(voice, t.rack)
+        micBack(t)
+        return null
+    }
+
+    private fun wearHere(id: String, t: com.rvc.app.audio.Tuning): String? {
+        ledger.adopt(id, t, tuningBody.lasting)
+        markPicked(id)
+        tuningBody.wear(t, com.rvc.app.audio.RackMove.Wear(t.rack))
+        micBack(t)
+        return null
+    }
+
+    /** 整套换机架不动麦克风那一头（所有音色共用）；要回到 [t] 那时的样子，这一头也得回去。 */
+    private fun micBack(t: com.rvc.app.audio.Tuning) {
+        if (rack.rack.withMicOf(t.rack) != rack.rack) rack.edit { it.withMicOf(t.rack) }
+    }
+
+    /** T-235：拿 [id] 用 [t] 转一段声音要的全部东西；之后界面上怎么动都不影响它。 */
+    internal fun orderOf(id: String, t: com.rvc.app.audio.Tuning): com.rvc.app.mcp.PhoneOrder? {
+        val role = _roles.value.firstOrNull { it.modelId == id } ?: return null
+        val outfit = outfitOf(id) ?: return null
+        return com.rvc.app.mcp.PhoneOrder(
+            voiceDisplayName(role.name), outfit.dir,
+            com.rvc.app.nativeengine.LiveVoiceParams.clamped(
+                pitchShift = (t.pitch ?: 0).toFloat(), indexRate = t.index, rmsMix = t.rms, protect = t.protect, formantShift = t.formant,
+                vitality = t.vitality ?: 0, formantExact = t.formantExact,
+            ),
+            t.rack, outfit.range,
+        )
     }
 
     /**

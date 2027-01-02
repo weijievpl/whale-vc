@@ -43,7 +43,7 @@ class PlainWordsGuardTest {
             "BusHomeCards.kt", "BusHomeCopy.kt", "BusStatusProjection.kt", "MicCheck.kt", "GlassMicroCapsule.kt", "GlassPageHeader.kt", "GlassRackScreen.kt",
             "GlassReplayCard.kt", "MyVoiceRules.kt", "RackGuide.kt", "RackLayout.kt", "RackScenes.kt", "EchidnaRackPresets.kt", "DenoiseLevel.kt", "RackProCards.kt", "EqCanvas.kt", "rack/RackPresets.kt", "rack/AirTouch.kt", "rack/RackDesk.kt", "rack/CompareDesk.kt", "rack/RackKnobs.kt", "RollingReplay.kt", "SelfTestReport.kt", "ShizukuSelfTestPolicy.kt",
             "VmicSelfTestPolicy.kt", "VoiceDial.kt", "audio/CalibrationPrompter.kt", "audio/RecorderSheetModel.kt", "audio/TuningAdvisor.kt", "audio/VitalityDesk.kt",
-            "McpSheet.kt", "mcp/McpBook.kt", "mcp/McpGate.kt", "mcp/McpHost.kt", "mcp/McpService.kt", "RecipeSheet.kt", "audio/RecipeDesk.kt", "audio/RecipeCode.kt", "audio/ReferenceDesk.kt", "audio/ReferenceProbe.kt", "audio/ComfortZone.kt",
+            "McpSheet.kt", "mcp/McpBench.kt", "mcp/McpBook.kt", "mcp/McpGate.kt", "mcp/McpHost.kt", "mcp/McpService.kt", "RecipeSheet.kt", "audio/RecipeDesk.kt", "audio/RecipeCode.kt", "audio/ReferenceDesk.kt", "audio/ReferenceProbe.kt", "audio/ComfortZone.kt",
             "nativeengine/ReferenceProbeDevice.kt", "rack/PostRack.kt", "OwnerGateSheet.kt", "ownvoice/OwnerEnroll.kt", "ownvoice/OwnerGateDesk.kt", "ownvoice/OwnerVault.kt",
             // 设置页的零件；页面本身见 settingsKeepJargonForDevelopers
             "AccentBar.kt", "EngineSettingsCopy.kt", "MaterialTierPolicy.kt", "RomAdaptationHelper.kt", "SettingsLayout.kt", "ThemeSceneCards.kt",

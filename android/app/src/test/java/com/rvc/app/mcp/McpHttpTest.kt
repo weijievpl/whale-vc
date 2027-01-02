@@ -36,6 +36,14 @@ class McpHttpTest {
         assertEquals("whale!", from.body(from.head(), 100).toString(Charsets.UTF_8))
     }
 
+    /** 正文大、每块又小：长度行加起来比头的上限还多，也收得下；单独一行写得没完没了的不收。 */
+    @Test fun manySmallChunksAddUp() {
+        val whole = "0123456789abcdef".repeat(4_000)
+        val from = reader("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n" + whole.chunked(16).joinToString("") { "10\r\n$it\r\n" } + "0\r\n\r\n")
+        assertEquals(whole, from.body(from.head(), 70_000).toString(Charsets.UTF_8))
+        assertEquals(431, status("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n1;${"x".repeat(2_000)}\r\na\r\n0\r\n\r\n"))
+    }
+
     /** 两种长度都写、写两遍、写成负数：不同的程序会各信各的，这正是夹带请求的老办法。 */
     @Test fun anAmbiguousLengthIsRefused() {
         assertEquals(400, status("POST / HTTP/1.1\r\nContent-Length: 3\r\nTransfer-Encoding: chunked\r\n\r\nabc"))
@@ -102,6 +110,36 @@ class McpHttpTest {
         assertEquals(413, assertThrows(HttpTrouble::class.java) { huge.body(huge.head(), 10) { said++ } }.status)
         assertEquals(1, said)
         assertEquals(417, status("POST / HTTP/1.1\r\nExpect: coffee\r\nContent-Length: 2\r\n\r\nok"))
+    }
+
+    /** 大的正文边收边写，时限从开始收正文那一刻重新算。 */
+    @Test fun aLongBodyIsPouredAndGetsMoreTime() {
+        var now = 0L
+        val sent = ByteArray(200_000) { it.toByte() }
+        val line = "POST / HTTP/1.1\r\nContent-Length: ${sent.size}\r\n\r\n".toByteArray()
+        fun from() = HttpReader(ByteArrayInputStream(line + sent), 1_000) { now }
+        val out = ByteArrayOutputStream()
+        from().run {
+            val head = head()
+            now = 900
+            patient(5_000)
+            now = 4_000
+            pour(head, sent.size, out)
+        }
+        assertTrue(sent.contentEquals(out.toByteArray()))
+        now = 0
+        val late = assertThrows(HttpTrouble::class.java) { from().run { head().also { now = 2_000 }.let { pour(it, sent.size, ByteArrayOutputStream()) } } }
+        assertEquals(408, late.status)
+    }
+
+    @Test fun aFileIsSentWithItsOwnLength() {
+        val file = java.io.File.createTempFile("whale", ".wav").apply { writeBytes(ByteArray(100_000) { 7 }) }
+        val out = ByteArrayOutputStream()
+        HttpWriter.write(out, HttpAnswer(200, type = "audio/wav", file = file))
+        file.delete()
+        val text = out.toString("ISO-8859-1")
+        assertTrue(text.contains("Content-Type: audio/wav\r\n") && text.contains("Content-Length: 100000\r\n"))
+        assertEquals(100_000, text.substringAfter("\r\n\r\n").length)
     }
 
     @Test fun answersCarryTheirLengthAndAreNeverCached() {

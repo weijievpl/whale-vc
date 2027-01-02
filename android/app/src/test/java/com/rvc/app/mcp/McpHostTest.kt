@@ -281,7 +281,7 @@ class McpHostTest {
         val key = McpKey.fresh()
         val log = McpLog()
         val all = McpGrant(open = true, epoch = "e1", scopes = McpScope.entries.toSet())
-        val server = McpServer(McpReach.LOCAL, key, McpProtocol(desk, { all }, McpPace(9, 1) { 0L }, log), log, sendMs = 300)
+        val server = McpServer(McpReach.LOCAL, key, McpProtocol(desk, { all }, McpPace(9, 1) { 0L }, log), McpFiles(desk, { all }, McpPace(9, 1) { 0L }, log), log, sendMs = 300)
         server.open(0)
         try {
             Socket().use { to ->
@@ -304,6 +304,26 @@ class McpHostTest {
             }
         } finally {
             server.close()
+        }
+    }
+
+    @Test fun oneSwitchOnThePhoneTurnsBothHalves() {
+        host.allow(McpScope.PROFILE_READ, true)
+        assertEquals(McpScope.FIRST + McpScope.PROFILE_READ + McpScope.PROFILE_WRITE, make().look.value.scopes)
+        host.allow(McpScope.PROFILE_WRITE, false)
+        assertEquals(McpScope.FIRST, make().look.value.scopes)
+    }
+
+    /** 关门、收回权限，正在跑的试变声都要停，不在背后继续占着引擎。 */
+    @Test fun closingStopsATrialThatIsStillRunning() {
+        for (end in listOf<() -> Unit>({ host.close() }, { host.allow(McpScope.OFFLINE, false) })) {
+            opened()
+            val job = desk.room.bench.start("单测") { job ->
+                while (!job.cancel.get()) Thread.sleep(2)
+                throw McpStudio.stopped()
+            }
+            end()
+            assertEquals(McpNo.CLOSED, (job.await(5_000)?.exceptionOrNull() as McpNo).code)
         }
     }
 

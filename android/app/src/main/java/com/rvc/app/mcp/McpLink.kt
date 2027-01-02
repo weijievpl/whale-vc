@@ -7,6 +7,7 @@ package com.rvc.app.mcp
 import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -20,6 +21,8 @@ import com.rvc.app.EarbackCopy
 import com.rvc.app.EchidnaRack
 import com.rvc.app.EchidnaRackPresets
 import com.rvc.app.EngineMode
+import com.rvc.app.OfflineAudioConverter
+import com.rvc.app.PlainWords
 import com.rvc.app.PreviewSession
 import com.rvc.app.ReportScrub
 import com.rvc.app.RoleInfo
@@ -38,14 +41,16 @@ import com.rvc.app.nativeengine.StreamEarMode
 import com.rvc.app.ownvoice.KeystoreSeal
 import com.rvc.app.rack.RackPreset
 import com.rvc.app.voiceDisplayName
+import java.io.File
 import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** 整个应用只有这一个「AI 连接」。界面在的时候把自己接上来，走了就摘掉；它不留住界面。 */
 @SuppressLint("StaticFieldLeak") // 只留应用自己的 Context
 internal object McpLink {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var phone: WeakReference<McpPhone> = WeakReference(null)
-    private var made: McpHost? = null
+    @Volatile private var made: McpHost? = null
 
     /** 头一次用到时才建。只读一次偏好，不碰钥匙库。 */
     @Synchronized
@@ -61,14 +66,33 @@ internal object McpLink {
         if (phone.get() === old) phone = WeakReference(null)
     }
 
+    /** 人要用声音这一路了：AI 的试变声停下。没在试就什么也不做。 */
+    fun yieldTrial() {
+        made?.desk?.room?.bench?.drop()
+    }
+
+    /** 等它把引擎放干净；刚才那一瞬又起来的也请它停。不在主线程上叫。 */
+    fun awaitTrialGone() {
+        yieldTrial()
+        val bench = made?.desk?.room?.bench
+        val until = SystemClock.elapsedRealtime() + HALT_MS
+        while ((bench?.quiet() == false || PreviewSession.exclusiveHolder() == PreviewSession.AI_HOLDER) && SystemClock.elapsedRealtime() < until) Thread.sleep(20)
+    }
+
+    /** 手机上点的「回滚上次 AI 调音」，[seen] 是点的时候看到的那一次。不在主线程上叫。 */
+    fun rollback(context: Context, seen: BookPast): Rolled = McpStudio.rollback(host(context).desk, seen)
+
     /** 手机这边按下的急停。等到声音真的停了才回来，不在主线程上叫。 */
-    fun halt(context: Context): PhoneHalt = Desk(context.applicationContext).halt()
+    fun halt(context: Context): PhoneHalt = host(context).desk.halt()
 
     private fun here(): McpPhone = phone.get() ?: throw McpNo(McpNo.AWAY, "鲸变的界面关掉了，请用户打开鲸变再试")
 
     private class Desk(private val home: Context) : McpDesk {
         override val version: String = BuildConfig.VERSION_NAME
         override val build: Int = BuildConfig.VERSION_CODE
+
+        // 录音是本人的声音：放在不参与系统备份的目录里，不会跟着备份传出去。
+        override val room = McpRoom { home.noBackupFilesDir }
         private val turn = McpTurn { main.post(it) }
 
         override fun <T> onMain(work: (McpPhone) -> T): T = turn.take { work(here()) }
@@ -198,6 +222,39 @@ internal class McpPhoneOfApp(private val vm: RvcViewModel) : McpPhone {
             face(role), runCatching { vm.manifestTrainingRate(role.dir) }.getOrNull(), hz, reference.source.id.takeIf { hz != null },
             trouble = if (RoleManager.isStreamQdqRole(role.dir)) null else OLD,
         )
+    }
+
+    override fun role(id: String?): PhoneRole? {
+        val role = vm.roles.value.firstOrNull { it.modelId == (id ?: vm.currentRoleId.value) } ?: return null
+        val now = vm.tuningOf(role.modelId)
+        return PhoneRole(face(role), now, vm.bareOf(role.modelId, now), vm.recipeReach(role.modelId), OLD.takeIf { !RoleManager.isStreamQdqRole(role.dir) })
+    }
+
+    override fun wearOn(id: String, next: Tuning): String? = vm.wearOn(id, next)
+
+    override fun baseline(): Map<String, Any?>? = vm.voiceProfile.value?.let {
+        linkedMapOf(
+            "f0MedianHz" to it.f0P50, "f0P10Hz" to it.f0P10, "f0P90Hz" to it.f0P90, "voicedRatio" to it.voicedRatio, "loudnessDb" to it.loudnessDb,
+            "dynamicRangeDb" to it.dynamicRangeDb, "brightnessDb" to it.brightnessDb, "sibilanceDb" to it.sibilanceDb, "measuredAt" to it.createdAt,
+        )
+    }
+
+    override fun busy(): PhoneBusy? = PhoneBusy.now() ?: PhoneBusy.STARTING.takeIf { vm.turning == true } ?: PhoneBusy.CONVERTING.takeIf { vm.offlineConvert.value.running }
+
+    override fun order(id: String, tuning: Tuning): PhoneOrder = vm.orderOf(id, tuning) ?: throw McpNo(McpNo.MISSING, "没有这个音色，先用 wv_catalog 看看装了哪些")
+
+    override fun convert(order: PhoneOrder, clip: File, into: File, cancel: AtomicBoolean, progress: (stage: String, done: Float) -> Unit): PhoneTake = try {
+        val made = OfflineAudioConverter.convert(
+            context = home, core = vm.core, sourceUri = Uri.fromFile(clip), roleDir = order.dir, roleName = order.name, voice = order.voice, rack = order.rack,
+            cancelFlag = cancel, onProgress = { progress(it.stage, it.fraction) }, outDir = into, roleRange = order.range, holder = PreviewSession.AI_HOLDER,
+        )
+        PhoneTake(made.outputFile, made.failedBlocks)
+    } catch (_: OfflineAudioConverter.Cancelled) {
+        throw McpStudio.stopped()
+    } catch (no: OfflineAudioConverter.Busy) {
+        throw busy()?.refuse() ?: McpNo(McpNo.BUSY, no.message.orEmpty())
+    } catch (e: Exception) {
+        throw McpNo(McpNo.BROKE, PlainWords.why(e))
     }
 
     override fun f0OnHand(): Set<F0Core> = F0Choice.onHand(home.filesDir)

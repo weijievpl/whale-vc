@@ -31,5 +31,8 @@ internal object McpSchema {
 
     /** 有时候没有的东西。 */
     fun maybe(type: String, about: String): Map<String, Any?> = linkedMapOf("type" to listOf(type, "null"), "description" to about)
+
+    /** 同一样东西，也可以是空的。 */
+    fun orNull(of: Map<String, Any?>): Map<String, Any?> = LinkedHashMap(of).apply { this["type"] = listOf(of["type"], "null") }
     fun plain(type: String, about: String): Map<String, Any?> = linkedMapOf("type" to type, "description" to about)
 }

@@ -7,10 +7,6 @@ package com.rvc.app.mcp
 import com.rvc.app.EchidnaRack
 import com.rvc.app.audio.Tuning
 import java.io.File
-import java.util.concurrent.Executors
-import java.util.concurrent.Future
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -30,7 +26,7 @@ class McpBookTest {
     private val blank = Tuning(0, 0.3f, 0.33f, 1f, 0f, EchidnaRack.Params())
     private fun past(pitch: Int, id: String = "a") = PastTuning(id, "音色 $id", blank.copy(pitch = pitch))
     private fun McpBook.edit(from: Int, to: Int, id: String = "a", epoch: String = "e1") = settle(id, blank.copy(pitch = to), touch("调", epoch, past(from, id)))
-    private fun McpBook.undone(): List<Int?> = back {}.tunings.map { it.tuning.pitch }
+    private fun McpBook.undone(): List<Int?> = back { emptyList() }.tunings.map { it.tuning.pitch }
 
     /** 边听边调，一连十几下是一件事：退一次就回到头一下之前。 */
     @Test fun aRunOfSmallStepsIsOneThing() {
@@ -70,7 +66,7 @@ class McpBookTest {
         book.edit(0, 3, "a")
         book.edit(1, 4, "b")
         book.edit(3, 8, "a")
-        assertEquals(listOf("a" to 3, "b" to 1, "a" to 0), List(3) { book.back {}.tunings.single().let { it.roleId to it.tuning.pitch } })
+        assertEquals(listOf("a" to 3, "b" to 1, "a" to 0), List(3) { book.back { emptyList() }.tunings.single().let { it.roleId to it.tuning.pitch } })
     }
 
     @Test fun aTouchThatChangedNothingLeavesNoTrace() {
@@ -115,7 +111,7 @@ class McpBookTest {
         assertEquals(page, later.page())
         assertEquals(1, later.depth())
         assertEquals("改个人档案", later.last.value?.say)
-        val back = later.back {}
+        val back = later.back { emptyList() }
         assertEquals(tuned, back.tunings.single().tuning)
         assertEquals("档案也回到改之前", BookPage(), later.page())
         assertEquals(BookPage(), open().page())
@@ -126,9 +122,9 @@ class McpBookTest {
         val book = open()
         repeat(14) { book.turn("第 $it 次", "e1", BookPage(note = "$it")) }
         assertEquals(10, open().depth())
-        repeat(10) { book.back {} }
+        repeat(10) { book.back { emptyList() } }
         assertEquals("最早能退到第 4 次之前", "3", book.page().note)
-        assertEquals(McpNo.MISSING, assertThrows(McpNo::class.java) { book.back {} }.code)
+        assertEquals(McpNo.MISSING, assertThrows(McpNo::class.java) { book.back { emptyList() } }.code)
     }
 
     /** 手机上没换回去，就不能说退过了。 */
@@ -158,7 +154,7 @@ class McpBookTest {
         val kept = file.readBytes()
         // 同名的目录占住临时文件的位置，写不进去。
         val block = File(folder.root, "book.json.part/x").apply { mkdirs() }
-        book.back {}
+        book.back { emptyList() }
         assertEquals(BookPage(), book.page())
         assertArrayEquals(kept, file.readBytes())
         block.parentFile.deleteRecursively()
@@ -177,18 +173,41 @@ class McpBookTest {
         assertEquals("读得出来以后照旧", "原来就有的", book.page().note)
     }
 
+    /** 两个音色只退成了一个：留下没退成的那个，已经退成的和档案都不再动。 */
+    @Test fun whatCouldNotGoBackWaitsForAnotherTry() {
+        val book = open()
+        book.turn("导入", "e1", BookPage(note = "新的"), listOf(past(1, "a"), past(2, "b")))
+        book.back { it.tunings.takeLast(1) }
+        assertEquals("档案退了", BookPage(), book.page())
+        assertEquals(1, book.depth())
+        book.turn("改", "e1", BookPage(note = "后来写的"))
+        book.back { emptyList() }
+        val again = open().back { emptyList() }
+        assertEquals(listOf("b"), again.tunings.map { it.roleId })
+        assertNull("重开应用也记得，而且不带着旧档案", again.page)
+    }
+
+    /** 用户点头的是那一次，这会儿最近的已经不是它：不退。 */
+    @Test fun onlyTheStepThatWasShownGoesBack() {
+        val book = open()
+        book.edit(0, 3)
+        val shown = book.last.value
+        book.edit(1, 4, "b")
+        assertEquals(McpNo.BUSY, assertThrows(McpNo::class.java) { book.back(shown) { emptyList() } }.code)
+        assertEquals(2, book.depth())
+        assertEquals("b", book.back(book.last.value) { emptyList() }.tunings.single().roleId)
+    }
+
     /** 正在退的时候来了一笔新的：等退完再记，两边都算数。 */
     @Test fun aChangeWaitsForTheOneBeforeIt() {
         val book = open()
         book.turn("改", "e1", BookPage(note = "一"))
-        val other = Executors.newSingleThreadExecutor()
-        lateinit var next: Future<BookPast>
+        lateinit var next: Queued<BookPast>
         book.back {
-            next = other.submit<BookPast> { book.turn("又改", "e1", BookPage(note = "二")) }
-            assertThrows(TimeoutException::class.java) { next.get(100, TimeUnit.MILLISECONDS) }
+            next = Queued { book.turn("又改", "e1", BookPage(note = "二")) }
+            emptyList()
         }
-        assertEquals(BookPage(), next.get(5, TimeUnit.SECONDS).page)
-        other.shutdown()
+        assertEquals(BookPage(), next.get().page)
         assertEquals("二", book.page().note)
         assertEquals(1, book.depth())
     }

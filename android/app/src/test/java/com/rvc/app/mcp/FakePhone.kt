@@ -8,6 +8,7 @@ import com.rvc.app.EarbackState
 import com.rvc.app.EchidnaRack
 import com.rvc.app.EchidnaRackPresets
 import com.rvc.app.EngineMode
+import com.rvc.app.PreviewSession
 import com.rvc.app.audio.Recipe
 import com.rvc.app.audio.RecipeCode
 import com.rvc.app.audio.RecipeFit
@@ -17,8 +18,17 @@ import com.rvc.app.audio.VitalityLook
 import com.rvc.app.audio.VitalityPlan
 import com.rvc.app.audio.VitalityPreset
 import com.rvc.app.nativeengine.F0Core
+import com.rvc.app.nativeengine.LiveVoiceParams
 import com.rvc.app.nativeengine.StreamEarMode
 import com.rvc.app.rack.RackPreset
+import java.io.File
+import java.nio.file.Files
+import java.util.concurrent.Callable
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import org.junit.Assert.assertEquals
 
 /** 一台假手机：参数真的记得住、机架和配方用真的规矩算，声音只记开没开。 */
 internal class FakePhone : McpPhone {
@@ -44,8 +54,20 @@ internal class FakePhone : McpPhone {
     val did = ArrayList<String>()
     var pitchPicked = false
 
+    /** 没在用的音色各自的调音；用着的那个在 [tuning]。 */
+    val others = HashMap<String, Tuning>()
+    var facts: Map<String, Any?>? = null
+    var wearRefusal: String? = null
+
+    /** 试变声收到的，按次序。 */
+    val orders = CopyOnWriteArrayList<PhoneOrder>()
+
+    /** true = 变到一半停在那，等单测放行或者取消。 */
+    @Volatile var hold = false
+
     val live get() = engine == EngineMode.PREVIEW
-    private val reach get() = RecipeReach(pitched = voice?.pitched != false, indexed = voice?.indexed != false, profiled = false)
+    private val reach: RecipeReach get() = reach(voice)
+    private fun reach(of: PhoneVoice?) = RecipeReach(pitched = of?.pitched != false, indexed = of?.indexed != false, profiled = false)
 
     override fun now() = PhoneNow(
         voice, engine, null, "shizuku", false, ears, volume, f0, if (live) "RMVPE" else null, ear, earReady, tuning, look, reach, inFront, true,
@@ -131,10 +153,67 @@ internal class FakePhone : McpPhone {
     override fun f0OnHand() = setOf(F0Core.RMVPE)
     override fun report() = report
     override fun gist(): Map<String, Any?> = linkedMapOf("blocks" to 12, "workMs" to null)
+
+    override fun role(id: String?): PhoneRole? {
+        val item = shelf.firstOrNull { it.voice.id == (id ?: voice?.id) } ?: return null
+        val now = if (item.voice.id == voice?.id) tuning else others[item.voice.id] ?: Tuning(0, 0.3f, 0.33f, 1f, 0f, EchidnaRack.Params())
+        return PhoneRole(item.voice, now, now.copy(vitality = 0), reach(item.voice), item.trouble)
+    }
+
+    override fun wearOn(id: String, next: Tuning): String? {
+        if (shelf.none { it.voice.id == id }) return "没有这个音色"
+        wearRefusal?.let { return it }
+        if (id == voice?.id) tuning = next else others[id] = next
+        did += "wear $id"
+        return null
+    }
+
+    override fun baseline(): Map<String, Any?>? = facts
+    override fun order(id: String, tuning: Tuning) = PhoneOrder(
+        id, File("role-$id"), LiveVoiceParams.clamped((tuning.pitch ?: 0).toFloat(), tuning.index, tuning.rms, tuning.protect, tuning.formant, tuning.vitality ?: 0, tuning.formantExact), tuning.rack, null,
+    )
+
+    /** 用户点了开始变声，会话还没登记上。 */
+    var starting = false
+
+    /** 结果比原来少几个采样点。 */
+    var short = 0
+    override fun busy(): PhoneBusy? = PhoneBusy.now() ?: PhoneBusy.STARTING.takeIf { starting }
+
+    /** 和真的一样占着会话租约，被取消就停；「变声」就是音量减半。 */
+    override fun convert(order: PhoneOrder, clip: File, into: File, cancel: AtomicBoolean, progress: (stage: String, done: Float) -> Unit): PhoneTake {
+        val lease = PreviewSession.acquireExclusiveLease(PreviewSession.AI_HOLDER) ?: throw checkNotNull(busy()).refuse()
+        return lease.use {
+            orders += order
+            progress("正在变声", 0.5f)
+            while (hold && !cancel.get()) Thread.sleep(2)
+            if (cancel.get()) throw McpStudio.stopped()
+            val facts = WavFacts.of(clip)
+            val half = facts.mono(clip).let { it.copyOf(it.size - short) }.also { x -> for (i in x.indices) x[i] *= 0.5f }
+            PhoneTake(File(into, "made-${orders.size}.wav").apply { writeBytes(SoundKit.wav(half, facts.rate)) }, 0)
+        }
+    }
+}
+
+/** 在另一条线程上做 [work]，等它真的卡在锁上了才往下走；没卡住就是没排队。 */
+internal class Queued<T>(work: () -> T) {
+    private val task = FutureTask(Callable { work() })
+
+    init {
+        val thread = Thread(task).apply { isDaemon = true }
+        thread.start()
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (thread.state != Thread.State.WAITING && thread.state != Thread.State.TERMINATED && System.nanoTime() < end) Thread.sleep(1)
+        assertEquals("该等前一个做完的", Thread.State.WAITING, thread.state)
+    }
+
+    fun get(): T = task.get(5, TimeUnit.SECONDS)
 }
 
 /** 当场就做，不换线程。[before] 在轮到它之前叫，单测拿来模拟「排队时用户按了停」。 */
-internal class FakeDesk(val phone: FakePhone = FakePhone()) : McpDesk {
+internal class FakeDesk(val phone: FakePhone = FakePhone(), patienceMs: Long = 20_000) : McpDesk {
+    val home: File by lazy { Files.createTempDirectory("whale-mcp").toFile().apply { deleteOnExit() } }
+    override val room = McpRoom(patienceMs) { home }
     var before: () -> Unit = {}
     var halts = 0
     override val version = "9.9.9"

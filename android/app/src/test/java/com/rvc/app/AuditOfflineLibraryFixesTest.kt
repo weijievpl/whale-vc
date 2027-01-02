@@ -136,7 +136,7 @@ class AuditOfflineLibraryFixesTest {
             PreviewSession.resetForTest()
         }
         val conv = src("OfflineAudioConverter.kt")
-        assertTrue(conv.contains("PreviewSession.acquireExclusiveLease(PreviewSession.OFFLINE_HOLDER)"))
+        assertTrue(conv.contains("PreviewSession.acquireExclusiveLease(holder)") && conv.contains("holder: String = PreviewSession.OFFLINE_HOLDER,"))
         assertTrue(src("RvcViewModel.kt").contains("PreviewSession.exclusiveHolder() == PreviewSession.OFFLINE_HOLDER"))
         assertEquals(2, Regex(Regex.escape("val msg = PreviewSession.busyMessage()")).findAll(src("AppAudioPreview.kt")).count())
     }

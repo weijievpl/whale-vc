@@ -7,6 +7,7 @@ package com.rvc.app.rack
 import android.content.SharedPreferences
 import com.rvc.app.ClearVoice
 import com.rvc.app.EchidnaRack
+import com.rvc.app.audio.RackMove
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -119,8 +120,24 @@ internal class RackDesk(
         }
     }
 
-    /** [v] 该用哪一份。只算，不换。 */
-    fun rackOf(v: RackVoice?): EchidnaRack.Params = (noteOf(v)?.rack ?: plainOf(v)).withMicOf(settled)
+    /** [v] 该用哪一份。[due] 是上次没来得及存上的那一笔，有就以它为准。只算，不换。 */
+    fun rackOf(v: RackVoice?, due: RackMove? = null): EchidnaRack.Params = when (due) {
+        is RackMove.Wear -> due.rack
+        RackMove.Follow -> plainOf(v)
+        RackMove.Keep, null -> noteOf(v)?.rack ?: plainOf(v)
+    }.withMicOf(settled)
+
+    /** T-235：[id] 现在让不让记。 */
+    fun lasting(id: String): Boolean = id !in passing
+
+    /** T-235：给没在用的音色 [v] 换一份，现在听到的不变。麦克风那一头是共用的，不跟着换。 */
+    fun leave(v: RackVoice, next: EchidnaRack.Params) {
+        val note = RackNote(v.weights ?: return, next.withMicOf(settled))
+        if (v.id in passing) trials[v.id] = note else {
+            notes[v.id] = note
+            keep()
+        }
+    }
 
     /** 音色删掉了，它的那份也不留。 */
     fun forget(id: String) {

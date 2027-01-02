@@ -127,12 +127,32 @@ internal class McpBook(private val file: () -> File, private val clock: () -> Lo
         }
     }
 
-    /** 退回最近一次动手之前。[restore] 先把手机上的调音换回去，它抛了就什么都不动。 */
-    fun back(restore: (BookPast) -> Unit): BookPast = alone {
+    /** 做完才知道哪几个音色真的换上了：没换上的不算在 [past] 这一笔里。一样都没变，这一笔就不留。 */
+    fun amend(past: BookPast, tunings: List<PastTuning>) = alone {
+        val at = pasts.indexOf(past)
+        if (at >= 0 && tunings != past.tunings) {
+            if (tunings.isEmpty() && past.page == now) pasts.removeAt(at) else pasts[at] = past.copy(tunings = tunings)
+            save()
+            tell()
+        }
+    }
+
+    /**
+     * 退回最近一次动手之前。[only] 是用户点头时看到的那一笔，已经不是最近的就不退。
+     * [restore] 先把手机上的调音换回去，返回这会儿换不回去的；它抛了就什么都不动。
+     * 换不回去的留着以后再退；换回去了的从这一笔里拿掉，免得再退时盖掉用户后来改的。
+     */
+    fun back(only: BookPast? = null, restore: (BookPast) -> List<PastTuning>): BookPast = alone {
         load()
         val past = pasts.lastOrNull() ?: throw McpNo(McpNo.MISSING, "没有能回滚的改动")
-        restore(past)
-        undo(past)
+        if (only != null && only != past) throw McpNo(McpNo.BUSY, "刚才又有新的改动，看清楚是哪一次再退")
+        val stuck = restore(past)
+        if (stuck.isEmpty()) undo(past) else {
+            past.page?.let { now = it }
+            pasts[pasts.lastIndex] = past.copy(live = false, page = null, tunings = stuck)
+            save()
+            tell()
+        }
         past.tunings.forEach { left.remove(it.roleId) }
         // 退过之后再调，是新的一次，不并进更早的那一次里。
         touchedAt = LONG_AGO

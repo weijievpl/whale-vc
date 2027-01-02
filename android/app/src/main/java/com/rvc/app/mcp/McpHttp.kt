@@ -5,6 +5,8 @@
 package com.rvc.app.mcp
 
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -33,6 +35,8 @@ internal class HttpAnswer(
     val body: ByteArray = NOTHING,
     val type: String = JSON,
     val extra: List<Pair<String, String>> = emptyList(),
+    /** 正文是这个文件，边读边发，不先读进内存。 */
+    val file: File? = null,
 ) {
     val text: String get() = body.toString(Charsets.UTF_8)
 
@@ -49,13 +53,15 @@ internal class HttpAnswer(
  * 头和正文分开读：口令不对的人，正文一个字节都不收。
  */
 internal class HttpReader(
-    input: InputStream, private val deadlineMs: Long,
+    input: InputStream, private var deadlineMs: Long,
     /** 每次去读之前告诉外面：最多还能等多少毫秒。 */
     private val limit: (Long) -> Unit = {},
     private val clock: () -> Long,
 ) {
     private val input = input.buffered(4_096)
-    private var headBytes = 0
+
+    /** 头和分块的长度行还能再收多少个字节。 */
+    private var room = MOST_HEAD
 
     fun head(): HttpHead {
         val first = line().split(' ')
@@ -75,21 +81,28 @@ internal class HttpReader(
         return HttpHead(first[0], first[1], fields)
     }
 
-    /** 读正文。[goOn] 在对方等着「可以发了」时叫一次。 */
-    fun body(head: HttpHead, most: Int, goOn: () -> Unit = {}): ByteArray {
+    /** 正文大的，从现在起多等一会儿。 */
+    fun patient(ms: Long) {
+        deadlineMs = clock() + ms
+    }
+
+    fun body(head: HttpHead, most: Int, goOn: () -> Unit = {}): ByteArray = ByteArrayOutputStream().also { pour(head, most, it, goOn) }.toByteArray()
+
+    /** 读正文，读一段写一段。[goOn] 在对方等着「可以发了」时叫一次。 */
+    fun pour(head: HttpHead, most: Int, out: OutputStream, goOn: () -> Unit = {}) {
         val length = head.one("Content-Length")
         val coding = head.one("Transfer-Encoding")
         if (coding != null) {
             if (length != null) throw HttpTrouble(400, "长度写了两种")
             if (!coding.equals("chunked", ignoreCase = true)) throw HttpTrouble(501, "不支持这种传法")
             greet(head, goOn)
-            return chunks(most)
+            return chunks(most, out)
         }
-        if (length == null) return ByteArray(0)
+        if (length == null) return
         if (length.isEmpty() || length.length > 12 || !length.all { it in '0'..'9' }) throw HttpTrouble(400, "长度不对")
         if (length.toLong() > most) throw HttpTrouble(413, "请求太大")
         greet(head, goOn)
-        return ByteArray(length.toInt()).also { fill(it) }
+        pass(length.toInt(), out)
     }
 
     private fun greet(head: HttpHead, goOn: () -> Unit) {
@@ -98,31 +111,36 @@ internal class HttpReader(
         goOn()
     }
 
-    private fun chunks(most: Int): ByteArray {
-        val out = ByteArrayOutputStream()
+    private fun chunks(most: Int, out: OutputStream) {
+        var got = 0L
         while (true) {
+            // 一行一行地限，不和头合起来算：正文大、每块又小的，光长度行加起来就不少。
+            room = MOST_CHUNK_LINE
             val size = line().substringBefore(';').trim()
             if (size.isEmpty() || size.length > 8 || !size.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) throw HttpTrouble(400, "分块长度不对")
             val n = size.toLong(16)
             if (n == 0L) break
-            if (out.size() + n > most) throw HttpTrouble(413, "请求太大")
-            out.write(ByteArray(n.toInt()).also { fill(it) })
+            if (got + n > most) throw HttpTrouble(413, "请求太大")
+            pass(n.toInt(), out)
+            got += n
             if (line().isNotEmpty()) throw HttpTrouble(400, "分块没收尾")
         }
+        room = MOST_HEAD
         while (line().isNotEmpty()) Unit
-        return out.toByteArray()
     }
 
-    private fun fill(into: ByteArray) {
-        var at = 0
-        while (at < into.size) {
-            val n = waiting { input.read(into, at, into.size - at) }
+    private fun pass(count: Int, out: OutputStream) {
+        val part = ByteArray(minOf(count, PART))
+        var left = count
+        while (left > 0) {
+            val n = waiting { input.read(part, 0, minOf(left, part.size)) }
             if (n < 0) throw HttpTrouble(400, "没发完就断了")
-            at += n
+            out.write(part, 0, n)
+            left -= n
         }
     }
 
-    /** 一行，必须以回车换行收尾。头和分块长度合起来不超过 [MOST_HEAD]。 */
+    /** 一行，必须以回车换行收尾。整个头不超过 [MOST_HEAD]，分块的长度行各不超过 [MOST_CHUNK_LINE]。 */
     private fun line(): String {
         val out = StringBuilder()
         while (true) {
@@ -137,7 +155,7 @@ internal class HttpReader(
     }
 
     private fun next(): Int {
-        if (++headBytes > MOST_HEAD) throw HttpTrouble(431, "请求头太长")
+        if (--room < 0) throw HttpTrouble(431, "请求头太长")
         val c = waiting { input.read() }
         if (c < 0) throw HttpTrouble(400, "没发完就断了")
         return c
@@ -159,6 +177,8 @@ internal class HttpReader(
     companion object {
         const val MOST_HEAD = 16 * 1024
         const val MOST_FIELDS = 64
+        private const val MOST_CHUNK_LINE = 1024
+        private const val PART = 32 * 1024
         private fun token(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in "!#$%&'*+-.^_`|~"
     }
 }
@@ -172,23 +192,29 @@ internal object HttpWriter {
     }
 
     fun write(out: OutputStream, answer: HttpAnswer) {
+        val file = answer.file ?: return send(out, answer, answer.body.size.toLong()) { out.write(answer.body) }
+        // 先打开再报长度：发到一半文件被清理掉，也还读得完。
+        FileInputStream(file).use { from -> send(out, answer, from.channel.size()) { from.copyTo(out) } }
+    }
+
+    private inline fun send(out: OutputStream, answer: HttpAnswer, size: Long, body: () -> Unit) {
         val head = buildString {
             append("HTTP/1.1 ").append(answer.status).append(' ').append(WORDS[answer.status] ?: "Status").append("\r\n")
-            if (answer.body.isNotEmpty()) append("Content-Type: ").append(answer.type).append("\r\n")
-            append("Content-Length: ").append(answer.body.size).append("\r\n")
+            if (size > 0) append("Content-Type: ").append(answer.type).append("\r\n")
+            append("Content-Length: ").append(size).append("\r\n")
             // 里面有这台手机的设置，不许中间的代理留一份。
             append("Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n")
             for ((name, value) in answer.extra) append(name).append(": ").append(value).append("\r\n")
             append("\r\n")
         }
         out.write(head.toByteArray(Charsets.US_ASCII))
-        out.write(answer.body)
+        body()
         out.flush()
     }
 
     private val WORDS = mapOf(
         200 to "OK", 202 to "Accepted", 400 to "Bad Request", 401 to "Unauthorized", 403 to "Forbidden", 404 to "Not Found",
-        405 to "Method Not Allowed", 406 to "Not Acceptable", 408 to "Request Timeout", 413 to "Content Too Large",
+        405 to "Method Not Allowed", 406 to "Not Acceptable", 408 to "Request Timeout", 409 to "Conflict", 413 to "Content Too Large",
         415 to "Unsupported Media Type", 417 to "Expectation Failed", 429 to "Too Many Requests", 431 to "Request Header Fields Too Large",
         500 to "Internal Server Error", 501 to "Not Implemented", 503 to "Service Unavailable", 505 to "HTTP Version Not Supported",
     )
