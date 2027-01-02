@@ -323,7 +323,7 @@ internal object McpTools {
                 "voice" to McpFaces.voice(after.voice), "tuning" to McpFaces.tuning(after.tuning, after.vitality), "vitalityState" to McpFaces.lively(after.vitality), "prosodyState" to McpFaces.prosody(after.vitality),
                 "rackName" to McpFaces.rackName(after.tuning.rack), "adjusted" to args.adjusted, "notes" to change.notes(after),
             ),
-            change.say(before),
+            change.say(before, after),
         )
     }
 
@@ -485,12 +485,13 @@ internal class TuningAsk private constructor(
         IDLE_TARGET.takeIf { prosody != null && idle(now.tuning) },
     )
 
-    fun say(before: PhoneNow): String = listOfNotNull(
+    fun say(before: PhoneNow, after: PhoneNow): String = listOfNotNull(
         look?.let { if (it == McpFaces.OFF) "关免夹嗓" else "免夹嗓 ${McpFaces.vitalities.getValue(it).title}" }, strength?.let { "起伏强度 ${before.tuning.vitality ?: 0} → $it" },
         pitch?.takeIf { fine == null }?.let { "音调 ${signed(before.tuning.pitch ?: 0)} → ${signed(it)}" }, formant?.let { "共振峰 ${number(before.tuning.formant)} → ${number(it)}" },
         index?.let { "音色度 ${number(before.tuning.index)} → ${number(it)}" }, protect?.let { "辅音保护 ${number(before.tuning.protect)} → ${number(it)}" },
         rms?.let { "音量比 ${number(before.tuning.rms)} → ${number(it)}" }, fine?.let { (whole, cents) -> "音调 ${number(before.tuning.tone)} → ${number(whole + cents / 100f)}" },
-        method?.let { "音高算法 ${label(it)}" }, prosody?.let { "韵律 ${VoicePro(prosody = it(before.tuning.pro.prosody)).say().ifEmpty { "回到默认" }}" },
+        method?.let { "音高算法 ${label(it)}" }, // 同一次里换了活力档，韵律是从头来的，不能拿改之前的去拼。
+        prosody?.let { "韵律 ${VoicePro(prosody = after.tuning.pro.prosody).say().ifEmpty { "回到默认" }}" },
     ).joinToString("，")
 
     private fun label(it: PitchBy) = it.core?.label ?: if (it == PitchBy.AUTO) "自动" else "跟着设置"

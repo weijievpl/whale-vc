@@ -2302,7 +2302,11 @@ class NativeRvcEngine(
     private fun steerPitch() {
         val route = config.pitchRoute ?: return
         if (!running || !steer.asks(voiceBoard.activeParams?.pitchBy)) return
-        onPitchThread { steer.next(route, pitches.broken, pitchNow())?.let { adoptPitch(openF0(listOf(it))) } }
+        onPitchThread {
+            val next = steer.next(route, pitches, pitchNow())
+            // 没换模型，吃紧时能换去的那几个也要照新的次序重排。
+            if (next == null) findLighter() else adoptPitch(openF0(listOf(next)))
+        }
     }
 
     /** 换音高模型的事一件一件来，都不在实时线程上。 */

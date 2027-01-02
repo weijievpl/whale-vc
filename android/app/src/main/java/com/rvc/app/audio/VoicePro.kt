@@ -108,8 +108,8 @@ internal data class TuningExtra(val pro: VoicePro, val rack: ProRack?) {
     fun encode(): String = JSONObject().put("voice", pro.toJson()).also { o -> rack?.let { o.put("rack", JSONObject(it.toJson())) } }.toString()
 
     companion object {
-        /** 配方码全写得下就是 null。 */
-        fun of(t: Tuning): TuningExtra? = TuningExtra(t.pro, t.rack.pro).takeIf { it.pro != VoicePro.NONE || it.rack != null }
+        /** 配方码全写得下就是 null。总开关关着时机架听不见，和配方码一样当没有。 */
+        fun of(t: Tuning): TuningExtra? = TuningExtra(t.pro, t.rack.pro.takeIf { t.rack.masterEnabled }).takeIf { it.pro != VoicePro.NONE || it.rack != null }
 
         /** 去掉这几样，剩下的配方码写得下。 */
         fun bare(t: Tuning): Tuning = t.copy(pro = VoicePro.NONE, rack = t.rack.copy(pro = null))

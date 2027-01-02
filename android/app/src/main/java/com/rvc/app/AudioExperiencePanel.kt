@@ -611,8 +611,9 @@ private fun AdviceLines(vm: RvcViewModel, advice: PitchAdvice) {
     // 建议说的是现在这一套要不要动，旋钮一动就重新比。
     val key by vm.debugKey.collectAsStateWithLifecycle()
     val formant by vm.debugFormant.collectAsStateWithLifecycle()
+    val look by vm.vitalityLook.collectAsStateWithLifecycle()
     val auto = vm.autoFormant
-    val (used, takes) = remember(advice, key, formant, auto) { advice.inUse(vm.currentTuning(), auto) to vm.adviceTakesOver() }
+    val (used, takes) = remember(advice, key, formant, auto, look.pro) { advice.inUse(vm.currentTuning(), auto) to vm.adviceTakesOver() }
     Column(Modifier.semantics(mergeDescendants = true) { }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(advice.line, fontSize = WhaleType.Caption, color = GlassPalette.Ink, style = WhaleType.Tabular)
         Text(

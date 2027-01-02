@@ -148,11 +148,12 @@ internal class PitchSteer(first: PitchBy, plan: F0Plan?) {
     /** 出声的音色现在点的是 [by]；和上次不一样返回 true，该去换了。 */
     fun asks(by: PitchBy?): Boolean = by != null && asked.getAndSet(by) != by
 
-    /** 该换成谁，null = 不用动。要翻文件，在后台叫；排队时又换过的，照最后一次的来。 */
-    fun next(route: (PitchBy) -> F0Plan, broken: Set<F0Core>, now: F0Core): F0Core? {
+    /** 该换成谁，null = 不用动；不管动不动，[ladder] 以后都照新的次序往下找。要翻文件，在后台叫；排队时又换过的，照最后一次的来。 */
+    fun next(route: (PitchBy) -> F0Plan, ladder: PitchLadder, now: F0Core): F0Core? {
         val fresh = route(asked.get())
         plan = fresh
-        return fresh.candidates.firstOrNull { it !in broken }?.takeIf { it != now }
+        ladder.follow(fresh.order)
+        return fresh.candidates.firstOrNull { it !in ladder.broken }?.takeIf { it != now }
     }
 }
 
@@ -160,7 +161,9 @@ internal class PitchSteer(first: PitchBy, plan: F0Plan?) {
  * 一次变声里几个音高模型谁还能用，按 [order] 往下找。打不开、算不出来的记下来，这次不再碰；重新开始变声会重新试。
  * 不管在哪条线程上记都行。
  */
-internal class PitchLadder(val order: List<F0Core>) {
+internal class PitchLadder(order: List<F0Core>) {
+    @Volatile var order: List<F0Core> = order
+        private set
     private val failed = ConcurrentHashMap.newKeySet<F0Core>()
     @Volatile private var lastWhy: Throwable? = null
     val broken: Set<F0Core> get() = failed
@@ -168,6 +171,11 @@ internal class PitchLadder(val order: List<F0Core>) {
     fun broke(core: F0Core, why: Throwable? = null) {
         if (why != null) lastWhy = why
         failed += core
+    }
+
+    /** 出声的音色点了别的算法：以后照 [order] 往下找，已经坏掉的还是不碰。 */
+    fun follow(order: List<F0Core>) {
+        this.order = order
     }
 
     /** [skipped]：排在它前面、这一回没打开的第一个。 */

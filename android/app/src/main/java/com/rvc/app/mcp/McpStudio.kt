@@ -465,8 +465,8 @@ internal object McpStudio {
                 role == null -> skipped += skip("音色「${each.name}」", "这台手机上没有这个音色")
                 wanted == null -> skipped += skip("音色「${role.voice.name}」", "导出时这套调音就没写下来")
                 code(role).first == RecipeCode.write(wanted) && TuningExtra.of(role.tuning) == each.extra -> applied += "「${role.voice.name}」本来就是这样"
-                else -> RecipeFit.of(wanted, role.tuning, role.reach).let { fit ->
-                    plans += Plan(role, each.extra?.on(fit.next) ?: fit.next, fit.rows.mapNotNull { row -> row.note?.let { "${row.name}：$it" } })
+                else -> RecipeFit.of(wanted, role.tuning, role.reach, each.extra).let { fit ->
+                    plans += Plan(role, fit.next, fit.rows.mapNotNull { row -> row.note?.let { "${row.name}：$it" } })
                 }
             }
         }

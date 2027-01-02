@@ -4661,7 +4661,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val advice = _fit.value.advice ?: run { _notice.value = "这个音色还没有参考音高，先测一下或导入参考音"; return }
         if (!advice.reachable) { _notice.value = advice.note; return }
         _vitalityPlain.value = false
-        show(currentTuning().copy(pitch = advice.pitch, formant = advice.formant, formantExact = true))
+        show(advice.on(currentTuning()))
         markPicked(id)
         persistParams()
         onVoiceParamsChanged()

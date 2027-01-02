@@ -7,6 +7,7 @@ package com.rvc.app.mcp
 import com.rvc.app.EchidnaRack
 import com.rvc.app.EngineMode
 import com.rvc.app.audio.Prosody
+import com.rvc.app.audio.VoicePro
 import com.rvc.app.nativeengine.F0Core
 import com.rvc.app.nativeengine.PitchBy
 import com.rvc.app.nativeengine.StreamEarMode
@@ -157,8 +158,11 @@ class McpToolsTest {
         // 整份交回去一样都不变。
         assertEquals(emptyList<Any?>(), call("wv_tuning_set", McpJson.write((call("wv_status")["tuning"] as Map<*, *>).filterKeys { it != "vitality" }))["adjusted"])
         assertEquals(was, phone.tuning.copy(formantExact = was.formantExact))
-        call("wv_tuning_set", """{"vitality":{"preset":"girl"},"prosodyPro":{"tailLift":1}}""")
+        call("wv_tuning_set", """{"prosodyPro":{"rangeScale":1.5}}""")
+        val again = McpArgs(McpJson.read("""{"vitality":{"preset":"girl"},"prosodyPro":{"tailLift":1}}""") as Map<*, *>)
+        val line = checkNotNull(McpTools.named("wv_tuning_set")).run(McpCall(desk, again, grant) { grant }).say
         assertEquals("换一档就从头来，同一次里点了名的算数", Prosody(tailLift = 1f), phone.tuning.pro.prosody)
+        assertTrue("记录里说的是改完的样子：$line", "韵律 ${VoicePro(prosody = Prosody(tailLift = 1f)).say()}" in line && "起伏 ×" !in line)
     }
 
     /** 一份里有一处看不懂，别的也不做：不留下改了一半的声音。 */

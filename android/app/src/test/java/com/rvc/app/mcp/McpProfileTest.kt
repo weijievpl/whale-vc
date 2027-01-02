@@ -4,7 +4,10 @@
  */
 package com.rvc.app.mcp
 
+import com.rvc.app.EchidnaRack
 import com.rvc.app.audio.VoicePro
+import com.rvc.app.rack.Exciter
+import com.rvc.app.rack.ProRack
 import com.rvc.app.rack.RackPreset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -103,6 +106,26 @@ class McpProfileTest {
         call("wv_profile", """{"action":"rollback"}""")
         call("wv_profile", """{"action":"rollback"}""")
         assertEquals("一步一步退到调好的时候", mine, phone.tuning)
+    }
+
+    /** 机架里只开了配方写不下的那几样：导回来总开关也要开，不能说「本来就是这样」；麦克风那一头有东西等着就不替人开。 */
+    @Test fun aRackWithOnlyTheNewPartsComesBackSwitchedOn() {
+        val mine = EchidnaRack.Params(highpassOn = false, pro = ProRack(exciter = Exciter(drive = 40f)))
+        phone.tuning = phone.tuning.copy(rack = mine)
+        val saved = export()
+        phone.tuning = phone.tuning.copy(rack = mine.copy(masterEnabled = false))
+        assertEquals("关着就听不见，不当成还在用", null, (export().at("roles", 0) as Map<*, *>)["extra"])
+        val back = call("wv_profile", carried(saved))
+        assertEquals(emptyList<Any?>(), back["skipped"])
+        assertTrue(phone.tuning.rack.masterEnabled)
+        assertEquals(mine.pro, phone.tuning.rack.pro)
+        assertTrue("再来一次就真的一样了", (call("wv_profile", carried(saved))["applied"] as List<*>).any { "本来就是这样" in it as String })
+
+        phone.tuning = phone.tuning.copy(rack = mine.copy(masterEnabled = false, gateOn = true))
+        val waiting = call("wv_profile", carried(saved))
+        assertEquals("会把麦克风的噪声门一起打开，先存好不打开", false, phone.tuning.rack.masterEnabled)
+        assertEquals(mine.pro, phone.tuning.rack.pro)
+        assertTrue((waiting["skipped"] as List<*>).any { "总开关" in (it as Map<*, *>)["reason"] as String })
     }
 
     /** 边听边调过的，也从这里退。 */
