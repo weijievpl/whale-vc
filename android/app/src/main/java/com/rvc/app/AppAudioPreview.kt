@@ -590,8 +590,6 @@ object AppAudioPreview {
                     "FIXED_FADE" -> NativeEngineConfig.SpliceMode.FIXED_FADE
                     else -> NativeEngineConfig.SpliceMode.AUTO
                 }
-                val f0Plan = com.rvc.app.nativeengine.F0Choice.plan(core.prefs, context.filesDir)
-                tripleSession.pitchPlan = f0Plan
                 val backend = if (core.prefs.getBoolean("qnn_enabled", false))
                     NativeEngineConfig.BackendPreference.QNN else NativeEngineConfig.BackendPreference.ORT
                 val config = NativeEngineConfig(
@@ -606,7 +604,9 @@ object AppAudioPreview {
                         core.prefs.getBoolean(com.rvc.app.nativeengine.LivePrecisionPolicy.KEY, false), backend,
                     ),
                     roleRange = com.rvc.app.audio.PitchRangeSession.forRole(selectedRoleDir),
-                ).with(params).withPitch(f0Plan)
+                ).with(params).withPitch(com.rvc.app.nativeengine.F0Choice.route(core.prefs, context.filesDir))
+                val f0Plan = checkNotNull(config.f0Plan)
+                tripleSession.pitchPlan = f0Plan
                 class LiveRingProbe(private val mark: VoiceOutlet.QueueMark) : AudioTimelineTelemetry.RingProbe {
                     override fun inRingMs(): Int = tripleSession.input.bufferedMs(INPUT_RATE)
                     override fun outRingMs(): Int = tripleSession.output.bufferedMs(OUTPUT_RATE)

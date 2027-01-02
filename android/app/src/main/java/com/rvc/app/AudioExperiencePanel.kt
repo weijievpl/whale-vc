@@ -708,6 +708,8 @@ private fun VitalitySection(vm: RvcViewModel, live: Boolean, chosen: Boolean) {
         },
     )
     Text(if (chosen) look.note else "先选一个音色", fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+    // T-236：平时没有这一行，AI 连接动过才有。
+    if (chosen && look.proNote.isNotEmpty()) StatusLine("AI 另外调了几处", look.proNote, "去掉", vm::dropVoicePro)
     // 只有正在变声、起伏真的放大了，才听得出差别。
     if (live && usable && look.verdict == VitalityPlan.Verdict.READY) {
         WhaleButton(

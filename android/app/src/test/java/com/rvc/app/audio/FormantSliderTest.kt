@@ -229,7 +229,7 @@ class FormantSliderTest {
         }
         val vm = src("RvcViewModel.kt")
         assertTrue("实时与文件变声都传整份", vm.contains("\n                params = p,\n") && vm.contains("\n                        voice = p,\n"))
-        assertTrue("变声中拖动", vm.contains("AppAudioPreview.updateLiveParams(currentRoleDir(), if (_vitalityPlain.value) p.copy(vitality = 0) else p)"))
+        assertTrue("变声中拖动", vm.contains("AppAudioPreview.updateLiveParams(currentRoleDir(), if (_vitalityPlain.value) p.copy(vitality = 0, prosody = com.rvc.app.audio.Prosody.PLAIN) else p)"))
         val engine = src("nativeengine/NativeRvcEngine.kt")
         assertTrue("回到 0 的那一块还要再过一次", engine.contains("val formantShift = formantSt != 0f || lastFormantSt != 0f"))
         assertTrue("滑杆在 0 时整段跳过", engine.contains("val formant = formantSt != 0f || formantShifter.active\n"))

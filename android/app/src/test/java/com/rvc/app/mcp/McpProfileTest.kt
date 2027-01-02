@@ -4,6 +4,7 @@
  */
 package com.rvc.app.mcp
 
+import com.rvc.app.audio.VoicePro
 import com.rvc.app.rack.RackPreset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -65,6 +66,43 @@ class McpProfileTest {
         assertEquals("整套退回导入之前，一个数都不差", changed, phone.tuning)
         assertEquals(0.9f, phone.others.getValue("b").rms, 0f)
         assertEquals(page, book.page())
+    }
+
+    /** T-236：配方码写不下的细处也跟着走，一样都不丢；写坏一处整份不用。 */
+    @Test fun theFinerPartsTravelToo() {
+        call("wv_tuning_set", """{"pitchFine":11.35,"f0Method":"fcpe","prosodyPro":{"tailLift":1.25,"rangeScale":1.4}}""")
+        call("wv_rack_apply", """{"master":true,"eq":{"on":true,"bands":[{"hz":90,"gainDb":2,"type":"lowshelf"},{"hz":14000,"gainDb":-5}]},"exciter":{"drive":40}}""")
+        call("wv_profile", """{"action":"update","saveSnapshot":{"name":"细的"}}""")
+        val mine = phone.tuning
+        val saved = export()
+        val form = checkNotNull(McpTools.named("wv_profile")).card(grant.scopes)["inputSchema"] as Map<*, *>
+        assertEquals(emptyList<String>(), SchemaCheck.wrong(form, McpJson.read(carried(saved))))
+
+        call("wv_tuning_set", """{"pitch":0,"f0Method":"inherit","vitality":{"preset":"off"}}""")
+        call("wv_rack_apply", """{"preset":"near"}""")
+        call("wv_profile", """{"action":"update","dropSnapshot":{"name":"细的"}}""")
+        val changed = phone.tuning
+        assertEquals(VoicePro.NONE to null, changed.pro to changed.rack.pro)
+
+        val role = saved.at("roles", 0) as Map<*, *>
+        val shot = saved.at("snapshots", 0) as Map<*, *>
+        val extra = role["extra"] as String
+        assertEquals("存下的调音也带着", extra, shot["extra"])
+        for (bad in listOf("{}", "不是", extra.replace("1.4", "9"), extra.replace("lowshelf", "notch"), extra.replace("fcpe", "crepe"))) {
+            assertEquals(bad, McpNo.ARGUMENT, refused(carried(saved.but("roles" to listOf(role.but("extra" to bad))))).code)
+            assertEquals(bad, McpNo.ARGUMENT, refused(carried(saved.but("snapshots" to listOf(shot.but("extra" to bad))))).code)
+        }
+        assertEquals(changed, phone.tuning)
+
+        assertEquals(emptyList<Any?>(), call("wv_profile", carried(saved))["skipped"])
+        assertEquals(listOf(11, mine.pro, mine.rack.pro), phone.tuning.let { listOf(it.pitch, it.pro, it.rack.pro) })
+        assertEquals("再导出来还是那一份", saved.but("exportedAt" to 0), export().but("exportedAt" to 0))
+        call("wv_profile", """{"action":"rollback"}""")
+        assertEquals("退回导入之前", changed, phone.tuning)
+        call("wv_profile", """{"action":"rollback"}""")
+        call("wv_profile", """{"action":"rollback"}""")
+        call("wv_profile", """{"action":"rollback"}""")
+        assertEquals("一步一步退到调好的时候", mine, phone.tuning)
     }
 
     /** 边听边调过的，也从这里退。 */

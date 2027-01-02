@@ -5,6 +5,7 @@
 package com.rvc.app.mcp
 
 import com.rvc.app.audio.Tuning
+import com.rvc.app.audio.VoicePro
 import com.rvc.app.rack.RackCodec
 import java.io.File
 import java.io.FileOutputStream
@@ -17,8 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** 给某个音色存下的一套调音。[code] 是 WV1. 开头的配方码。 */
-internal data class BookShot(val name: String, val roleId: String, val roleName: String, val code: String, val at: Long)
+/** 给某个音色存下的一套调音。[code] 是 WV1. 开头的配方码，[extra] 是它写不下的那几样，见 [com.rvc.app.audio.TuningExtra]。 */
+internal data class BookShot(val name: String, val roleId: String, val roleName: String, val code: String, val at: Long, val extra: String? = null)
 
 /** 个人档案里真正存着的：几句备注、默认用哪段试音录音、存下的调音。音高统计和各音色现在的样子用到时现看，不在这里另存一份。 */
 internal data class BookPage(
@@ -216,14 +217,14 @@ internal class McpBook(private val file: () -> File, private val clock: () -> Lo
 
     private fun face(it: BookPage): Map<String, Any?> = linkedMapOf(
         "note" to it.note, "microphone" to it.microphone, "environment" to it.environment, "clipId" to it.clipId,
-        "shots" to it.shots.map { shot -> linkedMapOf("name" to shot.name, "roleId" to shot.roleId, "roleName" to shot.roleName, "code" to shot.code, "at" to shot.at) },
+        "shots" to it.shots.map { shot -> linkedMapOf("name" to shot.name, "roleId" to shot.roleId, "roleName" to shot.roleName, "code" to shot.code, "extra" to shot.extra, "at" to shot.at) },
     )
 
     private fun page(from: Map<*, *>) = BookPage(
         from["note"] as String?, from["microphone"] as String?, from["environment"] as String?, from["clipId"] as String?,
         (from["shots"] as List<*>).map { each ->
             val shot = each as Map<*, *>
-            BookShot(shot["name"] as String, shot["roleId"] as String, shot["roleName"] as String, shot["code"] as String, shot["at"] as Long)
+            BookShot(shot["name"] as String, shot["roleId"] as String, shot["roleName"] as String, shot["code"] as String, shot["at"] as Long, shot["extra"] as String?)
         },
     )
 
@@ -242,7 +243,7 @@ internal class McpBook(private val file: () -> File, private val clock: () -> Lo
 
     private fun face(t: Tuning): Map<String, Any?> = linkedMapOf(
         "pitch" to t.pitch, "index" to t.index, "protect" to t.protect, "rms" to t.rms, "formant" to t.formant, "exact" to t.formantExact,
-        "vitality" to t.vitality, "rack" to RackCodec.encode(t.rack),
+        "vitality" to t.vitality, "rack" to RackCodec.encode(t.rack), "pro" to t.pro.takeIf { it != VoicePro.NONE }?.toJson()?.toString(),
     )
 
     private fun tuning(from: Map<*, *>): Tuning {
@@ -250,6 +251,7 @@ internal class McpBook(private val file: () -> File, private val clock: () -> Lo
         return Tuning(
             (from["pitch"] as Number?)?.toInt(), number("index"), number("protect"), number("rms"), number("formant"),
             checkNotNull(RackCodec.decode(from["rack"] as String)), formantExact = from["exact"] as Boolean, vitality = (from["vitality"] as Number?)?.toInt(),
+            pro = (from["pro"] as String?)?.let { checkNotNull(VoicePro.decode(it)) } ?: VoicePro.NONE,
         )
     }
 

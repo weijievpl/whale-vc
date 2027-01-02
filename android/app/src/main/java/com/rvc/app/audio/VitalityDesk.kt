@@ -36,6 +36,9 @@ internal data class VitalityLook(
     val pitched: Boolean = true,
     /** 正在听没放大之前的语调。 */
     val plain: Boolean = false,
+    /** T-236：AI 另外调的细处，和其中起伏、收拢那两样有没有起作用。 */
+    val pro: VoicePro = VoicePro.NONE,
+    val proVerdict: VitalityPlan.Verdict = VitalityPlan.Verdict.OFF,
 ) {
     /** 分段控件选中第几格；-1 = 自定义，一格都不亮。 */
     val tab: Int get() = if (strength == 0) 0 else preset?.let { it.ordinal + 1 } ?: -1
@@ -47,6 +50,17 @@ internal data class VitalityLook(
     }
 
     val value: String get() = String.format(Locale.US, "%d%% · 起伏 ×%.2f", strength, VitalityCurve.gain(strength))
+
+    /** AI 另外调的细处写成一行；起伏和收拢没起作用就说为什么。没有就是空的。 */
+    val proNote: String get() = pro.say().let { said ->
+        when {
+            said.isEmpty() -> ""
+            !pitched -> "$said。这个音色不能移调，这些不起作用"
+            proVerdict == VitalityPlan.Verdict.NO_PROFILE -> "$said。先做 5 秒快标，起伏和收拢才会起作用"
+            proVerdict == VitalityPlan.Verdict.MISALIGNED -> "$said。移调离这个音色的音域太远，起伏和收拢没有生效"
+            else -> said
+        }
+    }
 
     /** 现在有没有起作用，没有的话该做什么。 */
     val note: String get() = when {
@@ -89,7 +103,7 @@ internal class VitalityDesk(private val ledger: TuningLedger, private val body: 
         val voice = voice ?: return
         val now = body.now()
         val worn = ledger.worn(voice.id)
-        val bare = (worn?.without(now, body.own) ?: TuningWorn.Bare(now, body.own, rackMoved = false)).let { it.copy(tuning = it.tuning.copy(vitality = 0)) }
+        val bare = (worn?.without(now, body.own) ?: TuningWorn.Bare(now, body.own, rackMoved = false)).let { it.copy(tuning = it.tuning.calm()) }
         val base = bare.tuning
         val next = base.copy(
             formant = preset.formant, formantExact = true, vitality = preset.strength, rack = preset.rack(base.rack),
@@ -115,11 +129,11 @@ internal class VitalityDesk(private val ledger: TuningLedger, private val body: 
         val now = body.now()
         val worn = ledger.worn(voice.id)
         if (worn == null) {
-            if (now.vitality != 0) body.wear(now.copy(vitality = 0), RackMove.Keep)
+            if (now != now.calm()) body.wear(now.calm(), RackMove.Keep)
             return
         }
         val bare = worn.without(now, body.own)
-        val left = bare.tuning.copy(vitality = 0)
+        val left = bare.tuning.calm()
         ledger.drop(voice.id, left, lasting(voice))
         body.wear(left, bare.move)
     }

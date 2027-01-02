@@ -6,7 +6,9 @@ package com.rvc.app.mcp
 
 import com.rvc.app.EchidnaRack
 import com.rvc.app.EngineMode
+import com.rvc.app.audio.Prosody
 import com.rvc.app.nativeengine.F0Core
+import com.rvc.app.nativeengine.PitchBy
 import com.rvc.app.nativeengine.StreamEarMode
 import com.rvc.app.rack.Band
 import com.rvc.app.rack.BandShape
@@ -97,6 +99,66 @@ class McpToolsTest {
         assertEquals(listOf("pitch", "formant", "protect"), (after["adjusted"] as List<*>).map { (it as Map<*, *>)["field"] })
         assertEquals(99L, after.at("adjusted", 0, "asked"))
         assertEquals(24L, after.at("adjusted", 0, "used"))
+    }
+
+    private fun Map<*, *>.number(vararg path: Any): Double = (at(*path) as Number).toDouble()
+
+    /** T-236：音调细到 0.05；只写整数的老写法照旧，零头归零。 */
+    @Test fun thePitchCanBeFinerThanASemitone() {
+        val fine = call("wv_tuning_set", """{"pitchFine":11.35}""")
+        assertEquals(11 to 35, phone.tuning.pitch to phone.tuning.pro.cents)
+        assertEquals(listOf(11.0, 11.35), listOf(fine.number("tuning", "pitch"), fine.number("tuning", "pitchFine")))
+        assertTrue("点了名的音调算亲手定的", phone.pitchPicked)
+        call("wv_tuning_set", """{"indexRate":0.5}""")
+        assertEquals("没点名的不动", 35, phone.tuning.pro.cents)
+        assertEquals(12.0, call("wv_tuning_set", """{"pitch":12}""").number("tuning", "pitchFine"), 0.0)
+        assertEquals(12 to 0, phone.tuning.pitch to phone.tuning.pro.cents)
+        call("wv_tuning_set", """{"pitch":3,"pitchFine":-4.6}""")
+        assertEquals("两个都写，听细的", -4.6f, phone.tuning.tone, 1e-6f)
+        val said = call("wv_tuning_set", """{"pitchFine":30.02}""")
+        assertEquals(24f, phone.tuning.tone, 0f)
+        assertEquals(listOf("pitchFine"), (said["adjusted"] as List<*>).map { (it as Map<*, *>)["field"] })
+        call("wv_tuning_set", """{"pitchFine":7.33}""")
+        assertEquals("不在格上的就近", 7.35f, phone.tuning.tone, 1e-6f)
+    }
+
+    @Test fun aVoiceCanHaveItsOwnPitchModel() {
+        for (by in PitchBy.entries) {
+            assertEquals(by.key, call("wv_tuning_set", """{"f0Method":"${by.key}"}""").at("tuning", "f0Method"))
+            assertEquals(by, phone.tuning.pro.pitchBy)
+        }
+        assertEquals("换算法不算动过音调", false, phone.pitchPicked)
+        for (bad in listOf("\"crepe\"", "\"RMVPE\"", "1", "null")) assertEquals(McpNo.ARGUMENT, refused("wv_tuning_set", """{"f0Method":$bad}""").code)
+        assertEquals(PitchBy.ASTRAF0, phone.tuning.pro.pitchBy)
+    }
+
+    /** T-236：四根细杆各动各的，出了范围的收回来并说清楚；没起作用要说为什么。 */
+    @Test fun eachProsodyKnobMovesAlone() {
+        val first = call("wv_tuning_set", """{"prosodyPro":{"tailLift":0.75}}""")
+        assertEquals("句尾不用知道说话人多高", "active", first["prosodyState"])
+        val second = call("wv_tuning_set", """{"prosodyPro":{"targetRefHz":260}}""")
+        assertEquals(Prosody(tailLift = 0.75f, targetHz = 260f), phone.tuning.pro.prosody)
+        assertTrue((second["notes"] as List<*>).any { "compressRatio" in it as String })
+        val third = call("wv_tuning_set", """{"prosodyPro":{"rangeScale":1.4,"compressRatio":0.3}}""")
+        assertEquals(Prosody(1.4f, 0.75f, 260f, 0.3f), phone.tuning.pro.prosody)
+        assertEquals("needs_voice_profile", third["prosodyState"])
+        assertTrue((third["notes"] as List<*>).any { "录过自己的音高" in it as String })
+        assertEquals(listOf(1.4, 0.75, 260.0, 0.3), listOf("rangeScale", "tailLift", "targetRefHz", "compressRatio").map { call("wv_status").number("tuning", "prosodyPro", it) })
+
+        val wild = call("wv_tuning_set", """{"prosodyPro":{"rangeScale":9,"tailLift":-9,"targetRefHz":20,"compressRatio":2}}""")
+        assertEquals(Prosody(2f, -1.5f, 70f, 1f), phone.tuning.pro.prosody)
+        assertEquals(listOf("rangeScale", "tailLift", "targetRefHz", "compressRatio").map { "prosodyPro.$it" }, (wild["adjusted"] as List<*>).map { (it as Map<*, *>)["field"] })
+        assertEquals("0 就是不要目标", emptyList<Any?>(), call("wv_tuning_set", """{"prosodyPro":{"targetRefHz":0}}""")["adjusted"])
+        assertEquals(0f, phone.tuning.pro.prosody.targetHz, 0f)
+        val was = phone.tuning
+        for (bad in listOf("{}", """{"range":1}""", """{"tailLift":"高一点"}""", "1")) assertEquals(bad, McpNo.ARGUMENT, refused("wv_tuning_set", """{"pitch":3,"prosodyPro":$bad}""").code)
+        assertEquals(was, phone.tuning)
+
+        // 整份交回去一样都不变。
+        assertEquals(emptyList<Any?>(), call("wv_tuning_set", McpJson.write((call("wv_status")["tuning"] as Map<*, *>).filterKeys { it != "vitality" }))["adjusted"])
+        assertEquals(was, phone.tuning.copy(formantExact = was.formantExact))
+        call("wv_tuning_set", """{"vitality":{"preset":"girl"},"prosodyPro":{"tailLift":1}}""")
+        assertEquals("换一档就从头来，同一次里点了名的算数", Prosody(tailLift = 1f), phone.tuning.pro.prosody)
     }
 
     /** 一份里有一处看不懂，别的也不做：不留下改了一半的声音。 */

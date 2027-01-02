@@ -4,6 +4,7 @@
  */
 package com.rvc.app.nativeengine
 
+import com.rvc.app.audio.Prosody
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -40,6 +41,10 @@ data class LiveVoiceParams(
     val vitality: Int = 0,
     /** T-217：[formantShift] 就是最终的量，C3 不再按移调往上叠。 */
     val formantExact: Boolean = false,
+    /** T-236：韵律的细杆；默认什么都不动。 */
+    val prosody: Prosody = Prosody.PLAIN,
+    /** T-236：这个音色用哪个音高算法。换模型要加载，由引擎在两块之间换，不算在逐块的参数里。 */
+    val pitchBy: PitchBy = PitchBy.INHERIT,
 ) {
     /** 这一块真正要偏移多少半音。[auto] = 开发者开关 C3 开着。 */
     fun formant(auto: Boolean): Float =
@@ -56,6 +61,8 @@ data class LiveVoiceParams(
             formantShift: Float = VoiceParamDefaults.FORMANT,
             vitality: Int = 0,
             formantExact: Boolean = false,
+            prosody: Prosody = Prosody.PLAIN,
+            pitchBy: PitchBy = PitchBy.INHERIT,
         ): LiveVoiceParams = LiveVoiceParams(
             pitchShift = pitchShift.finiteOr(VoiceParamDefaults.PITCH).coerceIn(-VoiceParamDefaults.PITCH_LIMIT, VoiceParamDefaults.PITCH_LIMIT),
             indexRate = indexRate.finiteOr(VoiceParamDefaults.INDEX_RATE).coerceIn(0f, 1f),
@@ -64,10 +71,12 @@ data class LiveVoiceParams(
             formantShift = formantShift.finiteOr(VoiceParamDefaults.FORMANT).coerceIn(-VoiceParamDefaults.FORMANT_LIMIT, VoiceParamDefaults.FORMANT_LIMIT),
             vitality = vitality.coerceIn(0, com.rvc.app.audio.VitalityCurve.FULL),
             formantExact = formantExact,
+            prosody = prosody.clamped(),
+            pitchBy = pitchBy,
         )
 
         fun from(config: NativeEngineConfig): LiveVoiceParams =
-            clamped(config.pitchShift, config.indexRate, config.rmsMix, config.protect, config.formantShift, config.vitality, config.formantExact)
+            clamped(config.pitchShift, config.indexRate, config.rmsMix, config.protect, config.formantShift, config.vitality, config.formantExact, config.prosody, config.pitchBy)
     }
 }
 

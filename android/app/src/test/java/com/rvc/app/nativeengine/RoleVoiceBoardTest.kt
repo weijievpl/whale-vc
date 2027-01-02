@@ -1,6 +1,7 @@
 package com.rvc.app.nativeengine
 
 import com.rvc.app.audio.PitchRangeMapper
+import com.rvc.app.audio.Prosody
 import com.rvc.app.audio.PitchRangeSession
 import com.rvc.app.audio.RoleRange
 import java.io.File
@@ -84,6 +85,23 @@ class RoleVoiceBoardTest {
         assertTrue("重新标定又有了", b.value.vitality != null)
         val free = RoleVoiceBoard({ false }) { _, _ -> null }.start("C", voice(9f, 50), near("C", 103f, 1), null)
         assertTrue("音域映射关着就不看角色的音域", free.value.vitality != null)
+    }
+
+    /** T-236：韵律和音高算法也跟着角色走；只抬句尾的不用声纹。 */
+    @Test fun theProsodyAndThePitchModelChangeHandsToo() {
+        fun voice(p: Prosody, by: PitchBy) = LiveVoiceParams.clamped(12f, 0.3f, 1f, 0.33f, prosody = p, pitchBy = by)
+        fun near(role: String, rev: Long, speaker: Float?) = RoleRange(role, PitchRangeMapper.Config(85f, 103f, 125f, 206f), 206f, "p$speaker", rev, speaker)
+        val board = board()
+        val a = board.start("A", voice(Prosody(rangeScale = 1.5f), PitchBy.FCPE), near("A", 1, 103f), null)
+        assertEquals(1.5f to true, a.value.vitality?.gain to a.value.lively)
+        val b = board.request("B", voice(Prosody(tailLift = 1f), PitchBy.ASTRAF0), near("B", 2, null))
+        assertEquals("还在加载，出声的还是 A 点的那个", PitchBy.FCPE, board.activeParams?.pitchBy)
+        board.activate(b)
+        assertEquals(PitchBy.ASTRAF0, board.activeParams?.pitchBy)
+        assertNull(b.value.vitality)
+        assertTrue("不知道说话人多高，句尾照样抬", b.value.lively)
+        board.updateParams("B", voice(Prosody(targetHz = 220f), PitchBy.INHERIT))
+        assertFalse("只写了目标、没往那边收：什么都不用过", b.value.lively)
     }
 
     @Test fun switchingToAThirdRoleDropsTheSecondOne() {

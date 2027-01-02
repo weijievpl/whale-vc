@@ -44,6 +44,7 @@ internal data class Recipe(
          */
         fun of(now: Tuning, heardFormant: Float): Recipe {
             fun hundredths(v: Float, name: String) = PostRack.steps(v, 100f) ?: throw PostRackUnfit("${name}不是一个数，先调一下再分享")
+            if (now.pro != VoicePro.NONE) throw PostRackUnfit("AI 给这个音色加了${now.pro.say()}，配方里写不下，先在「免夹嗓」下面去掉")
             val made = Recipe(
                 now.pitch ?: 0, hundredths(heardFormant, "共振峰"), hundredths(now.index, "音色度"), hundredths(now.protect, "辅音保护"),
                 hundredths(now.rms, "响度跟随"), now.vitality ?: 0, PostRack.of(now.rack),

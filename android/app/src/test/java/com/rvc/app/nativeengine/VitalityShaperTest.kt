@@ -6,6 +6,7 @@ package com.rvc.app.nativeengine
 
 import com.rvc.app.audio.AdaptiveVocalTracker
 import com.rvc.app.audio.PitchRangeMapper
+import com.rvc.app.audio.Prosody
 import com.rvc.app.audio.VitalityPlan
 import com.rvc.app.nativeengine.HotPathSignals.assertSameBits
 import com.rvc.app.nativeengine.NativeEngineConfig.Tier
@@ -46,6 +47,8 @@ class VitalityShaperTest {
         var owner: Any = "A"
         var epoch = 1L
         var last = FloatArray(0)
+        var tail = 0f
+        var energy: (Int) -> Float = { 0.01f }
 
         /** 原来那条路：C2，或者 D1 的防破音。 */
         fun old(f0: FloatArray): FloatArray = f0.copyOf().also { if (range != null) PitchRangeMapper.apply(it, t, range, shift) else driver?.applyPitch(it) }
@@ -54,7 +57,7 @@ class VitalityShaperTest {
             val f0 = FloatArray(t) { contour(k * tier.block + it) }
             val before = old(f0)
             for (i in 0 until t) shaper.trust[i] = if (f0[i] > 0f && solid(k * tier.block + i)) 1f else 0f
-            shaper.shape(f0, seq, tier.block, tier.emittedStart, shift, plan, range, driver, owner, epoch)
+            shaper.shape(f0, seq, tier.block, tier.emittedStart, shift, plan, range, driver, owner, epoch, tail, FloatArray(t) { energy(k * tier.block + it) })
             for (i in tier.emittedStart until tier.emittedStart + tier.block) {
                 heard[k * tier.block + i] = f0[i]
                 base[k * tier.block + i] = before[i]
@@ -98,6 +101,44 @@ class VitalityShaperTest {
             assertEquals("播出的帧一帧不漏", 12 * tier.block, line.heard.size)
             assertEquals(0L, line.shaper.bypassed)
         }
+    }
+
+    /** T-236：句尾抬起来，别处不动；不知道说话人多高也算得了。抬法和活力一样平滑，关掉以后回到原样。 */
+    @Test fun theLastWordRisesAndTheRestStays() {
+        // 每 200 帧一句：前 150 帧一样响，再用 30 帧落下 24 dB，停 20 帧。
+        fun sung(n: Int) = n % 200 < 180
+        fun db(n: Int) = (n % 200).let { if (it < 150) -20.0 else if (it < 180) -20.0 - (it - 150) * 0.8 else -75.0 }
+        for (tier in Tier.entries) for (range in listOf(null, role)) for (tail in listOf(2.5f, -1.5f)) {
+            val line = Line(tier, range)
+            line.tail = tail
+            line.energy = { n -> 10.0.pow(db(n) / 10).toFloat() }
+            for (k in 0 until 40) line.play(k, null, { if (sung(it)) 103f else 0f })
+            val frames = line.heard.keys.sorted()
+            val lifts = line.lifts()
+            for ((i, n) in frames.withIndex()) {
+                val now = lifts[i] ?: continue
+                if (n % 200 < 150) assertEquals("$tier 句子中间第 $n 帧", 0.0, now, 0.01)
+                assertTrue("$tier 第 $n 帧抬了 $now", if (tail > 0) now in -0.01..tail + 0.01 else now in tail - 0.01..0.01)
+                if (i > 0 && lifts[i - 1] != null) assertTrue("$tier 第 $n 帧跳了", abs(now - lifts[i - 1]!!) <= VitalityShaper.MAX_STEP + 2e-3)
+            }
+            val best = lifts.filterNotNull().let { if (tail > 0) it.max() else it.min() }
+            assertEquals("$tier 收尾最多到多少", tail.toDouble(), best, abs(tail) * 0.1)
+            line.tail = 0f
+            for (k in 40 until 50) line.play(k, null, { if (sung(it)) 103f else 0f })
+            assertFalse(line.shaper.settling)
+            assertSameBits("$tier 关掉以后", line.play(50, null, { if (sung(it)) 103f else 0f }), line.last)
+        }
+    }
+
+    /** 和活力一起开：过的是同一次软膝，不会从音域里冒出去。 */
+    @Test fun aTailStaysInsideTheVoice() {
+        val line = Line(Tier.STANDARD, role)
+        line.tail = 2.5f
+        line.energy = { n -> 10.0.pow(-2.0 - (n % 100) * 0.03).toFloat() }
+        val p = VitalityPlan.of(100, shift, 103f, role, Prosody(rangeScale = 2f))!!
+        for (k in 0 until 20) line.play(k, p, { up(103f, 6 * sin(it / 25.0)) })
+        for ((n, hz) in line.heard) assertTrue("第 $n 帧", abs(st(hz) - st(103f)) <= 7.0 + VitalityShaper.MAX_STEP)
+        assertTrue(line.shaper.gathered > 0)
     }
 
     @Test fun aFlatVoiceStaysFlat() {

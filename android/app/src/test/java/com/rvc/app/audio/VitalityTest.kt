@@ -44,6 +44,53 @@ class VitalityTest {
         }
     }
 
+    /** T-236：都在默认值时，和没有这几根杆一位不差。 */
+    @Test fun defaultProsodyChangesNothing() {
+        for (strength in listOf(0, 1, 50, 80, 100)) for (range in listOf(null, role(206f), role(150f))) for (shift in listOf(-5f, 0f, 12f)) {
+            val old = VitalityPlan.of(strength, shift, boss, range)
+            val new = VitalityPlan.of(strength, shift, boss, range, Prosody(tailLift = 2f, targetHz = 300f))
+            assertEquals(old == null, new == null)
+            if (old == null || new == null) continue
+            for (st in -12..12) assertEquals(old.fold(old.stretch(up(boss, st.toDouble()))), new.fold(new.stretch(up(boss, st.toDouble()))), 0.0)
+        }
+    }
+
+    @Test fun theRangeIsScaledAroundTheSpeaker() {
+        for (scale in listOf(0.5f, 0.8f, 1.4f)) for (strength in listOf(0, 80)) {
+            val p = VitalityPlan.of(strength, 12f, boss, role(206f), Prosody(rangeScale = scale))!!
+            assertEquals("倍数乘在一起", 1.5 * scale * VitalityCurve.gain(strength), p.off(1.5), 2e-3)
+            assertEquals("中心不动", 0.0, p.off(0.0), 0.01)
+        }
+    }
+
+    /** 收拢是整条线朝目标压过去：一半就是走到半路、起伏剩一半，1 就是一条平线。 */
+    @Test fun compressingPullsEverythingTowardsTheTarget() {
+        fun at(compress: Float, target: Float, st: Double, range: PitchRangeMapper.Config? = null) =
+            VitalityPlan.of(0, 12f, boss, range, Prosody(targetHz = target, compress = compress))!!.let { it.fold(it.stretch(up(boss, st))) }
+        val from = VitalityPlan.semitones(boss) + 12
+        val goal = VitalityPlan.semitones(260f)
+        for (st in listOf(-3.0, 0.0, 3.0)) {
+            assertEquals((from + st + goal) / 2, at(0.5f, 260f, st), 0.02)
+            assertEquals(goal, at(1f, 260f, st), 1e-3)
+        }
+        assertEquals("没点目标就朝音色自己的中心", (from + VitalityPlan.semitones(190f)) / 2, at(0.5f, 0f, 0.0, role(190f)), 0.02)
+        assertEquals("连音色的中心也不知道：只收起伏，不挪地方", from + 1.5, at(0.5f, 0f, 3.0), 0.02)
+        for (target in listOf(70f, 450f)) for (compress in listOf(0.05f, 0.5f, 1f)) for (st in -20..20) {
+            val hz = 2.0.pow(at(compress, target, st.toDouble(), role(206f)) / 12)
+            assertTrue("点了名的目标再远也算得出来，而且不出 50–1100 Hz：$hz", hz in VitalityPlan.FLOOR_HZ - 0.1..VitalityPlan.CEILING_HZ + 1.0)
+        }
+    }
+
+    @Test fun withoutAVoiceProfileItSaysSoAndLeavesThePitchAlone() {
+        val shaped = Prosody(rangeScale = 1.2f)
+        assertEquals(VitalityPlan.Verdict.NO_PROFILE, VitalityPlan.check(0, 12f, null, null, shaped))
+        assertNull(VitalityPlan.of(0, 12f, null, null, shaped))
+        assertEquals(VitalityPlan.Verdict.READY, VitalityPlan.check(0, 12f, boss, null, shaped))
+        assertEquals("只动句尾的不算", VitalityPlan.Verdict.OFF, VitalityPlan.check(0, 12f, null, null, Prosody(tailLift = 1f)))
+        assertEquals(VitalityPlan.Verdict.MISALIGNED, VitalityPlan.check(0, 0f, boss, role(260f), shaped))
+        assertEquals("往目标收过去就对准了", VitalityPlan.Verdict.READY, VitalityPlan.check(0, 0f, boss, role(260f), Prosody(compress = 0.9f)))
+    }
+
     /** C2 按音域宽窄给的系数最多 1.3，绝不能再乘到活力上。 */
     @Test fun theRangeWidthOfTheOldMappingIsNotMultipliedIn() {
         val narrow = role(206f, low = 98f, high = 108f)

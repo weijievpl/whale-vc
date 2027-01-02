@@ -55,7 +55,7 @@ internal class RecipeFit(val next: Tuning, val rows: List<RecipeRow>, val notes:
             )
             // 自动补偿也算在里头：表上写的是真正听到的。
             val heard = heardFormant(now, reach.autoFormant)
-            val rows = listOf(
+            val rows = listOfNotNull(
                 RecipeRow("音调", semitones(now.pitch), semitones(recipe.pitch), semitones(pitch), NO_PITCH.takeIf { !reach.pitched && recipe.pitch != (now.pitch ?: 0) }),
                 RecipeRow("共振峰", BusHomeCopy.signedHundredths(heard), BusHomeCopy.signedHundredths(recipe.formant / 100f), BusHomeCopy.signedHundredths(next.formant)),
                 RecipeRow("音色度", BusHomeCopy.percent(now.index), "${recipe.index}%", BusHomeCopy.percent(index), NO_INDEX.takeIf { !reach.indexed && "${recipe.index}%" != BusHomeCopy.percent(now.index) }),
@@ -63,6 +63,7 @@ internal class RecipeFit(val next: Tuning, val rows: List<RecipeRow>, val notes:
                 RecipeRow("音量比", BusHomeCopy.percent(now.rms), "${recipe.rms}%", BusHomeCopy.percent(next.rms)),
                 RecipeRow("语调活力", lift(now.vitality), lift(recipe.vitality), lift(vitality), (if (reach.pitched) NO_PROFILE else NO_PITCH).takeIf { !lively }),
                 rackRow(now.rack, recipe.rack.on(EchidnaRack.Params()), next.rack, MASTER_OFF.takeIf { asks && !master }),
+                now.pro.say().takeIf { it.isNotEmpty() }?.let { RecipeRow("AI 细调", it, "没有", "没有") },
             )
             return RecipeFit(
                 next, rows,
@@ -74,7 +75,7 @@ internal class RecipeFit(val next: Tuning, val rows: List<RecipeRow>, val notes:
         }
 
         fun heardFormant(now: Tuning, auto: Boolean): Float =
-            now.formant + if (auto && !now.formantExact) FormantShifter.autoShiftSt((now.pitch ?: 0).toFloat()) else 0f
+            now.formant + if (auto && !now.formantExact) FormantShifter.autoShiftSt(now.tone) else 0f
 
         private fun semitones(v: Int?) = v?.let { BusHomeCopy.signed(it) } ?: "—"
         private fun lift(v: Int?) = if (v == null || v == 0) "关" else "$v%"

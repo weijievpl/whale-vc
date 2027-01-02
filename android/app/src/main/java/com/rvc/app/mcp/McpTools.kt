@@ -12,7 +12,10 @@ import com.rvc.app.audio.Recipe
 import com.rvc.app.audio.RecipeCode
 import com.rvc.app.audio.RecipeFit
 import com.rvc.app.audio.RecipeRow
+import com.rvc.app.audio.Prosody
 import com.rvc.app.audio.Tuning
+import com.rvc.app.audio.VoicePro
+import com.rvc.app.nativeengine.PitchBy
 import com.rvc.app.mcp.McpSchema.flag
 import com.rvc.app.mcp.McpSchema.given
 import com.rvc.app.mcp.McpSchema.list
@@ -303,7 +306,7 @@ internal object McpTools {
     private val tuning = McpTool(
         "wv_tuning_set", "调人声参数", "只改写出来的那几样，马上听得到，也会记给现在这个音色。超出范围的会收进来，并在 adjusted 里说明",
         setOf(McpScope.VOICE), reads = false,
-        output = given("tuning" to tuned, "vitalityState" to plain("string", "免夹嗓现在有没有起作用"), "adjusted" to moved, "notes" to notes, need = listOf("tuning", "adjusted", "notes")),
+        output = given("tuning" to tuned, "vitalityState" to plain("string", "免夹嗓现在有没有起作用"), "prosodyState" to plain("string", "prosodyPro 现在有没有起作用"), "adjusted" to moved, "notes" to notes, need = listOf("tuning", "adjusted", "notes")),
         input = { table(*McpFaces.tuningFields) },
     ) { call ->
         val args = call.args.only(*McpFaces.tuningFields.map { it.first }.toTypedArray())
@@ -317,7 +320,7 @@ internal object McpTools {
         }
         McpDone(
             linkedMapOf(
-                "voice" to McpFaces.voice(after.voice), "tuning" to McpFaces.tuning(after.tuning, after.vitality), "vitalityState" to McpFaces.lively(after.vitality),
+                "voice" to McpFaces.voice(after.voice), "tuning" to McpFaces.tuning(after.tuning, after.vitality), "vitalityState" to McpFaces.lively(after.vitality), "prosodyState" to McpFaces.prosody(after.vitality),
                 "rackName" to McpFaces.rackName(after.tuning.rack), "adjusted" to args.adjusted, "notes" to change.notes(after),
             ),
             change.say(before),
@@ -440,6 +443,8 @@ internal object McpTools {
 internal class TuningAsk private constructor(
     private val pitch: Int?, private val formant: Float?, private val index: Float?, private val protect: Float?, private val rms: Float?,
     private val look: String?, private val strength: Int?,
+    /** 细到 0.05 半音的音调，拆成整半音和零头。 */
+    private val fine: Pair<Int, Int>?, private val method: PitchBy?, private val prosody: ((Prosody) -> Prosody)?,
 ) {
     /** 换档会带着机架一起换；关掉时机架也会回到套之前。 */
     val movesRack: Boolean get() = look != null || strength == 0
@@ -448,12 +453,16 @@ internal class TuningAsk private constructor(
     fun on(phone: McpPhone) {
         if (look != null) phone.vitality(McpFaces.vitalities[look])
         if (strength != null) phone.vitality(strength)
-        if (pitch == null && formant == null && index == null && protect == null && rms == null) return
-        phone.tune(named(phone.now().tuning), pitchPicked = pitch != null)
+        val now = phone.now().tuning
+        val next = named(now)
+        if (next != now || pitch != null || fine != null) phone.tune(next, pitchPicked = pitch != null || fine != null)
     }
 
     private fun named(now: Tuning): Tuning = now.copy(
-        pitch = pitch ?: now.pitch, index = index ?: now.index, protect = protect ?: now.protect, rms = rms ?: now.rms,
+        pro = VoicePro(
+            cents = fine?.second ?: if (pitch != null) 0 else now.pro.cents, pitchBy = method ?: now.pro.pitchBy, prosody = prosody?.invoke(now.pro.prosody) ?: now.pro.prosody,
+        ),
+        pitch = fine?.first ?: pitch ?: now.pitch, index = index ?: now.index, protect = protect ?: now.protect, rms = rms ?: now.rms,
         formant = formant ?: now.formant, formantExact = now.formantExact || formant != null,
     )
 
@@ -468,22 +477,42 @@ internal class TuningAsk private constructor(
     }
 
     fun notes(now: PhoneNow): List<String> = listOfNotNull(
-        "这个音色不能移调，音调和免夹嗓对它不起作用".takeIf { !now.reach.pitched && (pitch != null || look != null || strength != null) },
+        "这个音色不能移调，音调、韵律和免夹嗓对它不起作用".takeIf { !now.reach.pitched && (pitch != null || fine != null || look != null || strength != null || prosody != null) },
         "这个音色没有索引文件，音色度和辅音保护对它不起作用".takeIf { !now.reach.indexed && (index != null || protect != null) },
         now.vitality.note.takeIf { now.reach.pitched && now.vitality.strength > 0 && McpFaces.lively(now.vitality) != "active" },
+        "还没在手机上录过自己的音高，rangeScale 和 compressRatio 先不起作用".takeIf { prosody != null && McpFaces.prosody(now.vitality) == "needs_voice_profile" },
+        "移调以后离这个音色的音域太远，rangeScale 和 compressRatio 没有生效；先对准 pitch，或者写上 targetRefHz".takeIf { prosody != null && McpFaces.prosody(now.vitality) == "pitch_too_far" },
+        IDLE_TARGET.takeIf { prosody != null && idle(now.tuning) },
     )
 
     fun say(before: PhoneNow): String = listOfNotNull(
         look?.let { if (it == McpFaces.OFF) "关免夹嗓" else "免夹嗓 ${McpFaces.vitalities.getValue(it).title}" }, strength?.let { "起伏强度 ${before.tuning.vitality ?: 0} → $it" },
-        pitch?.let { "音调 ${signed(before.tuning.pitch ?: 0)} → ${signed(it)}" }, formant?.let { "共振峰 ${number(before.tuning.formant)} → ${number(it)}" },
+        pitch?.takeIf { fine == null }?.let { "音调 ${signed(before.tuning.pitch ?: 0)} → ${signed(it)}" }, formant?.let { "共振峰 ${number(before.tuning.formant)} → ${number(it)}" },
         index?.let { "音色度 ${number(before.tuning.index)} → ${number(it)}" }, protect?.let { "辅音保护 ${number(before.tuning.protect)} → ${number(it)}" },
-        rms?.let { "音量比 ${number(before.tuning.rms)} → ${number(it)}" },
+        rms?.let { "音量比 ${number(before.tuning.rms)} → ${number(it)}" }, fine?.let { (whole, cents) -> "音调 ${number(before.tuning.tone)} → ${number(whole + cents / 100f)}" },
+        method?.let { "音高算法 ${label(it)}" }, prosody?.let { "韵律 ${VoicePro(prosody = it(before.tuning.pro.prosody)).say().ifEmpty { "回到默认" }}" },
     ).joinToString("，")
+
+    private fun label(it: PitchBy) = it.core?.label ?: if (it == PitchBy.AUTO) "自动" else "跟着设置"
 
     private fun signed(v: Int) = if (v > 0) "+$v" else "$v"
     private fun number(v: Float) = String.format(java.util.Locale.US, "%.2f", v)
 
     companion object {
+        const val IDLE_TARGET = "写了 targetRefHz，但 compressRatio 是 0，还听不出来"
+        fun idle(t: Tuning): Boolean = t.pro.prosody.run { targetHz > 0f && compress == 0f }
+
+        private fun prosody(from: McpArgs): (Prosody) -> Prosody {
+            from.only("rangeScale", "tailLift", "targetRefHz", "compressRatio")
+            if (from.empty) throw from.bad("prosodyPro 里至少写一样")
+            val range = from.number("rangeScale", Prosody.RANGE, 0.01f)
+            val tail = from.number("tailLift", Prosody.TAIL, 0.05f)
+            // 0 是不要目标；写了又不到 70 的收到 70。
+            val target = if (from.zero("targetRefHz")) 0f else from.number("targetRefHz", Prosody.TARGET_HZ, 0.5f)
+            val compress = from.number("compressRatio", Prosody.COMPRESS, 0.01f)
+            return { was -> Prosody(range ?: was.rangeScale, tail ?: was.tailLift, target ?: was.targetHz, compress ?: was.compress) }
+        }
+
         fun of(args: McpArgs): TuningAsk {
             if (args.empty) throw args.bad("至少写一个参数")
             val lively = args.table("vitality")?.only("preset", "strength")
@@ -492,6 +521,8 @@ internal class TuningAsk private constructor(
                 args.whole("pitch", -McpFaces.PITCH..McpFaces.PITCH), args.number("formant", -2f..2f, 0.01f), args.number("indexRate", 0f..1f, 0.01f),
                 args.number("protect", 0f..0.5f, 0.01f), args.number("rmsMix", 0f..1f, 0.01f),
                 lively?.word("preset", listOf(McpFaces.OFF) + McpFaces.vitalities.keys), lively?.whole("strength", 0..100),
+                args.number("pitchFine", -McpFaces.PITCH.toFloat()..McpFaces.PITCH.toFloat(), VoicePro.STEP)?.let(VoicePro::split),
+                args.word("f0Method", McpFaces.pitchBys.keys)?.let(McpFaces.pitchBys::get), args.table("prosodyPro")?.let(::prosody),
             )
         }
     }

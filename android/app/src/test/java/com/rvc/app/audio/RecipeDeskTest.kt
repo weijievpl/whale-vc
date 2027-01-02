@@ -386,6 +386,25 @@ class RecipeDeskTest {
         assertEquals("先选一个音色", none.look.said)
     }
 
+    /** T-236：配方里没有 AI 细调这几样：分享时说写不下，用别人的配方时说会去掉，撤得回来。 */
+    @Test fun whatAiAddedIsNotLostQuietly() {
+        val app = Phone().app(a)
+        val pro = VoicePro(cents = 20, prosody = Prosody(tailLift = 1f))
+        app.turn { it.copy(pro = pro) }
+        app.desk.share()
+        assertNull(app.look.code)
+        assertTrue(app.look.said!!, "写不下" in app.look.said!! && "句尾" in app.look.said!!)
+        app.desk.close()
+        app.desk.paste()
+        app.desk.check(girl)
+        assertEquals(listOf(pro.say(), "没有", "没有"), app.row("AI 细调").let { listOf(it.now, it.wanted, it.next) })
+        app.desk.apply()
+        app.wearsGirl()
+        assertEquals(VoicePro.NONE, app.now().pro)
+        app.desk.undo()
+        assertEquals(pro, app.now().pro)
+    }
+
     @Test fun theUndoExpiresOnlyForItsOwnTurn() {
         val app = Phone().app(a)
         app.use(girl)

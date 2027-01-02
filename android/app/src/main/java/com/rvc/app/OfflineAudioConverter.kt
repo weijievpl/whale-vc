@@ -206,7 +206,7 @@ object OfflineAudioConverter {
                 variant = variant,
                 // T-116 P2-A1：音域映射在开始时冻结，转换途中界面换角色不影响这次转换。
                 roleRange = roleRange,
-            ).with(voice).withPitch(com.rvc.app.nativeengine.F0Choice.plan(prefs, context.filesDir))
+            ).with(voice).withPitch(com.rvc.app.nativeengine.F0Choice.route(prefs, context.filesDir))
             val sourceName = displayName(context, sourceUri)
             val stamp = System.currentTimeMillis()
             val outFile = File(dir, "whale_$stamp.wav")

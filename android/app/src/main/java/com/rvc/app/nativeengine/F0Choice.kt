@@ -7,6 +7,7 @@ package com.rvc.app.nativeengine
 import android.content.SharedPreferences
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 
 /** 识别音高的三种模型。编号（[id]）进了引擎配置、试跑记录和诊断，只能往后加，不能改。 */
 enum class F0Core(val key: String, val label: String, val kind: NativeBaseModels.Kind) {
@@ -19,6 +20,15 @@ enum class F0Core(val key: String, val label: String, val kind: NativeBaseModels
     companion object {
         fun of(id: Int): F0Core = entries[id]
         fun named(key: String?): F0Core? = entries.firstOrNull { it.key.equals(key, ignoreCase = true) }
+    }
+}
+
+/** T-236：一个音色自己用哪个音高算法。[INHERIT] = 跟着设置走，[AUTO] = 不管设置里点了谁，按手机给默认。 */
+enum class PitchBy(val key: String, val core: F0Core? = null) {
+    INHERIT("inherit"), AUTO("auto"), RMVPE(F0Core.RMVPE.key, F0Core.RMVPE), FCPE(F0Core.FCPE.key, F0Core.FCPE), ASTRAF0(F0Core.ASTRA.key, F0Core.ASTRA);
+
+    companion object {
+        fun named(key: String?): PitchBy? = entries.firstOrNull { it.key == key }
     }
 }
 
@@ -110,12 +120,40 @@ internal object F0Choice {
     fun onHand(filesDir: File, store: NativeModelStore = NativeModelStore()): Set<F0Core> =
         F0Core.entries.filterTo(LinkedHashSet()) { store.resolve(it, filesDir) != null }
 
-    fun plan(prefs: SharedPreferences, ready: Set<F0Core>): F0Plan =
-        plan(requested(prefs), bigCores, ready, prefs.getBoolean(KEY_ASTRA_FIRST, false))
+    /** 音色自己点了名的听它的，没有就听设置里的。 */
+    fun asked(prefs: SharedPreferences, by: PitchBy): F0Core? = if (by == PitchBy.INHERIT) requested(prefs) else by.core
+
+    fun plan(prefs: SharedPreferences, ready: Set<F0Core>, by: PitchBy = PitchBy.INHERIT): F0Plan =
+        plan(asked(prefs, by), bigCores, ready, prefs.getBoolean(KEY_ASTRA_FIRST, false))
 
     /** 要翻文件，别在主线程上调。 */
     fun plan(prefs: SharedPreferences, filesDir: File, store: NativeModelStore = NativeModelStore()): F0Plan =
         plan(prefs, onHand(filesDir, store))
+
+    /** T-236：给每个音色各算各的；每叫一次都重新翻一遍文件，别在主线程和实时线程上叫。 */
+    fun route(prefs: SharedPreferences, filesDir: File): (PitchBy) -> F0Plan = { by -> plan(prefs, onHand(filesDir), by) }
+}
+
+/**
+ * T-236：出声的音色换了、或者 AI 给它点了别的算法，什么时候去换、换成谁（纯 JVM）。
+ * 只有「点的」变了才动：跟不上时自动换下来的，不会因为别的参数动了一下又换回去。
+ */
+internal class PitchSteer(first: PitchBy, plan: F0Plan?) {
+    private val asked = AtomicReference(first)
+
+    /** 现在照哪份计划来。 */
+    @Volatile var plan: F0Plan? = plan
+        private set
+
+    /** 出声的音色现在点的是 [by]；和上次不一样返回 true，该去换了。 */
+    fun asks(by: PitchBy?): Boolean = by != null && asked.getAndSet(by) != by
+
+    /** 该换成谁，null = 不用动。要翻文件，在后台叫；排队时又换过的，照最后一次的来。 */
+    fun next(route: (PitchBy) -> F0Plan, broken: Set<F0Core>, now: F0Core): F0Core? {
+        val fresh = route(asked.get())
+        plan = fresh
+        return fresh.candidates.firstOrNull { it !in broken }?.takeIf { it != now }
+    }
 }
 
 /**

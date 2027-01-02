@@ -29,6 +29,7 @@ object VitalityCurve {
  *
  * 以说话人自己的音高中位为中心，偏离多少就放大 [gain] 倍，然后只收一次软膝：中间一大段是直线，
  * 靠近边界才柔和地弯下来，渐近边界、永不越过。放大之后就是最终的移调后音高，C2 的压缩系数不再乘上去。
+ * T-236：[Prosody] 的起伏倍数和收拢也并进这一条直线：倍数乘在一起，收拢是整条线朝目标压过去。
  * 这里定的是该到哪里；音高猛跳时怎么走过去由 VitalityShaper 管，那一两帧可以比边界多出不到半个半音。
  */
 class VitalityPlan private constructor(
@@ -73,27 +74,30 @@ class VitalityPlan private constructor(
 
         fun semitones(hz: Float): Double = 12.0 * log2(hz.toDouble())
 
-        fun check(strength: Int, shift: Float, speakerHz: Float?, range: PitchRangeMapper.Config?): Verdict = when {
-            strength <= 0 -> Verdict.OFF
+        fun check(strength: Int, shift: Float, speakerHz: Float?, range: PitchRangeMapper.Config?, prosody: Prosody = Prosody.PLAIN): Verdict = when {
+            strength <= 0 && !prosody.shapes -> Verdict.OFF
             speakerHz == null || speakerHz !in 50f..1_000f -> Verdict.NO_PROFILE
-            of(strength, shift, speakerHz, range) == null -> Verdict.MISALIGNED
+            of(strength, shift, speakerHz, range, prosody) == null -> Verdict.MISALIGNED
             else -> Verdict.READY
         }
 
         /** 算不了（没开、没有声纹、没对准）返回 null，照原来的走，绝不替用户改移调。 */
-        fun of(strength: Int, shift: Float, speakerHz: Float?, range: PitchRangeMapper.Config?): VitalityPlan? {
-            if (strength <= 0 || !shift.isFinite() || speakerHz == null || speakerHz !in 50f..1_000f) return null
+        fun of(strength: Int, shift: Float, speakerHz: Float?, range: PitchRangeMapper.Config?, prosody: Prosody = Prosody.PLAIN): VitalityPlan? {
+            if (strength <= 0 && !prosody.shapes || !shift.isFinite() || speakerHz == null || speakerHz !in 50f..1_000f) return null
             val zone = range?.takeIf { it.isValid() }
             val half = zone?.comfortHalfSt ?: HALF_WIDTH_ST
             val knee = (zone?.kneeSt ?: KNEE_ST).toDouble()
             val center = semitones(speakerHz)
-            val landed = center + shift
-            val role = zone?.let { semitones(it.roleCenterHz) } ?: landed
-            val far = abs(role - landed) > NEAR_ST
+            val shifted = center + shift
+            // 点了名的目标是用户要去的地方，不拿音色的中心拦它。
+            val goal = if (prosody.targetHz > 0f && prosody.compress > 0f) semitones(prosody.targetHz) else null
+            val role = goal ?: zone?.let { semitones(it.roleCenterHz) } ?: shifted
+            val landed = shifted + prosody.compress * (role - shifted)
+            val far = goal == null && abs(role - landed) > NEAR_ST
             val low = max(semitones(FLOOR_HZ), (if (far) role else min(role, landed)) - half)
             val high = min(semitones(CEILING_HZ), (if (far) role else max(role, landed)) + half)
             if (high - low <= 2 * knee || landed !in low + knee..high - knee) return null
-            return VitalityPlan(VitalityCurve.gain(strength), shift, center, landed, low, high, knee)
+            return VitalityPlan(VitalityCurve.gain(strength) * prosody.rangeScale * (1f - prosody.compress), shift, center, landed, low, high, knee)
         }
     }
 }

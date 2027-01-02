@@ -8,6 +8,7 @@ import com.rvc.app.EchidnaRack
 import com.rvc.app.EchidnaRackPresets
 import com.rvc.app.EngineMode
 import com.rvc.app.HearingRoute
+import com.rvc.app.audio.Prosody
 import com.rvc.app.audio.RecipeFit
 import com.rvc.app.audio.Tuning
 import com.rvc.app.audio.VitalityLook
@@ -15,6 +16,7 @@ import com.rvc.app.audio.VitalityPlan
 import com.rvc.app.audio.VitalityPreset
 import com.rvc.app.nativeengine.F0Core
 import com.rvc.app.nativeengine.LiveVoiceParams
+import com.rvc.app.nativeengine.PitchBy
 import com.rvc.app.nativeengine.VoiceParamDefaults
 import com.rvc.app.rack.AirTouch
 import com.rvc.app.rack.BandShape
@@ -40,6 +42,7 @@ internal object McpFaces {
     val scenes: Map<String, EchidnaRackPresets.Preset> = EchidnaRackPresets.all
         .filter { it.id != EchidnaRackPresets.Id.BYPASS && it.id != EchidnaRackPresets.Id.CLEAR }.associateBy { it.id.name.lowercase() }
     val cores: Map<String, F0Core> = F0Core.entries.associateBy { it.key }
+    val pitchBys: Map<String, PitchBy> = PitchBy.entries.associateBy { it.key }
     val shapes: Map<String, BandShape> = BandShape.entries.associateBy { it.key }
 
     fun engine(mode: EngineMode): String = when (mode) {
@@ -61,23 +64,37 @@ internal object McpFaces {
 
     /** 存着的数可能比能调的范围还大，报的是引擎真正用的。 */
     fun tuning(t: Tuning, lively: VitalityLook): Map<String, Any?> {
-        val used = LiveVoiceParams.clamped((t.pitch ?: 0).toFloat(), t.index, t.rms, t.protect, t.formant, t.vitality ?: 0, t.formantExact)
+        val used = LiveVoiceParams.clamped(t.tone, t.index, t.rms, t.protect, t.formant, t.vitality ?: 0, t.formantExact, t.pro.prosody, t.pro.pitchBy)
+        val prosody = used.prosody
         return linkedMapOf(
-            "pitch" to used.pitchShift.toInt(), "formant" to hundredths(used.formantShift), "indexRate" to hundredths(used.indexRate),
+            "pitch" to (t.pitch ?: 0).coerceIn(-PITCH, PITCH), "pitchFine" to hundredths(used.pitchShift), "formant" to hundredths(used.formantShift), "indexRate" to hundredths(used.indexRate),
             "protect" to hundredths(used.protect), "rmsMix" to hundredths(used.rmsMix),
             "vitality" to linkedMapOf<String, Any?>("preset" to (if (used.vitality == 0) OFF else lively.preset?.name?.lowercase()), "strength" to used.vitality),
+            "f0Method" to used.pitchBy.key,
+            "prosodyPro" to linkedMapOf(
+                "rangeScale" to hundredths(prosody.rangeScale), "tailLift" to hundredths(prosody.tailLift),
+                "targetRefHz" to hundredths(prosody.targetHz), "compressRatio" to hundredths(prosody.compress),
+            ),
         )
     }
 
     /** 活力现在有没有起作用。 */
-    fun lively(look: VitalityLook): String = when {
-        !look.pitched -> "this_voice_has_no_pitch"
-        else -> when (look.verdict) {
-            VitalityPlan.Verdict.OFF -> OFF
-            VitalityPlan.Verdict.NO_PROFILE -> "needs_voice_profile"
-            VitalityPlan.Verdict.MISALIGNED -> "pitch_too_far"
-            VitalityPlan.Verdict.READY -> "active"
-        }
+    fun lively(look: VitalityLook): String = if (look.pitched) works(look.verdict) else FLAT
+
+    /** T-236：韵律的几根细杆有没有起作用。句尾那一根不用知道说话人多高。 */
+    fun prosody(look: VitalityLook): String = when {
+        !look.pro.prosody.shapes && look.pro.prosody.tailLift == 0f -> OFF
+        !look.pitched -> FLAT
+        !look.pro.prosody.shapes -> works(VitalityPlan.Verdict.READY)
+        else -> works(look.proVerdict)
+    }
+
+    private const val FLAT = "this_voice_has_no_pitch"
+    private fun works(it: VitalityPlan.Verdict): String = when (it) {
+        VitalityPlan.Verdict.OFF -> OFF
+        VitalityPlan.Verdict.NO_PROFILE -> "needs_voice_profile"
+        VitalityPlan.Verdict.MISALIGNED -> "pitch_too_far"
+        VitalityPlan.Verdict.READY -> "active"
     }
 
     fun rack(live: EchidnaRack.Params): Map<String, Any?> {
@@ -117,6 +134,7 @@ internal object McpFaces {
         "streamEar" to linkedMapOf("on" to (now.ear == com.rvc.app.nativeengine.StreamEarMode.LIVE), "ready" to now.earReady),
         "tuning" to tuning(now.tuning, now.vitality),
         "vitalityState" to lively(now.vitality),
+        "prosodyState" to prosody(now.vitality),
         "rackName" to rackName(now.tuning.rack),
         "rack" to rack(now.tuning.rack),
         "phone" to linkedMapOf("appOnScreen" to now.inFront, "microphoneAllowed" to now.microphone),
@@ -129,7 +147,8 @@ internal object McpFaces {
     fun RackKnob.field(about: String = ""): Map<String, Any?> = McpSchema.number(range, listOf(label, unit.trim(), about).filter(String::isNotEmpty).joinToString("，"))
 
     val tuningFields: Array<Pair<String, Map<String, Any?>>> = arrayOf(
-        "pitch" to McpSchema.whole(-PITCH..PITCH, "音调，半音。男声变女声常用 +8 到 +16"),
+        "pitch" to McpSchema.whole(-PITCH..PITCH, "音调，半音。男声变女声常用 +8 到 +16。只写它，微调的零头就归零"),
+        "pitchFine" to McpSchema.number(-VoiceParamDefaults.PITCH_LIMIT..VoiceParamDefaults.PITCH_LIMIT, "同一个音调，细到 0.05 半音，比如 11.35。写了它就听它的，pitch 不用写"),
         "formant" to McpSchema.number(-VoiceParamDefaults.FORMANT_LIMIT..VoiceParamDefaults.FORMANT_LIMIT, "共振峰，半音，精确到 0.01。正数声道更细、更年轻"),
         "indexRate" to McpSchema.number(0f..1f, "音色度：多大程度往目标音色靠，没有索引文件的音色不起作用"),
         "protect" to McpSchema.number(0f..0.5f, "辅音保护：越小保护越强，0.5 是关"),
@@ -137,7 +156,15 @@ internal object McpFaces {
         "vitality" to McpSchema.table(
             "preset" to McpSchema.word(listOf(OFF) + vitalities.keys, "免夹嗓的档位：off 关，sassy 飒爽御姐，girl 活力少女。换档会一起换共振峰和机架，还需要 rack.write"),
             "strength" to McpSchema.whole(0..100, "只改起伏放大的强度。0 是关，关掉时机架也回到套之前，还需要 rack.write"),
-            about = "免夹嗓 · 语调活力。要先在手机上录过自己的音高",
+            about = "免夹嗓 · 语调活力。要先在手机上录过自己的音高。换档或关掉会把 prosodyPro 清回默认",
+        ),
+        "f0Method" to McpSchema.word(pitchBys.keys, "这个音色自己用哪个音高算法：inherit 跟着手机设置，auto 按手机自动选。变声中也能换，声音不停；手机里没有的会用别的顶上"),
+        "prosodyPro" to McpSchema.table(
+            "rangeScale" to McpSchema.number(Prosody.RANGE, "语调起伏乘几倍，1 是原样，小于 1 更平。和 vitality 的放大乘在一起"),
+            "tailLift" to McpSchema.number(Prosody.TAIL, "一句话收尾时抬几个半音，负数是压低，0 是不动"),
+            "targetRefHz" to McpSchema.number(0f..Prosody.TARGET_HZ.endInclusive, "朝哪个音高收拢，Hz，70 到 450；0 是用音色自己的中心。要配 compressRatio 才听得出来"),
+            "compressRatio" to McpSchema.number(Prosody.COMPRESS, "往那个音高收拢多少：0 不收，0.3 左右自然，1 就是一条平线"),
+            about = "比免夹嗓更细的韵律。除了 tailLift，都要先在手机上录过自己的音高",
         ),
     )
 

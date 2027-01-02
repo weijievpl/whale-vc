@@ -53,7 +53,7 @@ internal class FittingEngine(context: Context, core: RvcCore, outfit: Outfit, pa
         },
         purpose = GeneratorPurpose.OFFLINE,
         roleRange = outfit.range,
-    ).with(params).withPitch(F0Choice.plan(prefs, context.filesDir))
+    ).with(params).withPitch(F0Choice.route(prefs, context.filesDir))
 
     private val postRack = EchidnaRack.createDetached(FittingPolicy.RATE, outfit.rack.toPostJson(), EchidnaRack.POST_MAX_FRAMES)
 
