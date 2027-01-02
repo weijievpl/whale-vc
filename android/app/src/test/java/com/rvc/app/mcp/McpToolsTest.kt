@@ -172,6 +172,21 @@ class McpToolsTest {
         desk.before = { grant = grant.copy(open = false) }
         assertEquals(McpNo.CLOSED, refused("wv_rack_apply", """{"master":true}""").code)
         assertEquals(emptyList<String>(), phone.did)
+        grant = grant.copy(open = true)
+        desk.before = { grant = grant.copy(epoch = "e3", scopes = emptySet()) }
+        assertEquals("看状态排队时被收回权限，也不给看", McpNo.CLOSED, refused("wv_status").code)
+    }
+
+    /** 免夹嗓换档会带着机架一起换，关掉时机架也会回去：没给机架那一项就不换。只拖强度不动机架。 */
+    @Test fun aPresetThatMovesTheRackNeedsTheRackRightToo() {
+        grant = grant.copy(scopes = setOf(McpScope.VOICE))
+        for (asked in listOf("""{"vitality":{"preset":"girl"}}""", """{"vitality":{"preset":"off"},"pitch":3}""", """{"vitality":{"strength":0}}""")) {
+            val no = refused("wv_tuning_set", asked)
+            assertEquals(asked, listOf(McpNo.DENIED, "rack.write"), listOf(no.code, no.more["scope"]))
+        }
+        assertEquals(emptyList<String>(), phone.did)
+        call("wv_tuning_set", """{"vitality":{"strength":40}}""")
+        assertEquals(40, phone.tuning.vitality)
     }
 
     @Test fun startingComesLastAndOnlyWhenTheRestWorked() {

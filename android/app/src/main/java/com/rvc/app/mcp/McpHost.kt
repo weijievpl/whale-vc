@@ -29,7 +29,7 @@ internal data class McpLook(
 )
 
 /**
- * 「AI 连接」的开和关、给什么权限、配对码（不碰界面，偏好和钥匙库都从外面给）。除了 [granted] 都会等锁、读写文件，别在主线程上叫。
+ * 「AI 连接」的开和关、给什么权限、配对码（不碰界面，偏好和钥匙库都从外面给）。除了 [shut] 都会等锁、读写文件，别在主线程上叫。
  * 开着没有从不记下来：关掉应用再打开，它是关着的。
  */
 internal class McpHost(private val prefs: SharedPreferences, private val vault: McpVault, private val desk: McpDesk, val log: McpLog = McpLog(), private val random: SecureRandom = SecureRandom()) {
@@ -41,8 +41,8 @@ internal class McpHost(private val prefs: SharedPreferences, private val vault: 
     )
     val look: StateFlow<McpLook> = state.asStateFlow()
 
-    /** 处理请求的线程随时在看，不等锁。 */
-    @Volatile private var granted = McpGrant(open = false, epoch = "", scopes = state.value.scopes)
+    /** 开着的那扇门给出去的权限。 */
+    @Volatile private var pass: McpPass? = null
     private var server: McpServer? = null
     private var key: McpKey? = null
 
@@ -52,8 +52,9 @@ internal class McpHost(private val prefs: SharedPreferences, private val vault: 
         if (server != null) return true
         val now = state.value
         val lock = key()
-        granted = McpGrant(open = true, epoch = stamp(), scopes = now.scopes)
-        val next = McpServer(now.reach, lock, McpProtocol(desk, { granted }, McpPace(BURST, PER_SECOND) { System.nanoTime() / 1_000_000 }, log), log)
+        val mine = McpPass(now.scopes) { stamp() }
+        val next = McpServer(now.reach, lock, McpProtocol(desk, mine::grant, McpPace(BURST, PER_SECOND) { System.nanoTime() / 1_000_000 }, log, mine::cut), log)
+        pass = mine
         return try {
             next.open(now.port)
             server = next
@@ -61,7 +62,7 @@ internal class McpHost(private val prefs: SharedPreferences, private val vault: 
             state.value = state.value.copy(on = true, trouble = null)
             true
         } catch (_: IOException) {
-            granted = granted.copy(open = false)
+            shut()
             state.value = state.value.copy(on = false, trouble = "${now.port} 这个端口被别的应用占着，换一个再开")
             false
         }
@@ -70,10 +71,15 @@ internal class McpHost(private val prefs: SharedPreferences, private val vault: 
     /** 关门：正在说的断开，排着队还没做的作废。 */
     @Synchronized
     fun close() {
-        granted = granted.copy(open = false, epoch = stamp())
+        shut()
         server?.close()
         server = null
         state.value = state.value.copy(on = false)
+    }
+
+    /** 当场什么都不再答应，门随后再关。不等锁，主线程也能叫。 */
+    fun shut() {
+        pass?.shut()
     }
 
     @Synchronized
@@ -102,7 +108,7 @@ internal class McpHost(private val prefs: SharedPreferences, private val vault: 
         val next = McpScope.entries.filterTo(LinkedHashSet()) { if (it == scope) on else it in state.value.scopes }
         prefs.edit().putString(KEY_SCOPES, next.joinToString(",") { it.key }).apply()
         state.value = state.value.copy(scopes = next)
-        granted = granted.copy(epoch = stamp(), scopes = next)
+        pass?.allow(next)
     }
 
     /** 换一个新的配对码，旧的当场作废。 */

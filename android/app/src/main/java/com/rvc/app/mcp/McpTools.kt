@@ -26,19 +26,55 @@ import com.rvc.app.rack.PostRackUnfit
 import com.rvc.app.rack.RackKnob
 import com.rvc.app.rack.RackKnobs
 import com.rvc.app.rack.RackPreset
+import java.util.concurrent.atomic.AtomicReference
 
 /** 这一刻给了对方什么。[epoch] 一变，之前排着队的都作废。 */
 internal data class McpGrant(val open: Boolean, val epoch: String, val scopes: Set<McpScope>)
 
-/** 一次调用。要改东西的都从 [write] 走：轮到它的那一刻再看一遍还准不准，排队时用户按了停就不做了。 */
-internal class McpCall(val desk: McpDesk, val args: McpArgs, private val first: McpGrant, private val grant: () -> McpGrant) {
+/**
+ * 一扇门给出去的权限，开一次门一份（纯 JVM）。关了就一直是关着的：旧门里还没说完的请求，拿不到新门的权限。
+ * 哪条线程都能叫，不等锁。
+ */
+internal class McpPass(scopes: Set<McpScope>, private val stamp: () -> String) {
+    private val now = AtomicReference(McpGrant(open = true, epoch = stamp(), scopes = scopes))
+    fun grant(): McpGrant = now.get()
+
+    /** 排着队还没做的都作废；之后再来的照做。 */
+    fun cut() {
+        now.updateAndGet { it.copy(epoch = stamp()) }
+    }
+
+    fun allow(scopes: Set<McpScope>) {
+        now.updateAndGet { it.copy(epoch = stamp(), scopes = scopes) }
+    }
+
+    fun shut() {
+        now.updateAndGet { it.copy(open = false, epoch = stamp()) }
+    }
+}
+
+/**
+ * 一次调用。要改东西的都从 [write] 走：轮到它的那一刻再看一遍还准不准，排队时用户按了停就不做了；看状态也一样。
+ * [cut] 让排着队的都作废，急停用。
+ */
+internal class McpCall(val desk: McpDesk, val args: McpArgs, private val first: McpGrant, val cut: () -> Unit = {}, private val grant: () -> McpGrant) {
     val scopes: Set<McpScope> get() = first.scopes
 
     fun need(scope: McpScope) {
         if (scope !in first.scopes) throw denied(scope)
     }
 
-    fun now(): PhoneNow = desk.onMain { it.now() }
+    fun now(): PhoneNow = desk.onMain { phone ->
+        still()
+        phone.now()
+    }
+
+    /** 动手之前再看一眼还准不准。返回这次连接的编号。 */
+    fun still(): String {
+        val now = grant()
+        if (!now.open || now.epoch != first.epoch) throw McpNo(McpNo.CLOSED, "手机上已经停下、断开或者改过权限了，这一步没有做")
+        return now.epoch
+    }
 
     /** 这一刻的权限和编号；做完一件事以后再看一眼用。 */
     fun grantNow(): McpGrant = grant()
@@ -46,8 +82,7 @@ internal class McpCall(val desk: McpDesk, val args: McpArgs, private val first: 
     fun <T> write(scope: McpScope, work: (McpPhone) -> T): T {
         need(scope)
         return desk.onMain { phone ->
-            val now = grant()
-            if (!now.open || now.epoch != first.epoch) throw McpNo(McpNo.CLOSED, "手机上已经断开或者改过权限了，这一步没有做")
+            still()
             work(phone)
         }
     }
@@ -99,7 +134,7 @@ internal object McpTools {
         "wv_status", "看状态", "现在用的音色、变声开没开、耳返、音高算法、全部人声参数和机架。改东西之前先看一眼",
         setOf(McpScope.STATUS), reads = true,
         output = given(
-            "epoch" to plain("string", "这次连接的编号。断开、重置配对码、改权限以后会变"), "voice" to maybe("object", "现在的音色"),
+            "epoch" to plain("string", "这次连接的编号。急停、断开、重置配对码、改权限以后会变"), "voice" to maybe("object", "现在的音色"),
             "engine" to plain("object", "state：off、starting、running、stopping、failed"), "tuning" to tuned, "rack" to racked,
             need = listOf("epoch", "voice", "engine", "tuning", "rack"),
         ),
@@ -232,6 +267,7 @@ internal object McpTools {
     ) { call ->
         val args = call.args.only(*McpFaces.tuningFields.map { it.first }.toTypedArray())
         val change = TuningAsk.of(args)
+        if (change.movesRack) call.need(McpScope.RACK)
         val (before, after) = call.write(McpScope.VOICE) { phone ->
             val was = phone.now()
             if (was.voice == null) throw McpNo(McpNo.MISSING, "还没选音色，先用 wv_voice_select 选一个")
@@ -312,6 +348,8 @@ internal object McpTools {
         output = given("silent" to plain("boolean", "声音已经停了"), "sending" to plain("boolean", "还在送往别的应用"), "earback" to plain("boolean", "耳返还开着"), need = listOf("silent", "sending", "earback")),
         input = { table() },
     ) { call ->
+        // 先作废排着队的，再停：不然刚停下，排在后面的「开始变声」又把它打开了。
+        call.cut()
         val now = call.desk.halt()
         McpDone(
             linkedMapOf("silent" to now.silent, "sending" to now.sending, "earback" to now.earback, "note" to haltNote(now)),
@@ -358,6 +396,9 @@ internal class TuningAsk private constructor(
     private val pitch: Int?, private val formant: Float?, private val index: Float?, private val protect: Float?, private val rms: Float?,
     private val look: String?, private val strength: Int?,
 ) {
+    /** 换档会带着机架一起换；关掉时机架也会回到套之前。 */
+    val movesRack: Boolean get() = look != null || strength == 0
+
     /** 先换活力档（它会带着共振峰和机架一起换），再写点名要的数：点了名的算数。 */
     fun on(phone: McpPhone) {
         if (look != null) phone.vitality(McpFaces.vitalities[look])

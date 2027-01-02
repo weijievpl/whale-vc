@@ -12,7 +12,9 @@ import java.util.Base64
  * MCP 的对话规矩（纯 JVM）：一个 POST 一个 JSON-RPC 2.0 请求，当场回一份 JSON，不留会话。
  * 两代写法都认：先 `initialize` 握手的（到 2025-11-25），和每个请求自己带着版本的（2026-07-28 起）。
  */
-internal class McpProtocol(private val desk: McpDesk, private val grant: () -> McpGrant, private val pace: McpPace, private val log: McpLog) {
+internal class McpProtocol(
+    private val desk: McpDesk, private val grant: () -> McpGrant, private val pace: McpPace, private val log: McpLog, private val cut: () -> Unit = {},
+) {
     private class Refuse(val status: Int, val code: Int, message: String, val data: Any? = null) : Exception(message)
 
     fun answer(head: HttpHead, body: ByteArray): HttpAnswer {
@@ -52,18 +54,18 @@ internal class McpProtocol(private val desk: McpDesk, private val grant: () -> M
     /** 这个请求是不是新写法。新写法的请求头和正文要说同一件事，差一个字都不做。 */
     private fun modern(head: HttpHead, method: String, params: Map<*, *>): Boolean {
         if (method == "initialize") return false
-        val meta = params["_meta"] as? Map<*, *>
-        val inBody = meta?.get(VERSION)
+        val meta = params["_meta"] as? Map<*, *> ?: NONE
+        val inBody = meta.get(VERSION)
         val inHead = head.one("MCP-Protocol-Version")
         if (inBody == null && method != "server/discover" && (inHead == null || inHead in LEGACY)) return false
         if (inHead != null && inHead !in LEGACY && inHead != MODERN && (inBody == null || inBody == inHead)) throw unsupported(inHead)
         if (inBody !is String) throw Refuse(400, PARAMS, "_meta 里要写 $VERSION")
         if (inHead != inBody) throw Refuse(400, MISMATCH, "请求头 MCP-Protocol-Version 和正文对不上")
         if (inBody != MODERN) throw unsupported(inBody)
-        if (meta?.get(CAPABILITIES) !is Map<*, *>) throw Refuse(400, PARAMS, "_meta 里要写 $CAPABILITIES")
+        if (meta.get(CAPABILITIES) !is Map<*, *>) throw Refuse(400, PARAMS, "_meta 里要写 $CAPABILITIES")
         if (head.one("Mcp-Method") != method) throw Refuse(400, MISMATCH, "请求头 Mcp-Method 和正文对不上")
         if (method == "tools/call" && plain(head.one("Mcp-Name")) != params["name"]) throw Refuse(400, MISMATCH, "请求头 Mcp-Name 和正文对不上")
-        log.met((meta?.get(CLIENT) as? Map<*, *>)?.get("name") as? String)
+        log.met((meta.get(CLIENT) as? Map<*, *>)?.get("name") as? String)
         return true
     }
 
@@ -104,7 +106,7 @@ internal class McpProtocol(private val desk: McpDesk, private val grant: () -> M
         log.met(null)
         return try {
             if (!tool.seenWith(first.scopes)) throw McpCall.denied(tool.scopes.first())
-            val done = tool.run(McpCall(desk, McpArgs(given), first, grant))
+            val done = tool.run(McpCall(desk, McpArgs(given), first, cut, grant))
             log.add(done.say, McpOutcome.DONE)
             content(done.data, failed = false)
         } catch (no: McpNo) {

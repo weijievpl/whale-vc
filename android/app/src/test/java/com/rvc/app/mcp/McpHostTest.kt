@@ -6,7 +6,9 @@ package com.rvc.app.mcp
 
 import com.rvc.app.ownvoice.Seal
 import com.rvc.app.rack.MemoryPrefs
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -57,8 +59,17 @@ class McpHostTest {
 
     private fun make(with: Seal = seal) = McpHost(prefs, McpVault({ File(folder.root, "box") }, with), desk)
 
+    /** 占住一个本来空着、又允许用的端口。 */
+    private fun taken(): ServerSocket {
+        while (true) {
+            val door = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+            if (McpPort.trouble(door.localPort) == null) return door
+            door.close()
+        }
+    }
+
     /** 挑一个现在空着的端口。 */
-    private fun free(): Int = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+    private fun free(): Int = taken().use { it.localPort }
 
     private fun opened(): McpHost = host.also {
         assertNull(it.port(free()))
@@ -190,7 +201,7 @@ class McpHostTest {
     }
 
     @Test fun aTakenPortIsReportedNotStolen() {
-        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { other ->
+        taken().use { other ->
             assertNull(host.port(other.localPort))
             assertFalse(host.open())
             assertFalse(host.look.value.on)
@@ -221,6 +232,66 @@ class McpHostTest {
         assertFalse("关掉再开也记得", McpScope.VOICE in make().look.value.scopes)
         McpScope.entries.forEach { host.allow(it, false) }
         assertEquals("一样都不给也记得住，不会变回默认", emptySet<McpScope>(), make().look.value.scopes)
+    }
+
+    /** 「开始变声」还在排队，这时急停来了：停了就是停了，排着的那件不能又把它打开。之后再叫的照做。 */
+    @Test fun aStartWaitingInLineDiesWithTheStop() {
+        opened()
+        host.allow(McpScope.ENGINE, true)
+        fun tool(name: String, args: String) = send("""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"$name","arguments":$args}}""").text
+        desk.before = { desk.before = {}; assertTrue("silent" in tool(McpTools.STOP, "{}")) }
+        assertTrue("disconnected" in tool("wv_engine_control", """{"running":true}"""))
+        assertFalse(desk.phone.live)
+        assertFalse("start" in desk.phone.did)
+        assertFalse("disconnected" in tool("wv_engine_control", """{"running":true}"""))
+        assertTrue(desk.phone.live)
+    }
+
+    /** 关了的门永远是关着的：旧门里的请求哪怕这时才轮到，也用不上新门的权限。 */
+    @Test fun aClosedDoorNeverOpensAgain() {
+        var n = 0
+        val old = McpPass(McpScope.entries.toSet()) { "e${n++}" }
+        val rules = McpProtocol(desk, old::grant, McpPace(9, 1) { 0L }, McpLog(), old::cut)
+        fun ask() = rules.answer(HttpHead("POST", "/mcp", emptyList()), """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"wv_tuning_set","arguments":{"pitch":9}}}""".toByteArray()).text
+        assertFalse("disconnected" in ask())
+        old.shut()
+        old.cut()
+        old.allow(McpScope.entries.toSet())
+        desk.phone.did.clear()
+        assertTrue("disconnected" in ask())
+        assertEquals(emptyList<String>(), desk.phone.did)
+    }
+
+    /** 收了个开头就不收了、也不走：到点挂断，把位置让出来。 */
+    @Test fun whoeverStopsListeningIsHungUpOn() {
+        repeat(20_000) { desk.phone.shelf += PhoneShelfItem(PhoneVoice("v$it", "音色", pitched = true, indexed = true), 40_000, null, null, null) }
+        val key = McpKey.fresh()
+        val log = McpLog()
+        val all = McpGrant(open = true, epoch = "e1", scopes = McpScope.entries.toSet())
+        val server = McpServer(McpReach.LOCAL, key, McpProtocol(desk, { all }, McpPace(9, 1) { 0L }, log), log, sendMs = 300)
+        server.open(0)
+        try {
+            Socket().use { to ->
+                to.receiveBufferSize = 4_096
+                to.connect(InetSocketAddress("127.0.0.1", server.port), 5_000)
+                to.soTimeout = 20_000
+                val ask = """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"wv_catalog"}}"""
+                to.getOutputStream().write("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer ${key.secret}\r\nContent-Type: application/json\r\nContent-Length: ${ask.length}\r\n\r\n$ask".toByteArray())
+                val got = ByteArrayOutputStream()
+                got.write(to.getInputStream().read())
+                Thread.sleep(1_500)
+                try {
+                    to.getInputStream().copyTo(got)
+                } catch (_: IOException) {
+                    // 被挂断时，有的系统报断开，有的只是没有下文。
+                }
+                val (head, body) = got.toString("ISO-8859-1").split("\r\n\r\n", limit = 2)
+                val promised = head.substringAfter("Content-Length: ").substringBefore("\r\n").toInt()
+                assertTrue("说好 $promised，收到 ${body.length}", body.length < promised)
+            }
+        } finally {
+            server.close()
+        }
     }
 
     /** 占着连接不说话的再多，也只占这么多；后来的当场说忙。 */

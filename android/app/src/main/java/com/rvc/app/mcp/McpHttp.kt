@@ -48,7 +48,12 @@ internal class HttpAnswer(
  * 只够这一件事用的 HTTP/1.1（纯 JVM）：一条连接一个请求，读多少、等多久都有上限。
  * 头和正文分开读：口令不对的人，正文一个字节都不收。
  */
-internal class HttpReader(input: InputStream, private val deadlineMs: Long, private val clock: () -> Long) {
+internal class HttpReader(
+    input: InputStream, private val deadlineMs: Long,
+    /** 每次去读之前告诉外面：最多还能等多少毫秒。 */
+    private val limit: (Long) -> Unit = {},
+    private val clock: () -> Long,
+) {
     private val input = input.buffered(4_096)
     private var headBytes = 0
 
@@ -139,12 +144,16 @@ internal class HttpReader(input: InputStream, private val deadlineMs: Long, priv
     }
 
     private inline fun waiting(read: () -> Int): Int {
-        if (clock() > deadlineMs) throw HttpTrouble(408, "等太久了")
-        return try {
+        val left = deadlineMs - clock()
+        if (left <= 0) throw HttpTrouble(408, "等太久了")
+        limit(left)
+        val got = try {
             read()
         } catch (_: SocketTimeoutException) {
             throw HttpTrouble(408, "等太久了")
         }
+        if (clock() > deadlineMs) throw HttpTrouble(408, "等太久了")
+        return got
     }
 
     companion object {

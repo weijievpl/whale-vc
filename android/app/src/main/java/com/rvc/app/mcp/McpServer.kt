@@ -12,6 +12,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.ThreadPoolExecutor
@@ -23,11 +24,16 @@ import java.util.concurrent.TimeUnit
  */
 internal class McpServer(
     private val reach: McpReach, private val key: McpKey, private val protocol: McpProtocol, private val log: McpLog,
+    /** 一份回答最多发这么久。 */
+    private val sendMs: Long = SEND_MS,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     private val door = ServerSocket()
     private val guests: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
     private val hands = ThreadPoolExecutor(0, MOST_AT_ONCE, 20, TimeUnit.SECONDS, SynchronousQueue<Runnable>(), ThreadFactory { work -> thread("whale-mcp", work) })
+
+    /** 对方不收、也不走，写就一直卡着。到点替它挂断，免得位置占满了，连急停都进不来。 */
+    private val timer = ScheduledThreadPoolExecutor(1, ThreadFactory { work -> thread("whale-mcp-timer", work) }).apply { removeOnCancelPolicy = true }
 
     @Volatile private var closed = false
     val port: Int get() = door.localPort
@@ -50,6 +56,7 @@ internal class McpServer(
         runCatching { door.close() }
         guests.forEach { runCatching { it.close() } }
         hands.shutdown()
+        timer.shutdownNow()
     }
 
     private fun welcome() {
@@ -80,14 +87,21 @@ internal class McpServer(
             if (!McpDoor.lets(reach, guest.inetAddress, through(guest))) return
             val out = guest.getOutputStream()
             val answer = try {
-                answer(HttpReader(guest.getInputStream(), clock() + WHOLE_MS, clock)) { HttpWriter.goOn(out) }
+                answer(HttpReader(guest.getInputStream(), clock() + WHOLE_MS, { left -> guest.soTimeout = minOf(left, READ_MS.toLong()).toInt() }, clock)) { HttpWriter.goOn(out) }
             } catch (no: HttpTrouble) {
                 plain(no.status, no.message.orEmpty())
             }
-            HttpWriter.write(out, answer)
+            val bell = timer.schedule(Runnable { runCatching { guest.close() } }, sendMs, TimeUnit.MILLISECONDS)
+            try {
+                HttpWriter.write(out, answer)
+            } finally {
+                bell.cancel(false)
+            }
             goodbye(guest)
         } catch (_: IOException) {
-            // 对方先走了，或者这边关门了。
+            // 对方先走了，或者太久不收。
+        } catch (_: RejectedExecutionException) {
+            // 这边关门了。
         } finally {
             leave(guest)
         }
@@ -143,6 +157,7 @@ internal class McpServer(
         const val MOST_BODY = 64 * 1024
         private const val BACKLOG = 16
         private const val READ_MS = 5_000
+        private const val SEND_MS = 10_000L
         private const val WHOLE_MS = 10_000L
         private const val LINGER_MS = 500
 

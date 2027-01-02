@@ -127,8 +127,8 @@ internal object McpFaces {
         "protect" to McpSchema.number(0f..0.5f, "辅音保护：越小保护越强，0.5 是关"),
         "rmsMix" to McpSchema.number(0f..1f, "音量比：0 跟着你说话的轻重，1 是模型自己的"),
         "vitality" to McpSchema.table(
-            "preset" to McpSchema.word(listOf(OFF) + vitalities.keys, "免夹嗓的档位：off 关，sassy 飒爽御姐，girl 活力少女。换档会一起换共振峰和机架"),
-            "strength" to McpSchema.whole(0..100, "只改起伏放大的强度，0 是关"),
+            "preset" to McpSchema.word(listOf(OFF) + vitalities.keys, "免夹嗓的档位：off 关，sassy 飒爽御姐，girl 活力少女。换档会一起换共振峰和机架，还需要 rack.write"),
+            "strength" to McpSchema.whole(0..100, "只改起伏放大的强度。0 是关，关掉时机架也回到套之前，还需要 rack.write"),
             about = "免夹嗓 · 语调活力。要先在手机上录过自己的音高",
         ),
     )

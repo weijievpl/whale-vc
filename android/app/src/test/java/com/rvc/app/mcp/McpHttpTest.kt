@@ -76,7 +76,15 @@ class McpHttpTest {
             override fun read(): Int = 'A'.code.also { now += 10 }
             override fun read(b: ByteArray, off: Int, len: Int): Int = 1.also { b[off] = read().toByte() }
         }
-        assertEquals(408, assertThrows(HttpTrouble::class.java) { HttpReader(drip, 1_000) { now }.head() }.status)
+        val asked = ArrayList<Long>()
+        assertEquals(408, assertThrows(HttpTrouble::class.java) { HttpReader(drip, 1_000, { asked += it }) { now }.head() }.status)
+        assertEquals("每次只许等剩下的那么久", listOf(1_000L, 10L), listOf(asked.first(), asked.last()))
+        now = 0
+        val late = object : InputStream() {
+            override fun read(): Int = -1
+            override fun read(b: ByteArray, off: Int, len: Int): Int = "GET / HTTP/1.1\r\n\r\n".toByteArray().also { it.copyInto(b, off); now = 1_001 }.size
+        }
+        assertEquals("跨过时限才读到的不算", 408, assertThrows(HttpTrouble::class.java) { HttpReader(late, 1_000) { now }.head() }.status)
         val silent = object : InputStream() {
             override fun read(): Int = throw SocketTimeoutException()
             override fun read(b: ByteArray, off: Int, len: Int): Int = throw SocketTimeoutException()
