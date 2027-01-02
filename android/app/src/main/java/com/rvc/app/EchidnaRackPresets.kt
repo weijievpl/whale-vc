@@ -200,7 +200,7 @@ object EchidnaRackPresets {
             live.reverbOn == p.reverbOn &&
             live.eqHz == p.eqHz && live.eqQ == p.eqQ &&
             live.deesserHz == p.deesserHz && live.deesserMaxCutDb == p.deesserMaxCutDb &&
-            live.compAttackMs == p.compAttackMs && live.compReleaseMs == p.compReleaseMs
+            live.compAttackMs == p.compAttackMs && live.compReleaseMs == p.compReleaseMs && live.pro == p.pro
     }
 
     /** 当前实时参数命中的内置预设；自定义参数返回 null（UI 据此熄灭全部选中态）。 */

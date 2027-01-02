@@ -93,7 +93,7 @@ internal class RecipeFit(val next: Tuning, val rows: List<RecipeRow>, val notes:
         /** 变声后听到的是哪一套。 */
         fun rackName(p: EchidnaRack.Params): String {
             if (!p.masterEnabled) return "关"
-            if (!(p.postHz > 0f || p.eqOn || p.deesserOn || p.compOn || p.reverbOn && p.reverbWetPercent > 0f)) return "不加工"
+            if (!(p.postHz > 0f || p.eqOn || p.deesserOn || p.compOn || p.pro?.exciter != null || p.reverbOn && p.reverbWetPercent > 0f)) return "不加工"
             val preset = RackPreset.matching(p) ?: return CUSTOM
             val air = AirTouch.of(p).takeIf { !preset.matches(p) } ?: return preset.title
             return "${preset.title} + ${air.title}"

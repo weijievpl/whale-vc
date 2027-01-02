@@ -196,7 +196,7 @@ internal class RackStage private constructor(val maxFrames: Int, private val clo
         private const val CLOSE_WAIT_NS = 2_000_000_000L
 
         /** 与 whale_rack_pro.hpp 的 Value 一致。 */
-        internal const val VALUES = 31
+        internal const val VALUES = 37 + 4 * ProLimits.BANDS
 
         /** 建一台。库不在、内存不够都返回 null，由调用方退回旧位置。 */
         fun open(sampleRate: Int, maxFrames: Int, clock: Clock = Clock(System::nanoTime)): RackStage? = runCatching {
@@ -205,6 +205,9 @@ internal class RackStage private constructor(val maxFrames: Int, private val clo
                 stage.takeIf { it.handle != 0L }
             }
         }.getOrNull()
+
+        /** 没用到的那几段也要是合法的数。 */
+        private val SPARE = Band(1_000f, 0f, 1f)
 
         /** 变声后那一级的参数，按 C++ 认的次序排好。 */
         internal fun fill(p: EchidnaRack.Params, out: FloatArray = FloatArray(VALUES)): FloatArray {
@@ -226,6 +229,22 @@ internal class RackStage private constructor(val maxFrames: Int, private val clo
             out[at++] = p.compReleaseMs
             out[at++] = p.compMakeupDb
             out[at++] = p.reverbWetPercent / 100f
+            val air = p.pro?.exciter
+            val bands = p.proBands.orEmpty()
+            out[at++] = p.pro?.kneeDb ?: ProRack.KNEE_DB
+            out[at++] = flag(air != null)
+            (air ?: Exciter()).let {
+                out[at++] = it.hz
+                out[at++] = it.drive / 100f
+                out[at++] = it.mix / 100f
+            }
+            out[at++] = bands.size.toFloat()
+            for (i in 0 until ProLimits.BANDS) (bands.getOrNull(i) ?: SPARE).let {
+                out[at++] = it.hz
+                out[at++] = it.gainDb
+                out[at++] = it.q
+                out[at++] = it.shape.ordinal.toFloat()
+            }
             check(at == VALUES)
             return out
         }

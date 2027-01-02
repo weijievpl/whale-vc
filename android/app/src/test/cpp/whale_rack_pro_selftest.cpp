@@ -121,8 +121,20 @@ constexpr std::array<Preset, 6> kPresets{{
      {7400.0f, -27.0f, 5.0f}, {-18.0f, 1.6f, 18.0f, 190.0f, 0.6f}, 12.0f, {-1.05, 1.19, 1.52}, 1.691, 9645.0, 2.25},
 }};
 
-Values valuesOf(const Preset& p) {
+/** 机架页上没有的那几样，全都停在默认。 */
+Values untouched() {
     Values v{};
+    v[kCompressorKneeDb] = 6.0f;
+    v[kAirHz] = 6000.0f;
+    for (std::size_t band = 0; band < whale_dsp::kMaxProBands; ++band) {
+        v[kProBands + 4 * band] = 1000.0f;
+        v[kProBands + 4 * band + 2] = 1.0f;
+    }
+    return v;
+}
+
+Values valuesOf(const Preset& p) {
+    Values v = untouched();
     v[kEnabled] = 1.0f;
     v[kHighpassOn] = p.highpassHz > 0.0f ? 1.0f : 0.0f;
     v[kHighpassHz] = p.highpassHz > 0.0f ? p.highpassHz : 80.0f;
@@ -142,12 +154,41 @@ Values valuesOf(const Preset& p) {
     return v;
 }
 
+using ProBand = std::array<float, 4>;  // 频率、增益、Q、样子（0 峰、1 低搁架、2 高搁架）
+
+Values with(Values v, const std::vector<ProBand>& bands) {
+    v[kEqualizerOn] = 1.0f;
+    v[kProCount] = static_cast<float>(bands.size());
+    for (std::size_t band = 0; band < bands.size(); ++band)
+        for (std::size_t k = 0; k < 4; ++k) v[kProBands + 4 * band + k] = bands[band][k];
+    return v;
+}
+
+Values withAir(Values v, float hz, float drive, float mix) {
+    v[kAirOn] = 1.0f;
+    v[kAirHz] = hz;
+    v[kAirDrive] = drive;
+    v[kAirMix] = mix;
+    return v;
+}
+
 /** 什么都不做、只是开着的一份。 */
 Values plain() {
     Values v = valuesOf(kPresets[0]);
     v[kHighpassOn] = v[kEqualizerOn] = v[kDeesserOn] = v[kCompressorOn] = v[kSpaceOn] = 0.0f;
     v[kSpaceWet] = 0.12f;
     return v;
+}
+
+/** 十段均衡、空气感、软拐点全用上，别的照「近讲」。 */
+Values professional() {
+    Values v = valuesOf(kPresets[1]);
+    v[kCompressorKneeDb] = 11.0f;
+    return withAir(with(v, {{{90.0f, 2.5f, 0.7f, 1.0f}}, {{180.0f, -3.0f, 2.0f, 0.0f}}, {{320.0f, -2.0f, 1.4f, 0.0f}},
+                            {{700.0f, 1.0f, 1.0f, 0.0f}}, {{1400.0f, -1.5f, 3.0f, 0.0f}}, {{2600.0f, 3.0f, 1.2f, 0.0f}},
+                            {{4200.0f, -4.0f, 6.0f, 0.0f}}, {{6400.0f, 2.0f, 1.0f, 0.0f}}, {{9000.0f, 1.5f, 0.9f, 0.0f}},
+                            {{12000.0f, 4.0f, 0.7f, 2.0f}}}),
+                   5200.0f, 0.45f, 0.3f);
 }
 
 Program programOf(const Values& v, std::int32_t revision = 1, std::int64_t applyAt = -1) {
@@ -248,6 +289,30 @@ struct Section {
         return s;
     }
 
+    static Section lowShelf(double hz, double db, double q) {
+        const double A = std::pow(10.0, db / 40.0), w = 2.0 * kPi * hz / kRate, c = std::cos(w), r = std::sqrt(A) * std::sin(w) / q;
+        const double a0 = (A + 1.0) + (A - 1.0) * c + r;
+        Section s;
+        s.b0 = A * ((A + 1.0) - (A - 1.0) * c + r) / a0;
+        s.b1 = 2.0 * A * ((A - 1.0) - (A + 1.0) * c) / a0;
+        s.b2 = A * ((A + 1.0) - (A - 1.0) * c - r) / a0;
+        s.a1 = -2.0 * ((A - 1.0) + (A + 1.0) * c) / a0;
+        s.a2 = ((A + 1.0) + (A - 1.0) * c - r) / a0;
+        return s;
+    }
+
+    static Section highShelf(double hz, double db, double q) {
+        const double A = std::pow(10.0, db / 40.0), w = 2.0 * kPi * hz / kRate, c = std::cos(w), r = std::sqrt(A) * std::sin(w) / q;
+        const double a0 = (A + 1.0) - (A - 1.0) * c + r;
+        Section s;
+        s.b0 = A * ((A + 1.0) + (A - 1.0) * c + r) / a0;
+        s.b1 = -2.0 * A * ((A - 1.0) + (A + 1.0) * c) / a0;
+        s.b2 = A * ((A + 1.0) + (A - 1.0) * c - r) / a0;
+        s.a1 = 2.0 * ((A - 1.0) - (A + 1.0) * c) / a0;
+        s.a2 = ((A + 1.0) - (A - 1.0) * c - r) / a0;
+        return s;
+    }
+
     static Section firstOrder(double hz) {
         const double k = std::tan(kPi * hz / kRate);
         Section s;
@@ -258,15 +323,79 @@ struct Section {
     }
 };
 
+/** 半带滤波照定义写：96 kHz 上一个样本一个样本地走，不拆成两路。 */
+class HalfBand {
+public:
+    double step(double x) {
+        double even = x, odd = last_;
+        last_ = x;
+        for (std::size_t i = 0; i < 6; ++i) (i % 2 == 0 ? even : odd) = stages_[i].step(kCoefficients[i], i % 2 == 0 ? even : odd);
+        return 0.5 * (even + odd);
+    }
+
+private:
+    /** (c + z⁻²) / (1 + c z⁻²) */
+    struct Stage {
+        std::array<double, 2> in{}, out{};
+        double step(double c, double x) {
+            const double y = c * (x - out[1]) + in[1];
+            in = {{x, in[0]}};
+            out = {{y, out[0]}};
+            return y;
+        }
+    };
+    static constexpr std::array<double, 6> kCoefficients{{0.0682040760, 0.2402703580, 0.4486762359, 0.6411223671, 0.7999975637, 0.9344822355}};
+    std::array<Stage, 6> stages_{};
+    double last_ = 0.0;
+};
+
+/** 空气感照定义写：取高处 → 隔一个补零升到 96 kHz → 弯 → 滤 → 隔一个取一个 → 再取一次高处。 */
+class Air {
+public:
+    Air(double hz, double drive, double mix) : split_(Section::highpass(hz)), clean_(split_), push_(30.0 * drive), mix_(mix) {}
+
+    double added(double x) {
+        const double band = split_.step(x);
+        down_.step(bent(up_.step(2.0 * band)));
+        return mix_ * (band + clean_.step(down_.step(bent(up_.step(0.0)))));
+    }
+
+private:
+    double bent(double x) const {
+        const double s = push_ * x / std::hypot(1.0, push_ * x);
+        return 0.1 * s * s + 0.05 * s * s * s;
+    }
+
+    Section split_, clean_;
+    HalfBand up_, down_;
+    double push_, mix_;
+};
+
 class Model {
 public:
-    explicit Model(const Values& v) : v_(v) {
+    explicit Model(const Values& v) : v_(v), air_(at(kAirHz), at(kAirDrive), at(kAirMix)) {
         if (on(kHighpassOn)) chain_.push_back(Section::highpass(at(kHighpassHz)));
         double boost = 0.0;
-        for (std::size_t band = 0; on(kEqualizerOn) && band < 5; ++band) {
+        const auto pro = static_cast<std::size_t>(v[kProCount]);
+        for (std::size_t band = 0; on(kEqualizerOn) && pro == 0 && band < 5; ++band) {
             const double db = static_cast<double>(v[kBands + 3 * band + 1]);
             chain_.push_back(Section::peaking(static_cast<double>(v[kBands + 3 * band]), db, static_cast<double>(v[kBands + 3 * band + 2])));
             boost += std::max(0.0, db);
+        }
+        if (on(kEqualizerOn) && pro > 0) {
+            std::vector<Section> bands;
+            for (std::size_t band = 0; band < pro; ++band) {
+                const float* const b = v.data() + kProBands + 4 * band;
+                const double hz = static_cast<double>(b[0]), db = static_cast<double>(b[1]), q = static_cast<double>(b[2]);
+                bands.push_back(b[3] == 0.0f ? Section::peaking(hz, db, q) : b[3] == 1.0f ? Section::lowShelf(hz, db, q) : Section::highShelf(hz, db, q));
+            }
+            // 一个赫兹一个赫兹地找最高的地方。
+            for (double hz = 20.0; hz <= 20000.0; hz += 1.0) {
+                double total = 0.0;
+                for (const Section& s : bands) total += s.gainDb(hz);
+                boost = std::max(boost, total);
+            }
+            chain_.insert(chain_.end(), bands.begin(), bands.end());
         }
         if (on(kCompressorOn)) boost += std::max(0.0, at(kCompressorMakeupDb));
         trim_ = amplitude(-std::max(0.0, boost - 6.0));
@@ -304,11 +433,13 @@ public:
             const double release = at(kCompressorReleaseMs), level = std::fabs(x);
             loudness_ = level >= loudness_ ? level : level + ease(release) * (loudness_ - level);
             const double over = inDb(std::max(loudness_, 1.0e-8)) - at(kCompressorThresholdDb), slope = 1.0 / at(kCompressorRatio) - 1.0;
-            const double reduction = over <= -3.0 ? 0.0 : over >= 3.0 ? over * slope : slope * (over + 3.0) * (over + 3.0) / 12.0;
+            const double knee = at(kCompressorKneeDb), half = knee / 2.0;
+            const double reduction = over >= half ? over * slope : over <= -half ? 0.0 : slope * (over + half) * (over + half) / (2.0 * knee);
             const double target = amplitude(at(kCompressorMakeupDb) + reduction);
             gain_ = target + ease(target < gain_ ? at(kCompressorAttackMs) : release) * (gain_ - target);
             x *= gain_;
         }
+        if (on(kAirOn)) x += air_.added(x);
         if (on(kSpaceOn) && at(kSpaceWet) > 0.0) {
             std::array<double, 16> taps{}, mixed{};
             double returned = 0.0;
@@ -348,6 +479,7 @@ private:
     std::vector<Section> chain_;
     double trim_ = 1.0;
     Section detect_, split_;
+    Air air_;
     double sibilance_ = 0.0, soften_ = 1.0, loudness_ = 0.0, gain_ = 1.0;
     std::vector<std::vector<double>> lines_;
     std::array<double, 16> damped_{};
@@ -437,27 +569,42 @@ void checkDynamics() {
 
 /** 旧机架吃同一份数值（离线转换和试衣间还在用它），没碰到限幅时是同一个声音。 */
 void checkLikeTheOldRack() {
-    for (const Preset& preset : kPresets) {
-        const Values v = valuesOf(preset);
+    std::vector<Values> settings;
+    for (const Preset& preset : kPresets) settings.push_back(valuesOf(preset));
+    settings.push_back(professional());
+    settings.push_back(withAir(valuesOf(kPresets[5]), 3000.0f, 1.0f, 0.5f));
+    // 抬得太多要让出余量的，两边让的也得一样多。
+    settings.push_back(with(valuesOf(kPresets[1]), {{{300.0f, 9.0f, 0.6f, 1.0f}}, {{350.0f, 7.0f, 1.0f, 0.0f}}, {{5000.0f, -6.0f, 0.7f, 2.0f}}}));
+    for (const Values& v : settings) {
         whale_dsp::RackConfig config;
         config.highpassEnabled = v[kHighpassOn] != 0.0f;
         config.highpassHz = v[kHighpassHz];
         config.eqEnabled = config.deesserEnabled = config.compressorEnabled = true;
         for (std::size_t band = 0; band < 5; ++band) {
-            config.eqFrequencyHz[band] = preset.bands[band][0];
-            config.eqGainDb[band] = preset.bands[band][1];
-            config.eqQ[band] = preset.bands[band][2];
+            config.eqFrequencyHz[band] = v[kBands + 3 * band];
+            config.eqGainDb[band] = v[kBands + 3 * band + 1];
+            config.eqQ[band] = v[kBands + 3 * band + 2];
         }
-        config.deesserFrequencyHz = preset.deesser[0];
-        config.deesserThresholdDb = preset.deesser[1];
-        config.deesserMaxCutDb = preset.deesser[2];
-        config.compressorThresholdDb = preset.compressor[0];
-        config.compressorRatio = preset.compressor[1];
-        config.compressorAttackMs = preset.compressor[2];
-        config.compressorReleaseMs = preset.compressor[3];
-        config.compressorMakeupDb = preset.compressor[4];
-        config.reverbEnabled = preset.wetPercent > 0.0f;
-        config.reverbWet = preset.wetPercent / 100.0f;
+        config.proCount = static_cast<std::size_t>(v[kProCount]);
+        for (std::size_t band = 0; band < config.proCount; ++band) {
+            const float* const b = v.data() + kProBands + 4 * band;
+            config.proBands[band] = {b[0], b[1], b[2], static_cast<whale_dsp::BandShape>(static_cast<std::uint8_t>(b[3]))};
+        }
+        config.deesserFrequencyHz = v[kDeesserHz];
+        config.deesserThresholdDb = v[kDeesserThresholdDb];
+        config.deesserMaxCutDb = v[kDeesserMaxCutDb];
+        config.compressorThresholdDb = v[kCompressorThresholdDb];
+        config.compressorRatio = v[kCompressorRatio];
+        config.compressorAttackMs = v[kCompressorAttackMs];
+        config.compressorReleaseMs = v[kCompressorReleaseMs];
+        config.compressorMakeupDb = v[kCompressorMakeupDb];
+        config.compressorKneeDb = v[kCompressorKneeDb];
+        config.airEnabled = v[kAirOn] != 0.0f;
+        config.airFrequencyHz = v[kAirHz];
+        config.airDrive = v[kAirDrive];
+        config.airMix = v[kAirMix];
+        config.reverbEnabled = v[kSpaceOn] != 0.0f;
+        config.reverbWet = v[kSpaceWet];
         const auto old = std::make_unique<whale_dsp::RackEngine>(48000u, 1u, std::size_t{960}, config);
         const auto rack = rackWith(v);
         Samples expected = speech(48000, 0.4f);
@@ -481,6 +628,152 @@ void checkHeadroom() {
     require(std::fabs(programOf(quiet).sections[0].b0 - 1.0f) < 1.0e-6f, "six decibels need no headroom");
 }
 
+// ---------------------------------------------------------------- T-236：十段均衡、拐点、空气感
+
+/** 照参考模型逐样本走一遍，和出货的比。 */
+void requireFollows(const Values& settings, Samples audio, const char* what) {
+    Model model(settings);
+    Samples expected(audio.size());
+    for (std::size_t i = 0; i < audio.size(); ++i) expected[i] = static_cast<float>(Model::guard(model.step(static_cast<double>(audio[i]))));
+    const auto rack = rackWith(settings);
+    play(*rack, audio, 960);
+    requireNear(difference(audio, expected), 0.0, 1.0e-4, what);
+}
+
+void checkProfessionalEqualizer() {
+    const auto measured = [](const Values& v, double hz) {
+        const auto rack = rackWith(v);
+        Samples audio = tone(48000, hz, amplitude(-36.0));
+        play(*rack, audio, 960);
+        return inDb(levelAt(audio, hz)) + 36.0;
+    };
+    // 搁架该有的样子，不看公式：一头抬满，拐点上一半，另一头不动。
+    const Values low = with(plain(), {{{200.0f, 6.0f, 0.7071f, 1.0f}}}), high = with(plain(), {{{5000.0f, -8.0f, 0.7071f, 2.0f}}});
+    requireNear(measured(low, 30.0), 6.0, 0.05, "low shelf lifts everything below");
+    requireNear(measured(low, 200.0), 3.0, 0.05, "half way at the corner");
+    requireNear(measured(low, 3000.0), 0.0, 0.02, "and leaves the top alone");
+    requireNear(measured(high, 18000.0), -8.0, 0.1, "high shelf drops everything above");
+    requireNear(measured(high, 5000.0), -4.0, 0.05, "half way at the corner");
+    requireNear(measured(high, 300.0), 0.0, 0.02, "and leaves the bottom alone");
+
+    // 十段各自在自己的频率上都管用，两头到 40 和 16000 Hz。
+    std::vector<ProBand> ten;
+    for (std::size_t band = 0; band < 10; ++band)
+        ten.push_back({{40.0f * std::pow(400.0f, static_cast<float>(band) / 9.0f), band % 2 == 0 ? 5.0f : -7.0f, 4.0f, 0.0f}});
+    for (std::size_t count = 1; count <= 10; ++count) {
+        const Values v = with(plain(), {ten.begin(), ten.begin() + static_cast<std::ptrdiff_t>(count)});
+        require(programOf(v).wide == (count > 5), "the last five sections only run when they are used");
+        const Model model(v);
+        for (const ProBand& band : ten)
+            requireNear(measured(v, static_cast<double>(band[0])), model.gainDb(static_cast<double>(band[0])), 0.1, "ten band response");
+    }
+    requireFollows(professional(), speech(96000), "the professional chain follows the reference");
+    // 均衡关着，十段写着也不响。
+    Values off = with(plain(), ten);
+    off[kEqualizerOn] = 0.0f;
+    requireNear(measured(off, 40.0), 0.0, 1.0e-4, "switched off means off");
+}
+
+void checkTrueHeadroom() {
+    const auto trim = [](const std::vector<ProBand>& bands, float makeup = 0.0f) {
+        Values v = with(plain(), bands);
+        v[kCompressorOn] = makeup > 0.0f ? 1.0f : 0.0f;
+        v[kCompressorMakeupDb] = makeup;
+        return inDb(static_cast<double>(programOf(v).sections[0].b0));
+    };
+    requireNear(trim({{{1000.0f, 12.0f, 1.0f, 0.0f}}, {{1000.0f, -12.0f, 1.0f, 0.0f}}}), 0.0, 1.0e-4, "a boost that is cut away again needs no room");
+    requireNear(trim({{{1000.0f, 8.0f, 1.0f, 0.0f}}, {{1000.0f, 8.0f, 1.0f, 0.0f}}}), -10.0, 0.01, "two on the same spot add up");
+    requireNear(trim({{{100.0f, 8.0f, 2.0f, 0.0f}}, {{10000.0f, 8.0f, 2.0f, 0.0f}}}), -2.0, 0.02, "two far apart do not");
+    requireNear(trim({{{1234.5f, 12.0f, 10.0f, 0.0f}}}), -6.0, 0.01, "a narrow peak between two grid points is not missed");
+    requireNear(trim({{{1000.0f, 5.0f, 1.0f, 0.0f}}}, 4.0f), -3.0, 0.01, "make-up gain counts too");
+}
+
+void checkKnee() {
+    Values v = plain();
+    v[kCompressorOn] = 1.0f;
+    v[kCompressorThresholdDb] = -20.0f;
+    v[kCompressorRatio] = 4.0f;
+    v[kCompressorMakeupDb] = 0.0f;
+    // 正好在门限上：硬拐点一点不压，越软压得越早。
+    const std::array<std::array<double, 2>, 4> expected{{{{0.0, 0.0}}, {{3.0, -0.28125}}, {{6.0, -0.5625}}, {{12.0, -1.125}}}};
+    for (const auto& [knee, change] : expected) {
+        v[kCompressorKneeDb] = static_cast<float>(knee);
+        const auto rack = rackWith(v);
+        Samples audio(96000, static_cast<float>(amplitude(-20.0) * (1.0 - 1.0e-6)));
+        play(*rack, audio, 960);
+        requireNear(inDb(static_cast<double>(audio.back())) + 20.0, change, 0.005, "how early the knee starts");
+        requireFollows(v, speech(48000), "every knee follows the reference");
+    }
+}
+
+void checkAir() {
+    const std::array<Values, 4> settings{{withAir(plain(), 6000.0f, 0.3f, 0.2f), withAir(plain(), 2000.0f, 1.0f, 0.5f),
+                                          withAir(plain(), 10000.0f, 0.6f, 0.35f), withAir(plain(), 3000.0f, 0.0f, 0.5f)}};
+    for (const Values& v : settings) {
+        requireFollows(v, speech(48000, 0.5f), "the exciter follows the reference");
+        const auto rack = rackWith(v);
+        Samples silence(9600, 0.0f);
+        play(*rack, silence, 960);
+        require(std::all_of(silence.begin(), silence.end(), [](float x) { return x == 0.0f; }), "nothing in, nothing out");
+        // 再响也有上限，也不出坏数；安静下来以后自己也静下来。
+        Samples loud(48000);
+        for (std::size_t i = 0; i < loud.size(); ++i) loud[i] = i < 24000 ? 4.0f * uniform() : 0.0f;
+        play(*rack, loud, 960);
+        for (const float x : loud) require(std::isfinite(x) && std::fabs(x) <= kCeiling, "bounded whatever comes in");
+        for (std::size_t i = 36000; i < loud.size(); ++i) require(std::fabs(loud[i]) < 1.0e-9f, "no ringing left behind");
+    }
+    for (const float x : {0.0f, 1.0e-30f, 0.01f, 1.0f, 1.0e6f, 1.0e30f})
+        for (const float push : {0.0f, 1.0f, 30.0f})
+            for (const float y : {whale_dsp::detail::bend(x, push), whale_dsp::detail::bend(-x, push)})
+                require(std::isfinite(y) && y >= 0.0f && y <= 0.1501f, "the curve itself is bounded");
+
+    // 力度是 0：只是把高处抬一点，不长谐波。
+    const auto added = [](double hz, float drive, double at) {
+        const auto rack = rackWith(withAir(plain(), 6000.0f, drive, 0.5f));
+        Samples audio = tone(48000, hz, 0.1);
+        play(*rack, audio, 960);
+        return inDb(levelAt(audio, at));
+    };
+    require(added(7000.0, 0.0f, 14000.0) < -120.0, "no drive, no harmonics");
+    const double gentle = added(7000.0, 0.3f, 14000.0), hard = added(7000.0, 1.0f, 14000.0);
+    requireNear(gentle, -41.3, 0.5, "the second harmonic at a third of the drive");
+    require(hard > gentle + 4.0, "more drive, more harmonics");
+    // 人声的底子不动：1 kHz 差不到 0.15 dB，也不在低处冒出新东西。
+    requireNear(added(1000.0, 1.0f, 1000.0) + 20.0, 0.0, 0.15, "the body of the voice stays");
+    require(added(7000.0, 1.0f, 2000.0) < -75.0, "and nothing folds back under it");
+
+    // 关着、比例是 0：一个比特都不差；原声一个样本都不晚。
+    const Samples source = speech(9600, 0.5f);
+    for (const Values& v : {withAir(plain(), 6000.0f, 1.0f, 0.0f), plain()}) {
+        Samples audio = source;
+        play(*rackWith(v), audio, 960);
+        require(audio == source, "switched off is the voice itself");
+    }
+    Samples click(960, 0.0f);
+    click[100] = 0.5f;
+    play(*rackWith(settings[0]), click, 960);
+    require(click[99] == 0.0f && std::fabs(click[100] - 0.5f) < 0.1f, "the voice itself is not delayed");
+
+    // 换参数：新旧两套听同一路声音，按半个余弦换过去；同一份再发一次什么都不发生。
+    const std::size_t turn = 4800 + 77;
+    const Values from = settings[0], to = settings[1];
+    const auto rack = rackWith(from);
+    Samples audio = source;
+    rack->process(audio.data(), turn, 1, 0);
+    rack->publish(programOf(to, 2));
+    rack->process(audio.data() + turn, 1000, 1, 0);
+    rack->publish(programOf(to, 3));
+    rack->process(audio.data() + turn + 1000, audio.size() - turn - 1000, 1, 0);
+    Air old(6000.0, static_cast<double>(0.3f), static_cast<double>(0.2f)), fresh(2000.0, 1.0, 0.5);
+    double worst = 0.0;
+    for (std::size_t i = 0; i < source.size(); ++i) {
+        const double x = static_cast<double>(source[i]), before = old.added(x), after = i >= turn ? fresh.added(x) : 0.0;
+        const double w = i < turn ? 0.0 : i - turn >= 480 ? 1.0 : 0.5 * (1.0 - std::cos(kPi * static_cast<double>(i - turn) / 479.0));
+        worst = std::max(worst, std::fabs(static_cast<double>(audio[i]) - Model::guard(x + before * (1.0 - w) + after * w)));
+    }
+    requireNear(worst, 0.0, 1.0e-4, "ten millisecond fade between two exciters");
+}
+
 // ---------------------------------------------------------------- R03：连续与保护
 
 /** 一段带操作的流：每一节开头换参数或切对比，节内怎么切块都得是同一个声音。 */
@@ -494,7 +787,7 @@ Samples scripted(const Samples& source, std::size_t block) {
     for (std::size_t part = 0; part < lengths.size(); ++part) {
         switch (part) {
             case 1: rack->publish(programOf(valuesOf(kPresets[5]), 2)); break;
-            case 2: rack->publish(programOf(valuesOf(kPresets[1]), 3)); break;  // 上一次还没淡完
+            case 2: rack->publish(programOf(professional(), 3)); break;  // 上一次还没淡完
             case 3: compare(*rack, kDry); break;
             case 4: compare(*rack, kPolished); break;  // 切到一半反悔
             case 5: rack->publish(programOf(plain(), 4)); break;
@@ -534,19 +827,20 @@ void checkBlockSizes() {
 void checkFades() {
     const std::size_t turn = 9600 + 333;
     const Samples source = speech(24000, 0.4f);
-    Values from = valuesOf(kPresets[1]), to = valuesOf(kPresets[3]);
-    for (Values* v : {&from, &to}) (*v)[kDeesserOn] = (*v)[kCompressorOn] = (*v)[kSpaceOn] = 0.0f;
+    Values from = valuesOf(kPresets[1]), to = valuesOf(kPresets[3]), wide = professional();
+    for (Values* v : {&from, &to, &wide}) (*v)[kDeesserOn] = (*v)[kCompressorOn] = (*v)[kSpaceOn] = (*v)[kAirOn] = 0.0f;
     const auto curve = [](std::size_t n, std::size_t length) {
         return n >= length ? 1.0 : 0.5 * (1.0 - std::cos(kPi * static_cast<double>(n) / static_cast<double>(length - 1)));
     };
-    {
+    using Change = std::array<const Values*, 2>;
+    for (const Change& change : {Change{{&from, &to}}, Change{{&from, &wide}}, Change{{&wide, &to}}}) {
         // 换参数：旧的一直往前走，新的从 480 个样本以前的安静开始预热，按半个余弦换过去。
-        const auto rack = rackWith(from);
+        const auto rack = rackWith(*change[0]);
         Samples audio = source;
         rack->process(audio.data(), turn, 1, 0);
-        rack->publish(programOf(to, 2));
+        rack->publish(programOf(*change[1], 2));
         rack->process(audio.data() + turn, audio.size() - turn, 1, static_cast<std::int64_t>(turn));
-        Model old(from), fresh(to);
+        Model old(*change[0]), fresh(*change[1]);
         double worst = 0.0;
         for (std::size_t i = 0; i < source.size(); ++i) {
             const double x = static_cast<double>(source[i]);
@@ -609,7 +903,19 @@ void checkThousandSwitches() {
                     v[kBands + 3 * band + 1] = 6.0f * uniform();
                     v[kBands + 3 * band + 2] = 1.7f + 1.3f * uniform();
                 }
-                for (const Value flag : {kHighpassOn, kEqualizerOn, kDeesserOn, kCompressorOn, kSpaceOn}) v[flag] = pick(3) == 0 ? 0.0f : 1.0f;
+                for (const Value flag : {kHighpassOn, kEqualizerOn, kDeesserOn, kCompressorOn, kSpaceOn, kAirOn}) v[flag] = pick(3) == 0 ? 0.0f : 1.0f;
+                v[kProCount] = pick(2) == 0 ? 0.0f : static_cast<float>(1 + pick(10));
+                for (std::size_t band = 0; band < 10; ++band) {
+                    float* const b = v.data() + kProBands + 4 * band;
+                    b[0] = 200.0f * std::pow(60.0f, 0.5f + 0.5f * uniform());
+                    b[1] = 6.0f * uniform();
+                    b[2] = 1.7f + 1.3f * uniform();
+                    b[3] = static_cast<float>(pick(3));
+                }
+                v[kCompressorKneeDb] = 6.0f + 6.0f * uniform();
+                v[kAirHz] = 6000.0f + 4000.0f * uniform();
+                v[kAirDrive] = 0.5f + 0.5f * uniform();
+                v[kAirMix] = 0.25f + 0.25f * uniform();
                 rack->publish(programOf(v, static_cast<std::int32_t>(turn)));
             }
         }
@@ -692,6 +998,16 @@ void checkRefusals() {
     refused(kBands, 22000.0f);
     refused(kCompressorRatio, 0.9f);
     refused(kSpaceWet, 0.6f);
+    refused(kCompressorKneeDb, 24.5f);
+    refused(kAirOn, 0.5f);
+    refused(kAirHz, 16001.0f);
+    refused(kAirDrive, 1.01f);
+    refused(kAirMix, 0.51f);
+    refused(kProCount, 2.5f);
+    refused(kProCount, 11.0f);
+    refused(kProBands, 21601.0f);
+    refused(static_cast<Value>(kProBands + 3), 3.0f);
+    refused(static_cast<Value>(kProBands + 7), 0.5f);
     require(!design(good.data(), good.size() - 1, &kept) && !design(nullptr, kValueCount, &kept), "wrong length refused");
 }
 
@@ -911,7 +1227,7 @@ int countAllocations() {
 #ifdef COUNT_ALLOCATIONS
     const auto rack = rackWith(valuesOf(kPresets[5]), 960);
     std::vector<Program> programs;
-    for (std::size_t i = 0; i < 6; ++i) programs.push_back(programOf(valuesOf(kPresets[i]), static_cast<std::int32_t>(i) + 2));
+    for (std::size_t i = 0; i < 6; ++i) programs.push_back(programOf(i == 4 ? professional() : valuesOf(kPresets[i]), static_cast<std::int32_t>(i) + 2));
     Samples voice = speech(960 * 8);
     Samples block(960);
     std::array<std::int32_t, kReadingCount> readings{};
@@ -958,6 +1274,9 @@ int bench() {
         const auto cost = median(*rack, false);
         std::printf("%-6s 中位 %.1f 微秒，p99 %.1f 微秒\n", preset.name, cost[0], cost[1]);
     }
+    const auto whole = rackWith(professional(), 960);
+    const auto most = median(*whole, false);
+    std::printf("十段均衡 + 空气感 中位 %.1f 微秒，p99 %.1f 微秒\n", most[0], most[1]);
     const auto busy = rackWith(valuesOf(kPresets[5]), 960);
     const auto cost = median(*busy, true);
     std::printf("每块都在换参数 中位 %.1f 微秒，p99 %.1f 微秒\n", cost[0], cost[1]);
@@ -976,6 +1295,10 @@ int main(int argc, char** argv) {
     checkDynamics();
     checkLikeTheOldRack();
     checkHeadroom();
+    checkProfessionalEqualizer();
+    checkTrueHeadroom();
+    checkKnee();
+    checkAir();
     checkBlockSizes();
     checkFades();
     checkThousandSwitches();

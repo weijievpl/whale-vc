@@ -65,8 +65,7 @@ internal class McpArgs private constructor(private val given: Map<*, *>, private
         list.mapIndexed { i, each -> McpArgs(each as? Map<*, *> ?: throw bad("「$at$name」的第 ${i + 1} 项要写成一组参数"), "$at$name[$i].", moved) }
     }
 
-    /** 机架自己还有规矩（相邻两段不能挨太近），最后用的和给的不一样也说一声。 */
-    fun note(name: String, asked: Number, used: Number) {
+    private fun note(name: String, asked: Number, used: Number) {
         moved += linkedMapOf("field" to "$at$name", "asked" to asked, "used" to used)
     }
 

@@ -66,6 +66,7 @@ internal data class PostRack(
             compReleaseMs = squeeze?.release?.toFloat() ?: plain.compReleaseMs,
             compMakeupDb = squeeze?.let { it.lift / 10f } ?: plain.compMakeupDb,
             reverbOn = room > 0, reverbWetPercent = if (room > 0) room.toFloat() else plain.reverbWetPercent,
+            pro = null,
         )
     }
 
@@ -94,6 +95,9 @@ internal data class PostRack(
         fun of(live: EchidnaRack.Params): PostRack {
             if (!live.masterEnabled) return BYPASS
             val p = live.split()
+            // 配方的写法已经定死了，里面没有这几样的位置。
+            val pro = p.pro?.let { it.copy(bands = if (p.eqOn) it.bands else emptyList(), kneeDb = if (p.compOn) it.kneeDb else ProRack.KNEE_DB) }
+            if (pro != null && pro != ProRack()) throw PostRackUnfit("AI 给这个音色加了${pro.say()}，配方里写不下，先在机架页去掉")
             val room = if (p.reverbOn) step(p.reverbWetPercent, 1f, 0..ROOM_MOST, "混响") else 0
             return PostRack(
                 highpass = if (p.postHz > 0f) step(p.postHz, 1f, HIGHPASS, "低频切除") else 0,
@@ -133,14 +137,16 @@ internal data class PostRack(
             fun cell(name: String, on: Boolean, vararg steps: Int?, say: String = "开") = Cell(name, if (p.masterEnabled && on) steps.toList() else emptyList(), say)
             val low = steps(p.postHz, 1f)
             val wet = steps(p.reverbWetPercent, 1f)
+            val air = p.pro?.exciter
             return listOf(
                 cell("低频切除", p.postHz > 0f, low, say = "$low Hz"),
-                cell("均衡", p.eqOn, *(p.eqHz.map { steps(it, 1f) } + p.eqGains.map { steps(it, 10f) } + p.eqQ.map { steps(it, 100f) }).toTypedArray()),
+                cell("均衡", p.eqOn, *p.bands().flatMap { listOf(steps(it.hz, 1f), steps(it.gainDb, 10f), steps(it.q, 100f), it.shape.ordinal) }.toTypedArray()),
                 cell("去齿音", p.deesserOn, steps(p.deesserHz, 1f), steps(p.deesserThresholdDb, 2f), steps(p.deesserMaxCutDb, 2f)),
                 cell(
                     "压缩", p.compOn, steps(p.compThresholdDb, 2f), steps(p.compRatio, 10f), steps(p.compAttackMs, 1f),
-                    steps(p.compReleaseMs, 1f), steps(p.compMakeupDb, 10f),
+                    steps(p.compReleaseMs, 1f), steps(p.compMakeupDb, 10f), steps(p.pro?.kneeDb ?: ProRack.KNEE_DB, 10f),
                 ),
+                cell("谐波激励", air != null && air.mix > 0f, *listOf(air?.hz, air?.drive, air?.mix).map { steps(it ?: 0f, 1f) }.toTypedArray()),
                 cell("混响", p.reverbOn && wet != 0, wet, say = "$wet%"),
             )
         }

@@ -64,8 +64,36 @@ internal object RackCodec {
             compAttackMs = comp.number("attack_ms", plain.compAttackMs, 1f..500f),
             compReleaseMs = comp.number("release_ms", plain.compReleaseMs, 1f..5_000f),
             captureHighpassHz = if ("capture_highpass_hz" in root.map) root.number("capture_highpass_hz", 0f, 0f..EchidnaRack.PRE_HIGHPASS_MAX_HZ) else null,
+            pro = if ("pro" in root.map) proOf(root.table("pro")) else null,
         )
     }.getOrNull()
+
+    /** 只有专业的那几样；偏好里单独存着一份。 */
+    fun decodePro(text: String?): ProRack? = runCatching {
+        val json = StrictJson(text ?: return null)
+        val root = Table(json.read() as Map<*, *>)
+        require(text.substring(json.end).isBlank())
+        proOf(root)
+    }.getOrNull()
+
+    private fun proOf(root: Table): ProRack {
+        val bands = (root.map["bands"] as List<*>).map { Table(it as Map<*, *>) }
+        require(bands.size <= ProLimits.BANDS)
+        val exciter = if ("exciter" in root.map) root.table("exciter") else null
+        return ProRack(
+            bands = bands.map { band ->
+                Band(
+                    band.must("freq_hz", ProLimits.HZ), band.must("gain_db", ProLimits.GAIN_DB), band.must("q", ProLimits.Q),
+                    BandShape.entries.first { it.key == band.map["type"] },
+                )
+            },
+            exciter = exciter?.let {
+                require(it.map["enabled"] == true)
+                Exciter(it.must("freq_hz", ProLimits.AIR_HZ), it.must("drive", ProLimits.DRIVE), it.must("mix", ProLimits.MIX))
+            },
+            kneeDb = root.must("knee_db", ProLimits.KNEE_DB),
+        )
+    }
 
     /** 没写 = 用默认的；写了就得是对的。 */
     private class Table(val map: Map<*, *>) {
@@ -75,7 +103,9 @@ internal object RackCodec {
 
         fun number(key: String, otherwise: Float, range: ClosedFloatingPointRange<Float>): Float {
             if (key !in map) return otherwise
-            return (map[key] as Number).toFloat().also { require(it in range) }
+            return must(key, range)
         }
+
+        fun must(key: String, range: ClosedFloatingPointRange<Float>): Float = (map[key] as Number).toFloat().also { require(it in range) }
     }
 }

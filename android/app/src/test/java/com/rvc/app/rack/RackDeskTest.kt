@@ -103,6 +103,25 @@ class RackDeskTest {
         assertEquals("偏好里始终是正在用的那份", mine, again.also { it.open(a) }.let { EchidnaRack.fromPreferences(phone.prefs) })
     }
 
+    /** T-236：AI 加的那几样也跟着音色走；去掉以后 5 秒内能要回来。 */
+    @Test fun whatAiAddedStaysWithItsVoice() {
+        val phone = phone()
+        val desk = phone.desk()
+        desk.open(a)
+        val pro = ProRack(listOf(Band(90f, 3f, 0.7f, BandShape.LOW_SHELF), Band(5_000f, -9f, 5f)), Exciter(4_000f, 20f, 15f), 3f)
+        desk.edit { it.copy(eqOn = true, pro = pro) }
+        desk.open(b)
+        assertNull("别的音色没有", desk.rack.pro)
+        desk.open(a)
+        assertEquals(pro, desk.rack.pro)
+        assertEquals("重开应用还在", pro, phone.desk("a").also { it.open(a) }.rack.pro)
+        assertEquals("开始变声时从偏好里读到的也是它", pro, EchidnaRack.fromPreferences(phone.prefs).pro)
+        desk.editUndoable(RackSpot.PRO, "去掉") { it.copy(pro = null) }
+        assertEquals("原来的五段回来了", legacy.eqGains to null, desk.rack.eqGains to desk.rack.pro)
+        desk.undo()
+        assertEquals(pro, desk.rack.pro)
+    }
+
     @Test fun anotherModelUnderTheSameIdStartsClean() {
         val phone = phone()
         val desk = phone.desk()
