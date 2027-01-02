@@ -21,6 +21,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -39,8 +41,14 @@ class McpService : Service() {
     override fun onCreate() {
         super.onCreate()
         scope.launch {
-            combine(host.look, host.log.look) { look, seen -> look.on to line(look, seen) }.distinctUntilChanged().collect { (on, line) ->
-                if (on) getSystemService(NotificationManager::class.java).notify(ID, notice(line))
+            combine(host.look, host.log.look) { look, seen -> look.on to line(look, seen) }.distinctUntilChanged().collectLatest { (on, line) ->
+                if (on) {
+                    getSystemService(NotificationManager::class.java).notify(ID, notice(line))
+                } else {
+                    // 换配对码、换端口是关一下马上再开。过一会儿还关着就是真的关了（刚点开又点关、新端口被占着），通知不能还说开着。
+                    delay(SETTLE_MS)
+                    stopSelf()
+                }
             }
         }
     }
@@ -101,6 +109,7 @@ class McpService : Service() {
         private const val CHANNEL = "whale_mcp"
         private const val HALT = "halt"
         private const val CLOSE = "close"
+        private const val SETTLE_MS = 1_500L
 
         /** 开关门要等锁、读写文件，都在后台做；界面关了也做完。 */
         private val hands = CoroutineScope(SupervisorJob() + Dispatchers.IO)
