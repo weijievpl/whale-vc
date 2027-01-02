@@ -21,6 +21,7 @@ import com.rvc.app.mcp.McpSchema.table
 import com.rvc.app.mcp.McpSchema.text
 import com.rvc.app.mcp.McpSchema.whole
 import com.rvc.app.mcp.McpSchema.word
+import com.rvc.app.nativeengine.WarmShelf
 import com.rvc.app.rack.PostRackUnfit
 import java.io.File
 import java.util.Base64
@@ -202,6 +203,8 @@ internal object McpStudio {
                 }
             } catch (no: Throwable) {
                 kept.forEach(room.sandbox::toss)
+                // 前面变好的那几段已经把模型留下了：整件事没成，就一样不留。
+                WarmShelf.trial.drop()
                 throw no
             } finally {
                 job.quiet = true

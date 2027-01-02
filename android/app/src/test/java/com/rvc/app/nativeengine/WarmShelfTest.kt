@@ -137,20 +137,36 @@ class WarmShelfTest {
         assertFalse("关掉以后要重新加载", trial("小鲸").third)
     }
 
-    /** 正在用的那一份不在架子上，钟到了也碰不到它。 */
+    /** 正在用的那一份不在架子上，钟到了碰不到它，用完照样放回来；没拿的那一份到点就关。 */
     @Test fun whatIsInUseIsNeverClosedByTheClock() {
+        val rest = trial("小鲸").second
+        val hand = WarmHand(shelf)
+        val a = hand.open(ear, "耳朵") { model("不该开") }
+        clock.pass(300_000)
+        assertTrue(a.open && !rest.open)
+        hand.keep = true
+        hand.done(a) { it.close() }
+        hand.end()
+        assertEquals(1, shelf.size)
+        assertSame(a, shelf.take(ear, "耳朵"))
+    }
+
+    /** 正用着的时候有人要用声音、急停、内存吃紧：手里的接着用完，用完就关，不再放回来占着。 */
+    @Test fun whatWasInHandWhenTheShelfWasEmptiedDoesNotComeBack() {
         trial("小鲸")
         val hand = WarmHand(shelf)
         val a = hand.open(ear, "耳朵") { model("不该开") }
-        val b = hand.open(voice, "小鲸") { model("不该开") }
-        clock.pass(300_000)
         shelf.drop()
         clock.pass(0)
-        assertTrue(a.open && b.open)
+        val b = hand.open(voice, "小鲸") { model("后开的") }
+        assertTrue("拿在手里的不能半路关掉", a.open && b.open)
         hand.keep = true
         for (each in listOf(a, b)) hand.done(each) { it.close() }
         hand.end()
-        assertEquals(2, shelf.size)
+        assertEquals(0, shelf.size)
+        assertTrue(made.none { it.open })
+        assertFalse(trial("小鲸").third)
+        assertTrue("下一次又能接着用", trial("小鲸").third)
     }
 
     /** 做到一半出错、被取消的，模型都关掉，连架子上还没轮到用的也不留。 */

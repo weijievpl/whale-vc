@@ -15,6 +15,8 @@ import com.rvc.app.audio.VitalityDesk
 import com.rvc.app.audio.VitalityPreset
 import com.rvc.app.audio.calm
 import com.rvc.app.nativeengine.PitchBy
+import com.rvc.app.nativeengine.WarmHand
+import com.rvc.app.nativeengine.WarmShelf
 import com.rvc.app.rack.MemoryPrefs
 import com.rvc.app.rack.Band
 import com.rvc.app.rack.BandShape
@@ -22,6 +24,7 @@ import com.rvc.app.rack.Exciter
 import com.rvc.app.rack.RackPreset
 import com.rvc.app.rack.RackVoice
 import java.util.Base64
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.After
@@ -47,6 +50,7 @@ class McpTrialTest {
         phone.hold = false
         phone.made = {}
         desk.room.bench.drop()
+        WarmShelf.trial.drop()
         PreviewSession.resetForTest()
     }
 
@@ -228,6 +232,33 @@ class McpTrialTest {
         assertEquals(0, outputs())
         assertEquals(0, desk.room.sandbox.workDir().list().orEmpty().size)
         assertTrue(desk.room.bench.quiet())
+    }
+
+    /** 前一段变好了、模型也留下了，整件事后来却没成：留下的关掉，引擎收尾晚、这时才放回来的也不收。 */
+    @Test fun aBatchThatFailsAfterwardsKeepsNoModels() {
+        desk = FakeDesk(patienceMs = 20)
+        val ids = listOf(upload(), upload())
+        val (kept, late) = WarmShelf.Spot<Any>() to WarmShelf.Spot<Any>()
+        val closed = ConcurrentLinkedQueue<String>()
+        fun fails(why: String, stop: () -> Unit) {
+            closed.clear()
+            val hand = WarmHand(WarmShelf.trial).apply { keep = true }
+            val model = hand.open(late, why) { Any() }
+            phone.made = {
+                WarmShelf.trial.put(kept, why, Any()) { closed += "留下的" }
+                stop()
+            }
+            phone.hold = true
+            val job = several(ids)["jobId"]
+            phone.hold = false
+            until("$why：停下了") { runCatching { call("wv_offline_convert", """{"jobId":"$job"}""") }.exceptionOrNull() is McpNo }
+            assertEquals(why, 0, WarmShelf.trial.size)
+            until("$why：留下的关了") { closed.toList() == listOf("留下的") }
+            hand.done(model) { closed += "晚到的" }
+            assertEquals(why, listOf("留下的", "晚到的") to 0, closed.toList() to WarmShelf.trial.size)
+        }
+        fails("取消") { desk.room.bench.drop() }
+        fails("用户要变声") { phone.starting = true }
     }
 
     /** 上一次刚做完、引擎还在收尾，紧接着再来一次：等它一下，不说正忙。 */
