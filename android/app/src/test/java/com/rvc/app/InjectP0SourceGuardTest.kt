@@ -28,12 +28,11 @@ class InjectP0SourceGuardTest {
         assertTrue(body.substring(failed, decision).contains("return@withContext"))
     }
 
-    @Test fun rootHelperFastPathSkipsForceSleepAndCombinesPidWithLaunch() {
+    /** 清场脚本本身由 RootHelperScriptsTest 真的跑一遍。 */
+    @Test fun rootHelperCombinesPidWithLaunchAndUsesTheTestedScripts() {
         val src = source("com/rvc/app/VirtualMicEngine.kt")
         val body = src.substringAfter("fun startHelper(").substringBefore("/** Shizuku shell 注入入口")
-        val setup = body.substringAfter("val setup = ").substringBefore(".waitFor(20,")
-        assertTrue(setup.contains("if alive; then"))
-        assertTrue(setup.contains("if alive; then force; sleep 0.5;"))
+        assertTrue(body.contains("val setup = RootHelperScripts.setup("))
         assertTrue(body.contains("echo ${'$'}{android.os.Process.myPid()} > '${'$'}dir/app_pid'"))
         assertFalse(body.contains("val appPidSetup ="))
     }
@@ -84,9 +83,7 @@ class InjectP0SourceGuardTest {
         val cleanup = src.substringAfter("private fun cleanupDetached(").substringBefore("fun release(")
         assertTrue(cleanup.contains("rootHelperLaunch?.takeIf { it.generation == gen }"))
         assertTrue(cleanup.contains("if (launch != null && rootHelperLaunch === launch)"))
-        val rootRevoke = cleanup.indexOf("(launch?.revokeCommand()")
-        val stopTouch = cleanup.indexOf("touch '${'$'}helperDir/stop'")
-        assertTrue(rootRevoke >= 0 && stopTouch > rootRevoke)
+        assertTrue("启动许可交给清场脚本撤销", cleanup.contains("revoke = launch?.revokeCommand().orEmpty()"))
 
         val gate = HelperStartRequestGate()
         val lifecycleLock = Any()

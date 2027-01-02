@@ -2449,12 +2449,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 SamplePlayer.quiet()
             } else {
                 pendingStart?.join()
-                pendingInjection?.join()
             }
             if (!kotlinx.coroutines.currentCoroutineContext().isActive) return@launch
             if (!active) {
-                // 【第 10 轮收口】在停机分支入口捕获世代，预先算好 UI 文案；
-                // 所有破坏性 teardown 与快照写入由 lifecycleLock 统一串行化。
+                // 【第 10 轮收口】在停机分支入口捕获世代；所有破坏性 teardown 与快照写入都由
+                // lifecycleLock 串行化：若新启动先推进世代，整体不执行；若本停机先获锁，新启动只能等清理做完。
                 val stopGen = StatusSnapshot.currentGeneration()
                 val injectWasOn = _injectRunning.value || _injectOpening.value || VirtualMicEngine.isRunning()
                 val noticeMsg = if (injectWasOn) {
@@ -2462,24 +2461,28 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     "变声已停止"
                 }
-                val teardownRan = withContext(Dispatchers.IO) {
-                    StatusSnapshot.runTeardownIfCurrent(stopGen) {
-                        // 仲裁器、release、engine.stop、service.stop 与快照必须在同一个
-                        // lifecycleLock 临界区内。若新启动先推进世代，此块整体不执行；
-                        // 若本停机先获锁，新启动只能等全部清理副作用结束再继续。
+                // T-231：声音先停，再等正在打开的通道收住，最后才关通道，先后见 [VoiceStop]。
+                val teardownRan = VoiceStop.run(
+                    generation = stopGen,
+                    io = Dispatchers.IO,
+                    sound = {
                         stopArbiter()
-                        runCatching { VirtualMicEngine.release(getApplication()) }
-                        runCatching { AppAudioPreview.stop() }
-                        runCatching { RvcAudioService.stop(getApplication()) }
-                        runCatching {
+                        AppAudioPreview.stop()
+                    },
+                    silent = { _halActive.value = false },
+                    settle = { pendingInjection?.join() },
+                    rest = listOf<() -> Unit>(
+                        { VirtualMicEngine.release(getApplication()) },
+                        { RvcAudioService.stop(getApplication()) },
+                        {
                             StatusSnapshot.writeStoppedIf(
                                 core.filesDir,
                                 noticeMsg,
                                 expectedGeneration = stopGen,
                             ) { !AppAudioPreview.isRunning() }
-                        }
-                    }
-                }
+                        },
+                    ),
+                )
                 // 过期停机整体跳过时，绝不让旧协程清新会话 UI 状态。
                 if (teardownRan) {
                     _halActive.value = false

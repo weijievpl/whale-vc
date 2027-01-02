@@ -444,7 +444,7 @@ class StatusSnapshotAndNoticeSafetyTest {
         assertTrue("ViewModel 停机出口必须走 writeStoppedIf", vm.contains("StatusSnapshot.writeStoppedIf("))
         assertTrue("M3 统一原生 start 入口必须推进世代号", Regex("StatusSnapshot\\.advanceGeneration\\(\\)").findAll(vm).count() >= 1)
         assertFalse("不得再有无条件 writeStopped(core", vm.contains("StatusSnapshot.writeStopped(core.filesDir"))
-        assertTrue("ViewModel 停机必须把全部 teardown 置于 runTeardownIfCurrent", vm.contains("StatusSnapshot.runTeardownIfCurrent(stopGen)"))
+        assertTrue("ViewModel 停机必须把全部 teardown 交给按世代收尾的 VoiceStop", vm.contains("VoiceStop.run(") && vm.contains("generation = stopGen,"))
         val nativeStart = vm.indexOf("fun setHalActive(")
         val roleGuard = vm.indexOf("if (!RoleManager.isStreamQdqRole", nativeStart)
         val advanceIdx = vm.indexOf("StatusSnapshot.advanceGeneration()", roleGuard)

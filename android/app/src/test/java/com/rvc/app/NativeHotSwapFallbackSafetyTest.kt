@@ -43,7 +43,7 @@ class NativeHotSwapFallbackSafetyTest {
         assertTrue("停机事务必须释放虚拟麦", stopPath.contains("VirtualMicEngine.release(getApplication())"))
         assertTrue("停机事务必须停止预览引擎", stopPath.contains("AppAudioPreview.stop()"))
         assertTrue("停机事务必须停止前台服务", stopPath.contains("RvcAudioService.stop(getApplication())"))
-        assertTrue("副作用必须由生命周期锁/世代守卫包围", stopPath.contains("StatusSnapshot.runTeardownIfCurrent(stopGen)"))
+        assertTrue("副作用必须由生命周期锁/世代守卫包围", stopPath.contains("VoiceStop.run(") && stopPath.contains("generation = stopGen,"))
         assertTrue("停机成功后必须同步清理注入运行状态", stopPath.contains("_injectRunning.value = false"))
         assertTrue("停机成功后必须同步清理注入开启状态", stopPath.contains("_injectOpening.value = false"))
         assertTrue("强制回退必须绕过常规无动作早退", vm.contains("if (!forceStop && active == voiceIsRunning"))
