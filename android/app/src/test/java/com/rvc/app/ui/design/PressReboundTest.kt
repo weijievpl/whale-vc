@@ -83,7 +83,7 @@ class PressReboundTest {
     /** 每一个拨动型控件都给开 / 关两种手感；整行能点的，行和里面的开关各管各的，不会震两下。 */
     @Test fun everySwitchTellsOnFromOff() {
         val calls = sources().flatMap { (file, text) -> Regex("\\.toggleable\\(").findAll(text).map { file to text.substring(it.range.first, minOf(text.length, it.range.first + 420)) } }
-        assertEquals("开关行三种，耳返一行，灵动岛圆钮一个，筛选面板一行，收藏的星一颗", 7, calls.size)
+        assertEquals("开关行三种，耳返一行，灵动岛圆钮一个，筛选面板一行，收藏的星一颗，调色盘挑音色一行", 8, calls.size)
         for ((file, call) in calls) if (file != "island/IslandConsole.kt") assertTrue("$file：$call", Regex("haptics\\.toggled\\(\\w+\\)").containsMatchIn(call))
         val island = src("island/IslandConsole.kt")
         assertTrue(island.contains("haptics.toggled(!state.earbackEnabled)\n                        onCommand(IslandCommand.SetEarbackEnabled(!state.earbackEnabled))"))
