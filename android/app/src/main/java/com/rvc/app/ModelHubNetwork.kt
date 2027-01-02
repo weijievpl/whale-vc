@@ -112,6 +112,8 @@ object ModelHubNetwork {
         val percent: Int? = null,
         val downloadedBytes: Long? = null,
         val totalBytes: Long? = null,
+        /** 还在从网上取；false 是已经在手机上转换了。 */
+        val fetching: Boolean = false,
     )
 
     data class ImportedRole(
@@ -339,12 +341,12 @@ object ModelHubNetwork {
             val indexFile = index?.let { File(downloadStage, "voice.index") }
 
             fun cancellationCheck() { job?.ensureActive() }
-            fun progress(stage: String, done: Long? = null, total: Long? = null) {
+            fun progress(stage: String, done: Long? = null, total: Long? = null, fetching: Boolean = false) {
                 cancellationCheck()
                 val percent = if (done != null && total != null && total > 0L) {
                     ((done * 100L) / total).toInt().coerceIn(0, 100)
                 } else null
-                onProgress(Progress(stage, percent, done, total))
+                onProgress(Progress(stage, percent, done, total, fetching))
             }
 
             fun download(file: ModelScopeFile, dest: File, words: String, inspect: (ByteArray) -> Unit = {}) {
@@ -352,7 +354,7 @@ object ModelHubNetwork {
                 // 有特别的话要说（改慢了、对方让等着），就先说那句，进度不动。
                 var note: String? = null
                 var sofar = 0L
-                progress(words, sofar, total)
+                progress(words, sofar, total, fetching = true)
                 downloadCommunityFile(
                     file = file.metadata,
                     dest = dest,
@@ -362,11 +364,11 @@ object ModelHubNetwork {
                     inspect = inspect,
                     say = { said ->
                         note = said
-                        progress(said ?: words, sofar, total)
+                        progress(said ?: words, sofar, total, fetching = true)
                     },
                     onProgress = { done, _ ->
                         sofar = done
-                        progress(note ?: words, sofar, total)
+                        progress(note ?: words, sofar, total, fetching = true)
                     },
                 )
                 cancellationCheck()

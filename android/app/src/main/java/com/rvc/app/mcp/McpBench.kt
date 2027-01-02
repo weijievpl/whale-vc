@@ -94,12 +94,16 @@ internal data class PhoneBusy(val holder: String, val say: String) {
     companion object {
         const val LIVE = "live"
         const val TRIAL = "trial"
+        const val IMPORT = "import"
 
         /** 用户点了开始，会话还没登记上的那一小会儿。 */
         val STARTING = PhoneBusy(LIVE, "用户正在开始变声，两样不能同时进行。等用户停了再试")
 
         /** 用户点了转换文件，租约还没拿到手的那一小会儿。 */
         val CONVERTING = PhoneBusy("convert", "用户正在转换文件，等它完成再试")
+
+        /** 转换一个模型要占不少内存，和变声、试变声不挤在一起。 */
+        val IMPORTING = PhoneBusy(IMPORT, "手机正在导入音色，等它装完再试")
 
         /** 照会话租约说话：实时变声、自检、转换文件这些，同一时刻只有一个。空着返回 null。 */
         fun now(): PhoneBusy? = if (PreviewSession.ownerSession != 0) {

@@ -176,6 +176,7 @@ internal fun McpSheet(onDismiss: () -> Unit) {
         Reach(look) { said = it }
         Pairing(host, look) { said = it }
         Allowed(look)
+        Importing(host)
         Studio(host, seen) { said = it }
         Recent(seen, host)
     }
@@ -300,6 +301,20 @@ private fun Allowed(look: McpLook) {
                 scope.title, checked = scope in look.scopes, onCheckedChange = { on -> McpService.change(context) { it.allow(scope, on) } },
                 note = scope.note, last = scope == McpScope.ROWS.last(),
             )
+        }
+    }
+}
+
+/** AI 正在装的那个音色：看得见走到哪了，随时能停。没在装就不占地方。 */
+@Composable
+private fun Importing(host: McpHost) {
+    val ops = host.desk.room.ops
+    val now by ops.live.collectAsStateWithLifecycle()
+    val op = now ?: return
+    WhaleGroup(header = "AI 正在导入音色", footer = "取消以后，下好的部分先留着，再装一次会接着下。") {
+        WhaleRow(op.name, value = "${op.percent}%", note = op.stage)
+        WhaleGroupBlock(last = true) {
+            WhaleButton("取消导入", onClick = { ops.drop("用户在手机上取消了") }, Modifier.fillMaxWidth(), enabled = !op.stopping, onClickLabel = "取消 AI 的导入")
         }
     }
 }

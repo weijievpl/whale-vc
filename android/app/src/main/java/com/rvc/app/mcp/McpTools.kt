@@ -149,6 +149,8 @@ internal class McpTool(
     private val again: Boolean = true,
     /** 会删东西，或者整份换掉。 */
     private val destroys: Boolean = false,
+    /** 会去网上问。 */
+    private val outward: Boolean = false,
     private val output: Map<String, Any?>,
     private val input: (Set<McpScope>) -> Map<String, Any?>,
     val run: (McpCall) -> McpDone,
@@ -157,11 +159,11 @@ internal class McpTool(
 
     fun card(granted: Set<McpScope>): Map<String, Any?> = linkedMapOf(
         "name" to name, "title" to title, "description" to about, "inputSchema" to input(granted), "outputSchema" to output,
-        "annotations" to linkedMapOf("readOnlyHint" to reads, "destructiveHint" to destroys, "idempotentHint" to again, "openWorldHint" to false),
+        "annotations" to linkedMapOf("readOnlyHint" to reads, "destructiveHint" to destroys, "idempotentHint" to again, "openWorldHint" to outward),
     )
 }
 
-/** T-234：九个工具，T-235 又加三个（[McpStudio]），T-237 加上改名字和头像的（[McpRoles]）。参数先全部看懂、收进范围，再一次换上；看不懂的整个不做。 */
+/** T-234：九个工具，T-235 又加三个（[McpStudio]），T-237 加上搜音色、装音色（[McpModels]）和改名字、头像（[McpRoles]）。参数先全部看懂、收进范围，再一次换上；看不懂的整个不做。 */
 internal object McpTools {
     const val STOP = "wv_emergency_stop"
     private const val ROLE_CHARS = 200
@@ -277,6 +279,7 @@ internal object McpTools {
         val f0 = args.word("f0", listOf(McpFaces.AUTO) + McpFaces.cores.keys)
         val ear = args.flag("streamEar")
         if (args.empty) throw args.bad("至少写一个参数")
+        if (running == true) call.desk.room.ops.busy()?.let { throw it }
         val done = ArrayList<String>()
         val refused = ArrayList<Map<String, Any?>>()
         val after = call.write(McpScope.ENGINE) { phone ->
@@ -391,7 +394,7 @@ internal object McpTools {
     }
 
     private val stop = McpTool(
-        STOP, "全部停下", "马上停止变声、关掉耳返和送往别的应用的声音，正在跑的试变声也停。什么时候都能用，不用另外的权限",
+        STOP, "全部停下", "马上停止变声、关掉耳返和送往别的应用的声音，正在跑的试变声、导入也停。什么时候都能用，不用另外的权限",
         emptySet(), reads = false,
         output = given("silent" to plain("boolean", "声音已经停了"), "sending" to plain("boolean", "还在送往别的应用"), "earback" to plain("boolean", "耳返还开着"), need = listOf("silent", "sending", "earback")),
         input = { table() },
@@ -399,6 +402,7 @@ internal object McpTools {
         // 先作废排着队的，再停：不然刚停下，排在后面的「开始变声」又把它打开了。
         call.cut()
         call.desk.room.bench.drop()
+        call.desk.room.ops.drop("按了全部停下")
         WarmShelf.trial.drop()
         val now = call.desk.halt()
         McpDone(
@@ -413,7 +417,7 @@ internal object McpTools {
         else -> "都停了"
     }
 
-    val all: List<McpTool> = listOf(status, telemetry, catalog, voice, engine, tuning, rack, recipe) + McpStudio.all + McpRoles.tool + stop
+    val all: List<McpTool> = listOf(status, telemetry, catalog, voice, engine, tuning, rack, recipe) + McpStudio.all + McpModels.all + McpRoles.tool + stop
     fun named(name: String?): McpTool? = all.firstOrNull { it.name == name }
 
     private fun actions(granted: Set<McpScope>): List<String> = listOfNotNull(

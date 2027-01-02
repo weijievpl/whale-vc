@@ -712,6 +712,8 @@ internal fun GlassRealModelScreen(
                 confirming = null
                 if (!vm.repos.stands(order)) {
                     vm.postNotice("仓库里的文件刚刚换过，请看一眼再确认")
+                } else if (vm.importing) {
+                    vm.postNotice("正在导入别的音色，请等它完成")
                 } else {
                     // 进度在页面底部的任务条上，文件列表挡着就看不见了。
                     vm.repos.close()
@@ -720,6 +722,7 @@ internal fun GlassRealModelScreen(
                         return@WhaleDialogAction
                     }
                     communityImporting = true
+                    vm.pageImporting = true
                     communityProgressPercent = 0
                     val op = vm.importDesk.begin()
                     val about = ImportAbout.of(order.card, community.asked)
@@ -755,6 +758,7 @@ internal fun GlassRealModelScreen(
                             vm.postNotice("导入已取消")
                         } finally {
                             communityImporting = false
+                            vm.pageImporting = false
                             communityImportJob = null
                         }
                     }

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.rvc.app.audio.calm
 import com.rvc.app.rack.withMicOf
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -1586,8 +1587,30 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     @Volatile private var batchCancel: java.util.concurrent.atomic.AtomicBoolean? = null
 
-    /** 一次能取消的导入。[cancel] 是用户按的取消；[isCancelled] 还包括页面整个关掉。 */
-    private class ImportTask(val app: Application, val cancel: java.util.concurrent.atomic.AtomicBoolean, val isCancelled: () -> Boolean)
+    /** 一次能取消的导入。[cancel] 是用户按的取消；[isCancelled] 还包括页面整个关掉。[byAi] 是 AI 请求的。 */
+    private class ImportTask(val app: Application, val cancel: java.util.concurrent.atomic.AtomicBoolean, val byAi: Boolean, val isCancelled: () -> Boolean) {
+        /** 公共文件所有音色都在用，AI 不能换。 */
+        fun refuseShared(zip: File) {
+            if (byAi && RoleManager.isSharedPackage(zip)) error("这个包里是鲸变的公共文件，不是音色，要用户自己导入")
+        }
+    }
+
+    /** T-237：替 AI 装音色时，走到哪了、最后怎么样，往这里报。 */
+    internal interface ImportWatch {
+        val cancel: java.util.concurrent.atomic.AtomicBoolean
+        fun step(fetching: Boolean, text: String, percent: Int)
+
+        /** 一定会叫一次，就算页面整个关掉了。[said] 是给人看的总结。 */
+        fun ended(said: String, tally: ImportTally)
+    }
+
+    @Volatile private var importWatch: ImportWatch? = null
+
+    /** 音色页自己在装社区里的 .pth：那一个任务跟着页面走，不经过 [startImport]。 */
+    @Volatile internal var pageImporting = false
+
+    /** 正在装音色，不管是谁请求的。 */
+    internal val importing: Boolean get() = batchCancel != null || pthImportJob?.isActive == true || pageImporting
 
     /** 导入结束：[message] 是不出卡片时说的话，[tally] 里有新装上的才出卡片。 */
     private class ImportEnd(val message: String, val tally: ImportTally = ImportTally())
@@ -1640,35 +1663,42 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 批量导入和压缩包导入的共同外壳：与别的下载、导入互斥，可以取消，收尾一定复位任务条。[work] 在 IO 线程上跑。 */
-    private fun startImport(firstStage: String, from: ImportFrom = ImportFrom.LOCAL, about: ImportAbout = ImportAbout(), repo: ImportRepo? = null, work: (ImportTask) -> ImportEnd) {
-        if (_downloading.value) {
-            _importResult.value = BUSY
-            _notice.value = BUSY
-            return
+    private fun startImport(firstStage: String, from: ImportFrom = ImportFrom.LOCAL, about: ImportAbout = ImportAbout(), repo: ImportRepo? = null, watch: ImportWatch? = null, work: (ImportTask) -> ImportEnd): Boolean {
+        if (_downloading.value || pageImporting) {
+            if (watch == null) {
+                _importResult.value = BUSY
+                _notice.value = BUSY
+            }
+            return false
         }
-        val cancel = java.util.concurrent.atomic.AtomicBoolean(false)
+        val cancel = watch?.cancel ?: java.util.concurrent.atomic.AtomicBoolean(false)
         batchCancel = cancel
+        importWatch = watch
         _downloading.value = true
         _pthImportCancellable.value = true
         _importResult.value = null
-        showProgress(firstStage, 0)
+        showStep(firstStage, 0, fetching = from == ImportFrom.COMMUNITY)
         val app = getApplication<Application>()
         val op = importDesk.begin()
-        pthImportJob = viewModelScope.launch {
-            var said: String? = "导入已取消"
+        var last = ImportEnd("导入已取消")
+        val job = viewModelScope.launch {
+            var said: String? = last.message
             try {
                 val end = withContext(Dispatchers.IO) {
                     val batchJob = coroutineContext[kotlinx.coroutines.Job]
                     val task = ImportTask(
                         app,
                         cancel,
+                        byAi = watch != null,
                         isCancelled = { cancel.get() || batchJob?.isActive == false },
                     )
                     work(task)
                 }
+                last = end
                 said = finishImport(ImportDone(op, from, end.tally, end.message, about, repo))
             } finally {
                 batchCancel = null
+                importWatch = null
                 _pthImportCancellable.value = false
                 pthImportJob = null
                 _downloading.value = false
@@ -1679,11 +1709,83 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 said?.let { _notice.value = it }
             }
         }
+        pthImportJob = job
+        job.invokeOnCompletion { watch?.ended(last.message, last.tally) }
+        return true
     }
 
-    private fun showProgress(text: String, percent: Int) {
+    private fun showProgress(text: String, percent: Int) = showStep(text, percent, fetching = false)
+    private fun showStep(text: String, percent: Int, fetching: Boolean) {
         _downloadProgress.value = percent.coerceIn(0, 100)
         _downloadState.value = text
+        importWatch?.step(fetching, text, percent)
+    }
+
+    /**
+     * T-237：AI 请求装的一个音色。和用户自己点导入是同一条路、同一把锁，任务条和「导入成功」的卡片也一样。
+     * 在主线程上叫；返回没开始的原因。
+     */
+    internal fun importForAi(ask: com.rvc.app.mcp.PhoneImport, watch: ImportWatch): String? {
+        val started = when (ask) {
+            is com.rvc.app.mcp.PhoneImport.Upload -> importUpload(ask, watch)
+            is com.rvc.app.mcp.PhoneImport.Community ->
+                if (ask.order.main.metadata.kind == ModelScopeCatalog.FileKind.ZIP) importCommunityZip(ask.order, watch) else importCommunityVoice(ask.order, watch)
+        }
+        return if (started) null else BUSY
+    }
+
+    /** 电脑传过来的一个 .pth 或 .zip。 */
+    private fun importUpload(ask: com.rvc.app.mcp.PhoneImport.Upload, watch: ImportWatch): Boolean = startImport("正在准备导入…", watch = watch) { task ->
+        val uri = Uri.fromFile(ask.file)
+        if (ask.name.endsWith(".zip", ignoreCase = true)) endOfZip(task, "电脑传来的/${ask.name}".take(120)) { installZip(task, uri, ask.name, ::showProgress, local = ask.file) }
+        else endOfVoice(task) {
+            val done = installVoice(task, pickedVoice(task.app, uri, null, ask.name), ::showProgress)
+            ImportEnd(done.note ?: "音色已导入", if (done.patched) ImportTally(patched = 1) else ImportTally(made = listOf(ImportTally.Made(done.id, done.note, ask.name))))
+        }
+    }
+
+    /** 社区里的一个 .pth，连配好的索引。下载核对和转换都是 [ModelHubNetwork.importModelScopeFiles] 做的，和音色页同一份。 */
+    private fun importCommunityVoice(order: ImportOrder, watch: ImportWatch): Boolean =
+        startImport("正在下载音色…", ImportFrom.COMMUNITY, ImportAbout.of(order.card, null), ImportRepo.of(order.card), watch) { task ->
+            endOfVoice(task) {
+                val result = kotlinx.coroutines.runBlocking {
+                    val work = async {
+                        ModelHubNetwork.importModelScopeFiles(
+                            task.app, order, licenseConfirmed = true,
+                            onProgress = { now ->
+                                val percent = now.percent ?: 0
+                                showStep(now.stage, if (now.fetching) ArchiveProgress.downloading(percent.toLong(), 100L) else ArchiveProgress.installing(percent), now.fetching)
+                            },
+                        )
+                    }
+                    val guard = launch {
+                        while (!task.isCancelled()) kotlinx.coroutines.delay(100)
+                        work.cancel()
+                    }
+                    try {
+                        work.await()
+                    } finally {
+                        guard.cancel()
+                    }
+                }
+                val made = result.imported
+                if (made == null) {
+                    repos.forget(order.card)
+                    error(result.error ?: "没能装上，请再试一次")
+                }
+                runCatching { roleMetaStore.markCommunity(listOf(made.roleId)) }
+                ImportEnd("已导入，在「我的音色」里", ImportTally(made = listOf(ImportTally.Made(made.roleId, file = order.main.metadata.name))))
+            }
+        }
+
+    /** 装一个 .pth，取消和没装上都说成一句话。 */
+    private fun endOfVoice(task: ImportTask, install: () -> ImportEnd): ImportEnd = try {
+        install()
+    } catch (c: java.util.concurrent.CancellationException) {
+        if (!task.cancel.get()) throw c
+        ImportEnd("导入已取消")
+    } catch (e: Throwable) {
+        ImportEnd("导入失败：${PlainWords.why(e).removePrefix("导入失败：")}")
     }
 
     private fun displayNameOf(app: Application, uri: Uri): String = runCatching {
@@ -1731,7 +1833,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             result.plan.size > 1 -> ImportEnd(result.plan.summary(), result.plan.tally())
             only == null && result.plan.outcome(0) == BatchImportPlan.Outcome.SKIPPED -> ImportEnd("没有导入：${result.plan.reason(0)}")
             // 没有新装的，但事情办成了：只给已有的音色补了一个文件。
-            only == null && result.plan.outcome(0) == BatchImportPlan.Outcome.OK -> ImportEnd(result.plan.reason(0).orEmpty())
+            only == null && result.plan.outcome(0) == BatchImportPlan.Outcome.OK -> ImportEnd(result.plan.reason(0).orEmpty(), result.plan.tally())
             only == null -> error(result.plan.reason(0) ?: "没能装上")
             only == "shared" -> ImportEnd("公共文件已导入")
             else -> ImportEnd("音色已导入：$only" + (result.plan.reason(0)?.let { "；$it" } ?: ""), result.plan.tally())
@@ -1760,6 +1862,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val ids = ArrayList<String>()
         val plan = borrowZip(task, uri, local) { zip ->
             if (RoleManager.isRolePackage(zip)) {
+                task.refuseShared(zip)
                 stage("正在解压…", 0)
                 BatchImportPlan(listOf(BatchImportPlan.Item(uri.toString(), name))).apply {
                     try {
@@ -1793,9 +1896,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      * 社区里打包成 .zip 的音色：下载核对完，走和本地压缩包同一条路——拆包、配索引、挨个转换。
      * 下载和安装是同一个任务，随时能取消，离开页面也不断。调用前必须已经让用户确认过许可。
      */
-    internal fun importCommunityZip(order: ImportOrder) {
+    internal fun importCommunityZip(order: ImportOrder, watch: ImportWatch? = null): Boolean {
         val file = order.main
-        startImport("正在下载压缩包…", ImportFrom.COMMUNITY, ImportAbout.of(order.card, plaza.view.value.asked), ImportRepo.of(order.card)) { task ->
+        return startImport("正在下载压缩包…", ImportFrom.COMMUNITY, ImportAbout.of(order.card, plaza.view.value.asked.takeIf { watch == null }), ImportRepo.of(order.card), watch) { task ->
             // 同一时刻只有一个导入，用固定的文件夹：上次中途被杀掉留下的，这次开头就清了。
             val dir = File(task.app.cacheDir, "modelzip")
             try {
@@ -1806,10 +1909,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         ModelHubNetwork.downloadModelScopeArchive(
                             order, dir, ModelHubNetwork.partsDir(task.app.cacheDir),
                             checkActive = { if (task.isCancelled()) throw PthImportCancelled() },
-                            say = { said -> note = said; said?.let { showProgress(it, percent) } },
+                            say = { said -> note = said; said?.let { showStep(it, percent, fetching = true) } },
                             onProgress = { done, total ->
                                 percent = ArchiveProgress.downloading(done, total)
-                                showProgress(note ?: "正在下载压缩包…", percent)
+                                showStep(note ?: "正在下载压缩包…", percent, fetching = true)
                             },
                         )
                     } catch (e: Exception) {
@@ -1831,6 +1934,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             when (val item = pack.items[i]) {
                 is VoicePackage.Broken -> error(item.reason)
                 is VoicePackage.Pack -> {
+                    task.refuseShared(item.file)
                     report("正在解压…", 0)
                     ids += RoleManager.importZipFile(item.file, core.filesDir)
                     ids.last().takeIf { it != "shared" }?.let { plan.made(i, it) }
