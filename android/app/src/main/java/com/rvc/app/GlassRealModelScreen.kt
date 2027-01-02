@@ -86,6 +86,7 @@ internal fun GlassRealModelScreen(
     var sourceTab by place::tab
     var manageTarget by remember { mutableStateOf<RoleInfo?>(null) }
     var passportOf by remember { mutableStateOf<RoleInfo?>(null) }
+    var showBlend by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var avatarTargetId by remember { mutableStateOf<String?>(null) }
     // T-116：等用户选原 .pth 的角色；系统选文件期间进程可能被回收，所以存进可恢复状态。
     var tail19TargetId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -498,6 +499,9 @@ internal fun GlassRealModelScreen(
                         fullSpan("fitting") {
                             WhaleGroup {
                                 WhaleRow(FittingCopy.TITLE, note = FittingCopy.ENTRY, onClick = vm::openListening, onClickLabel = FittingCopy.OPEN)
+                                if (roles.size >= com.rvc.app.pthimport.BlendRecipe.LEAST) WhaleRow(
+                                    BlendCopy.TITLE, note = BlendCopy.ENTRY, onClick = { vm.openBlend(); showBlend = true }, onClickLabel = "打开音色调色盘",
+                                )
                                 WhaleRow(StarterVoices.TITLE, value = StarterVoices.entryNote(builtinLinks), onClick = { showStarters = true }, onClickLabel = "打开试机音色", last = true)
                             }
                         }
@@ -800,6 +804,7 @@ internal fun GlassRealModelScreen(
             onShowPassport = { passportOf = role },
         )
     }
+    if (showBlend) BlendSheet(vm, onDismiss = { showBlend = false })
     passportOf?.let { role ->
         role.passport?.let { ModelPassportSheet(role.name, it, onDismiss = { passportOf = null }) }
     }

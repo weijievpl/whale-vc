@@ -34,13 +34,13 @@ class WhaleSliderTest {
         assertTrue("组件库自带的滑杆不跟随强调色：$foreign", foreign.isEmpty())
         val uses = all.mapValues { (_, text) -> text.occurrences("WhaleSlider(") }.filterValues { it > 0 }
         assertEquals(
-            "环境音 / 伴奏音量、活力强度、耳返音量、试衣间、音色参数五根、机架模块、照片淡化、防串麦的敏感度都是同一根",
-            mapOf("AudioExperiencePanel.kt" to 3, "BusHomeCards.kt" to 1, "FittingRoomSheet.kt" to 1, "GlassModelLibrary.kt" to 5, "GlassRackScreen.kt" to 1, "GlassSettingsScreen.kt" to 1, "OwnerGateSheet.kt" to 1, "WhaleSlider.kt" to 1),
+            "环境音 / 伴奏音量、活力强度、耳返音量、试衣间、音色参数五根、机架模块、照片淡化、防串麦的敏感度、调色盘的比例都是同一根",
+            mapOf("AudioExperiencePanel.kt" to 3, "BlendSheet.kt" to 1, "BusHomeCards.kt" to 1, "FittingRoomSheet.kt" to 1, "GlassModelLibrary.kt" to 5, "GlassRackScreen.kt" to 1, "GlassSettingsScreen.kt" to 1, "OwnerGateSheet.kt" to 1, "WhaleSlider.kt" to 1),
             uses,
         )
         val bars = all.mapValues { (_, text) -> text.occurrences("SlideBar(") }.filterValues { it > 0 }
         assertEquals("强调色渐变条与滑杆共用一套手势", mapOf("AccentBar.kt" to 1, "WhaleSlider.kt" to 2), bars)
-        // 自己画的可拖控件只剩这一根与总线首页的三联滑杆。
+        // 自己画的左右拖的控件只剩这一根与总线首页的三联滑杆；调色盘的圆盘是四面八方拖的，不在这里。
         assertEquals(setOf("BusHomeCards.kt", "WhaleSlider.kt"), all.filterValues { it.contains("detectHorizontalDragGestures(") }.keys)
         assertEquals("两处的空槽同一个颜色", setOf("BusHomeCards.kt", "GlassPalette.kt", "GlassRackScreen.kt", "WhaleSlider.kt"), all.filterValues { it.contains("sliderGroove()") }.keys)
     }
