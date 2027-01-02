@@ -230,7 +230,7 @@ class RootHelperLaunch(directory: java.io.File, val generation: Int) {
     }
     private val token = permit.name
 
-    private fun quoted(value: String): String = "'" + value.replace("'", "'\"'\"'") + "'"
+    private fun quoted(value: String): String = RootHelperScripts.quoted(value)
     private fun shellPath(file: java.io.File): String = quoted(file.absolutePath.replace(java.io.File.separatorChar, '/'))
 
     /** Publish the shell PID before checking permission, then keep that PID through exec. */

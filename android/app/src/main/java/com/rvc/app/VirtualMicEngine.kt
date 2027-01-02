@@ -480,7 +480,7 @@ object VirtualMicEngine {
         .start()
 
 
-    /** 把 dex + env.sh 落到 App 私有目录（同一 uid，无权限问题；root 可读写）。 */
+    /** 把 dex 和照本机写的 env.sh 落到 App 私有目录（同一 uid，无权限问题；root 可读写）。 */
     private fun stageAssets(ctx: Context): String? {
         val dir = ctx.filesDir?.absolutePath ?: return "filesDir 不可用"
         helperDir = "$dir/vmic"
@@ -489,7 +489,6 @@ object VirtualMicEngine {
             if (!d.exists()) d.mkdirs()
             for ((assetName, outName) in listOf(
                 "vmicinject/classes.dex" to "vmic_inject.dex",
-                "vmicinject/env.sh" to "env.sh",
                 // 【v0.4.1】自检探针：一次进程内测完所有 preset（修 ANR）。
                 // 必须由**另一个 uid** 读 —— 注入策略排除了本 App 的 uid。
                 "vmicinject/selftest.dex" to "selftest.dex",
@@ -501,12 +500,20 @@ object VirtualMicEngine {
                 ctx.assets.open(assetName).use { ins -> out.outputStream().use { ins.copyTo(it) } }
                 // ART 拒绝 "Writable dex file ... is not allowed"，落盘后必须去掉写权限。
                 // 这一步只影响「本次运行」，下次覆写前会再恢复，不会卡死。
-                if (outName.endsWith(".dex")) {
-                    out.setReadable(true, false)
-                    out.setWritable(false, false)
-                    out.setExecutable(false, false)
-                }
+                out.setReadable(true, false)
+                out.setWritable(false, false)
+                out.setExecutable(false, false)
             }
+            // T-231：类路径照这台手机自己的写；安装包里那一份是旧系统的，只用来补缺的。
+            val env = RootHelperScripts.env(
+                device = { System.getenv(it) },
+                asset = ctx.assets.open("vmicinject/env.sh").use { it.reader().readText() },
+            )
+            java.io.File(helperDir, "env.sh").apply {
+                if (exists()) runCatching { setWritable(true, true) }
+                writeText(env.text)
+            }
+            diag("env.sh：${env.describe()}")
             sinkPath = INJECT_PORT.toString()
             null
         }.getOrElse { "helper 资源落盘失败: ${it.message}" }
@@ -660,15 +667,6 @@ object VirtualMicEngine {
                 // 结果是 force 把自己杀掉，后面的 `rm -f stop` 永远执行不到，
                 // 于是 stop 残留 → 下一次 helper 起来就秒退（这才是反复失败的完整链条）。
                 // 改用 "comm==main 且 cmdline 含 VmicInject" 双重判定，精确且不会自杀。
-                val alive = "for p in /proc/[0-9]*; do " +
-                    "[ \"\$(cat \$p/comm 2>/dev/null)\" = main ] || continue; " +
-                    "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
-                    "case \"\$c\" in *VmicInject*) exit 0;; esac; done; exit 1"
-                val force = "for p in /proc/[0-9]*; do " +
-                    "[ \"\$(cat \$p/comm 2>/dev/null)\" = main ] || continue; " +
-                    "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
-                    "case \"\$c\" in *VmicInject*) " +
-                    "kill -9 \${p#/proc/} 2>/dev/null;; esac; done"
                 // 【v0.2.4 重写：注入通道启动失败的完整根因链】
                 // 旧顺序 touch stop → 等 → pkill → 再轮询 → rm stop，
                 // 但 pkill -f 在本机（termux 缺 libprocps.so / 部分 ROM 不带 -f）
@@ -682,26 +680,9 @@ object VirtualMicEngine {
                 // 而 $alive 自己内部就有单引号（tr '\0' ' '）→ 引号嵌套被破坏，
                 // 实际执行的是被截断的残句，"杀进程"这一步从来没成功过。
                 // 改法：把 alive/force 收进 shell 函数，同进程内直接调用，不套引号。
-                val setup = "alive() { for p in /proc/[0-9]*; do " +
-                    "[ \"\$(cat \$p/comm 2>/dev/null)\" = main ] || continue; " +
-                    "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
-                    "case \"\$c\" in *VmicInject*) return 0;; esac; done; return 1; }; " +
-                    "force() { for p in /proc/[0-9]*; do " +
-                    "[ \"\$(cat \$p/comm 2>/dev/null)\" = main ] || continue; " +
-                    "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
-                    "case \"\$c\" in *VmicInject*) kill -9 \${p#/proc/} 2>/dev/null;; " +
-                    "esac; done; }; " +
-                    "touch '$dir/stop' 2>/dev/null; " +
-                    "if alive; then " +
-                    // No residual helper at first check: skip both force() and its 0.5 s wait.
-                    "for i in 1 2 3 4 5 6 7 8; do alive || break; sleep 0.2; done; " +
-                    "if alive; then force; sleep 0.5; " +
-                    "for i in 1 2 3 4 5 6; do alive || break; sleep 0.2; done; fi; fi; " +
-                    "rm -f '$status' '$log' '$dir/stop'; " +
-                    "for i in 1 2 3 4 5 6; do " +
-                    "[ -e '$dir/stop' ] || break; " +
-                    "rm -f '$dir/stop'; sleep 0.12; done; " +
-                    "rm -f '$dir/stop'"
+                // 【T-231】脚本正文收在 RootHelperScripts，单测用真的 sh 跑。
+                val bootLog = "$dir/helper_boot.log"
+                val setup = RootHelperScripts.setup(dir, status, log, bootLog)
 
                 // 启 helper：第一个参数是端口，传 0 = 由系统分配（动态端口）。
                 // 【v0.2.2】固定端口 17321 一旦被别的进程占用，App 就永远
@@ -742,7 +723,6 @@ object VirtualMicEngine {
                 //   · 真机实测"仅 unset / 显式 export 系统路径"两条路都能起 helper
                 //     （phase=LISTEN tracks=2 port=39117, policy 2→3）；
                 //   · 写死路径会把某个 ROM 的目录布局固化进代码，换机型可能反而找不到库。
-                val bootLog = "$dir/helper_boot.log"
                 // 【OPT-C.2 孤儿自愈】把本 App 的 pid 写进 vmic 目录：
                 // helper 周期检查 /proc/<pid> 是否还在；App 被系统 LMK 杀死后
                 // helper 会自我退出并释放 AudioPolicy（实测发现过孤儿 helper
@@ -864,13 +844,9 @@ object VirtualMicEngine {
                             "echo '--status--'; cat '$status' 2>/dev/null; " +
                             "echo '--log--'; tail -20 '$log' 2>/dev/null; " +
                             // 【v0.3.8】这两份才是崩溃在 Java 之前的唯一线索
-                            "echo '--bootlog--'; tail -30 '$dir/helper_boot.log' 2>/dev/null; " +
+                            "echo '--bootlog--'; tail -30 '$bootLog' 2>/dev/null; " +
                             "echo '--dex--'; ls -l '$dir/vmic_inject.dex' 2>/dev/null; " +
-                            "echo '--proc--'; for p in /proc/[0-9]*; do " +
-                            "[ \"\$(cat \$p/comm 2>/dev/null)\" = main ] || continue; " +
-                            "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
-                            "case \"\$c\" in *VmicInject*) echo \"alive \${p#/proc/}\";; " +
-                            "esac; done; " +
+                            "echo '--proc--'; " + RootHelperScripts.report() +
                             "echo '--policy--'; dumpsys audio 2>/dev/null | " +
                             "grep -E '^[1-9] AudioMix' | head -3")
                             .inputStream.bufferedReader().readText()
@@ -1245,6 +1221,7 @@ object VirtualMicEngine {
      */
     private fun cleanupDetached(gen: Int, reason: String = "", expectedBinder: android.os.IBinder? = null) {
         // 从这里开始才是"当前会话独占"的清理区。
+        val began = System.nanoTime()
         val launch = rootHelperLaunch?.takeIf { it.generation == gen }
         if (launch != null && !launch.cancel()) {
             diag("Root helper 启动许可本地撤销失败（gen=$gen），改由 root 清场脚本撤销")
@@ -1285,34 +1262,14 @@ object VirtualMicEngine {
                 // 但内部含 `tr '\0' ' '` 单引号嵌套，导致 shell 截断、清场轮询和强杀失效，
                 // 残留孤儿 helper 占住唯一 LOOP_BACK AudioPolicy 槽位。
                 // 改为与 startHelper() 一致的同进程 shell 函数定义，彻底消除单引号嵌套。
-                val teardown = "alive() { for p in /proc/[0-9]*; do " +
-                    "[ \"\$(cat \$p/comm 2>/dev/null)\" = main ] || continue; " +
-                    "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
-                    "case \"\$c\" in *VmicInject*) return 0;; esac; done; return 1; }; " +
-                    "force() { for p in /proc/[0-9]*; do " +
-                    "[ \"\$(cat \$p/comm 2>/dev/null)\" = main ] || continue; " +
-                    "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
-                    "case \"\$c\" in *VmicInject*) kill -9 \${p#/proc/} 2>/dev/null;; " +
-                    "esac; done; }; " +
-                    (launch?.revokeCommand() ?: "") +
-                    "touch '$helperDir/stop' 2>/dev/null; " +
-                    // ① 给 helper 优雅注销 AudioPolicy 的时间（每 300ms 检查一次）
-                    "for i in 1 2 3 4 5 6 7 8 9 10 11 12; do " +
-                    "alive || break; sleep 0.25; done; " +
-                    // ② 还在就兜底强杀
-                    (launch?.stopCommand() ?: "") + "force; sleep 0.5; " +
-                    // ③ 等进程彻底消失（AudioPolicy 随进程死亡释放）
-                    "for i in 1 2 3 4 5 6; do " +
-                    "alive || break; sleep 0.2; done; " +
-                    // ④ 彻底清掉 stop，避免下一次 helper 启动秒退
-                    "rm -f '$helperDir/stop' '$helperDir/inject.fifo' 2>/dev/null; " +
-                    "for i in 1 2 3 4 5 6; do " +
-                    "[ -e '$helperDir/stop' ] || exit 0; " +
-                    "rm -f '$helperDir/stop'; sleep 0.12; done; " +
-                    "rm -f '$helperDir/stop'"
+                // 【T-231】每看一遍进程要 10 秒时，这里次次撞上 12 秒上限；改用 read 以后才真的是等它做完。
+                val teardown = RootHelperScripts.teardown(
+                    helperDir, revoke = launch?.revokeCommand().orEmpty(), stopOwn = launch?.stopCommand().orEmpty(),
+                )
                 runCatching {
-                    suExec(su, teardown)
-                        .waitFor(12, java.util.concurrent.TimeUnit.SECONDS)
+                    if (!suExec(su, teardown).waitFor(12, java.util.concurrent.TimeUnit.SECONDS)) {
+                        diag("root 清场 12 秒还没做完，不再等它（gen=$gen）")
+                    }
                 }
             }
         }
@@ -1325,7 +1282,7 @@ object VirtualMicEngine {
             runCatching { helperProc?.destroy() }
             helperProc = null
         }
-        diag("cleanup 完成（gen=$gen ${reason}）")
+        diag("cleanup 完成（gen=$gen ${reason}，用时 ${(System.nanoTime() - began) / 1_000_000} ms）")
     }
 
     /** 关停 helper（公开入口：只有"当前 owner 代际"才能真的停）。
