@@ -55,6 +55,7 @@ import com.rvc.app.mcp.McpReach
 import com.rvc.app.mcp.McpScope
 import com.rvc.app.mcp.McpSeen
 import com.rvc.app.mcp.McpService
+import com.rvc.app.mcp.OpKind
 import com.rvc.app.ui.design.WhaleSegmentedControl
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -311,10 +312,17 @@ private fun Importing(host: McpHost) {
     val ops = host.desk.room.ops
     val now by ops.live.collectAsStateWithLifecycle()
     val op = now ?: return
-    WhaleGroup(header = "AI 正在导入音色", footer = "取消以后，下好的部分先留着，再装一次会接着下。") {
+    val blending = op.kind == OpKind.BLEND
+    WhaleGroup(
+        header = if (blending) "AI 正在调新音色" else "AI 正在导入音色",
+        footer = if (blending) "取消以后什么都不留下，原来的音色不受影响。" else "取消以后，下好的部分先留着，再装一次会接着下。",
+    ) {
         WhaleRow(op.name, value = "${op.percent}%", note = op.stage)
         WhaleGroupBlock(last = true) {
-            WhaleButton("取消导入", onClick = { ops.drop("用户在手机上取消了") }, Modifier.fillMaxWidth(), enabled = !op.stopping, onClickLabel = "取消 AI 的导入")
+            WhaleButton(
+                if (blending) "取消调色" else "取消导入", onClick = { ops.drop("用户在手机上取消了") }, Modifier.fillMaxWidth(), enabled = !op.stopping,
+                onClickLabel = if (blending) "取消 AI 的调色" else "取消 AI 的导入",
+            )
         }
     }
 }

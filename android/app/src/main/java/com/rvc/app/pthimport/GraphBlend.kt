@@ -4,6 +4,7 @@
  */
 package com.rvc.app.pthimport
 
+import com.rvc.app.PlainWords
 import com.rvc.app.nativeengine.OnnxPieces
 import java.io.File
 import java.io.OutputStream
@@ -255,7 +256,11 @@ internal class GraphBlend(files: List<File>, private val shares: DoubleArray, pr
         }
     }
 
-    private fun refuse(found: String): Nothing = throw BlendRefused("这几个音色的内部结构不一样，调不到一起（$found）")
+    /** 哪张权重对不上只写进诊断报告，用户要知道的是这几个调不了。 */
+    private fun refuse(found: String): Nothing {
+        PlainWords.keepOriginal("调色时对不上：$found")
+        throw BlendRefused("这几个音色的内部结构不一样，调不到一起")
+    }
 
     private companion object {
         const val VOICE = "n.${DecoderPack.VOICE_WEIGHT}"

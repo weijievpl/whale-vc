@@ -32,6 +32,7 @@ object PreviewSession {
     const val FITTING_HOLDER = "「听自己的变声」"
     const val LATENCY_HOLDER = "延迟测量"
     const val G0_HOLDER = "声码器测速"
+    const val BLEND_HOLDER = "调出新音色"
 
     /** T-236：声音这一路给了别人，AI 试变声留着的模型就马上放掉，把内存和额度让出来；下面几个入口都一样。 */
     fun beginIfNoDiag(): Int? = synchronized(lock) {

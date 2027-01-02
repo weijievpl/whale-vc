@@ -871,6 +871,13 @@ object GlassPalette {
     fun voiceLineRest(): Color = Ink3.copy(alpha = .55f)
     fun voiceLineLive(): Color = Primary
     /** 音色小记号：凹槽底色上几根二级灰的声纹，不挑主色也不挑深浅。 */
+    /** T-239 调色盘上第 [slot] 个音色的颜色；同一个位置浅色、深色下是同一个色相。 */
+    fun blendHue(slot: Int): Color = (if (isLight()) BLEND_LIGHT else BLEND_DARK).let { it[Math.floorMod(slot, it.size)] }
+    /** 调出来的音色的头像用的颜色：图片只做一份，不跟着浅色深色变。 */
+    fun blendCover(slot: Int): Color = BLEND_LIGHT[Math.floorMod(slot, BLEND_LIGHT.size)]
+    private val BLEND_LIGHT = listOf(Color(0xFFE8674C), Color(0xFF3E8FE0), Color(0xFF35A373), Color(0xFFE0A02E), Color(0xFF8B6BE0), Color(0xFFD95C98))
+    private val BLEND_DARK = listOf(Color(0xFFF08A73), Color(0xFF6BAEF0), Color(0xFF5CC296), Color(0xFFEDBB5E), Color(0xFFA78FF0), Color(0xFFE984B4))
+
     fun voiceMarkBg(): Color = SurfaceAlt
     fun voiceMarkInk(): Color = Ink2
     /** 「＋ 导入模型」虚线卡。 */

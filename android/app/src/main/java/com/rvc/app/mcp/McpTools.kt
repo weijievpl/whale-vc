@@ -208,7 +208,7 @@ internal object McpTools {
         "wv_catalog", "看音色和预设", "装了哪些音色（换音色要用它们的 roleId）、有哪些机架预设和场景、手机里有哪些音高算法",
         setOf(McpScope.CATALOG), reads = true,
         output = given(
-            "voices" to list(plain("object", "roleId、name、sampleRate、hasIndex、pitched、reference、usable"), "装着的音色"),
+            "voices" to list(plain("object", "roleId、name、sampleRate、hasIndex、pitched、reference、usable；调色调出来的还有 blendRecipe"), "装着的音色"),
             "rack" to plain("object", "presets、scenes、airs、vitality"), "engines" to plain("object", "f0、streamEar"),
         ),
         input = { table("only" to list(word(sections, "哪一部分"), "只看这几部分，不写就全给", sections.size)) },
@@ -221,7 +221,7 @@ internal object McpTools {
                 "sampleRate" to item.sampleRate, "current" to (item.voice.id == now.voice?.id),
                 "reference" to linkedMapOf("hz" to item.referenceHz, "from" to item.referenceFrom),
                 "usable" to (item.trouble == null), "problem" to item.trouble,
-            )
+            ) + item.blend?.let { mapOf("blendRecipe" to BlendFace.sources(it)) }.orEmpty()
         }
         if ("rack" in asked) data["rack"] = linkedMapOf(
             "presets" to McpFaces.presets.map { (id, it) -> linkedMapOf("id" to id, "title" to it.title, "about" to it.purpose) },
@@ -417,7 +417,7 @@ internal object McpTools {
         else -> "都停了"
     }
 
-    val all: List<McpTool> = listOf(status, telemetry, catalog, voice, engine, tuning, rack, recipe) + McpStudio.all + McpModels.all + McpRoles.tool + stop
+    val all: List<McpTool> = listOf(status, telemetry, catalog, voice, engine, tuning, rack, recipe) + McpStudio.all + McpModels.all + McpBlend.tool + McpRoles.tool + stop
     fun named(name: String?): McpTool? = all.firstOrNull { it.name == name }
 
     private fun actions(granted: Set<McpScope>): List<String> = listOfNotNull(

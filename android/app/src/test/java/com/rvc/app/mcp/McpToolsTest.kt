@@ -45,7 +45,7 @@ class McpToolsTest {
 
     @Test fun everyToolHasAWellFormedTable() {
         assertEquals(
-            listOf("wv_status", "wv_telemetry", "wv_catalog", "wv_voice_select", "wv_engine_control", "wv_tuning_set", "wv_rack_apply", "wv_recipe", "wv_clip", "wv_offline_convert", "wv_profile", "wv_model_search", "wv_model_install", "wv_op_get", "wv_role_manage", "wv_emergency_stop"),
+            listOf("wv_status", "wv_telemetry", "wv_catalog", "wv_voice_select", "wv_engine_control", "wv_tuning_set", "wv_rack_apply", "wv_recipe", "wv_clip", "wv_offline_convert", "wv_profile", "wv_model_search", "wv_model_install", "wv_op_get", "wv_voice_blend", "wv_role_manage", "wv_emergency_stop"),
             McpTools.all.map { it.name },
         )
         fun walk(schema: Map<*, *>, at: String) {
