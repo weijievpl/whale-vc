@@ -71,8 +71,9 @@ internal object McpLink {
         made?.desk?.room?.bench?.drop()
     }
 
-    /** 等它把引擎放干净。不在主线程上叫。 */
+    /** 等它把引擎放干净；刚才那一瞬又起来的也请它停。不在主线程上叫。 */
     fun awaitTrialGone() {
+        yieldTrial()
         val until = SystemClock.elapsedRealtime() + HALT_MS
         while (PreviewSession.exclusiveHolder() == PreviewSession.AI_HOLDER && SystemClock.elapsedRealtime() < until) Thread.sleep(20)
     }
@@ -236,6 +237,8 @@ internal class McpPhoneOfApp(private val vm: RvcViewModel) : McpPhone {
             "dynamicRangeDb" to it.dynamicRangeDb, "brightnessDb" to it.brightnessDb, "sibilanceDb" to it.sibilanceDb, "measuredAt" to it.createdAt,
         )
     }
+
+    override fun busy(): PhoneBusy? = PhoneBusy.now() ?: PhoneBusy.STARTING.takeIf { vm.turning == true }
 
     override fun order(id: String, tuning: Tuning): PhoneOrder = vm.orderOf(id, tuning) ?: throw McpNo(McpNo.MISSING, "没有这个音色，先用 wv_catalog 看看装了哪些")
 

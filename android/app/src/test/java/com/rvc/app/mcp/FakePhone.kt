@@ -169,6 +169,13 @@ internal class FakePhone : McpPhone {
         id, File("role-$id"), LiveVoiceParams.clamped((tuning.pitch ?: 0).toFloat(), tuning.index, tuning.rms, tuning.protect, tuning.formant, tuning.vitality ?: 0, tuning.formantExact), tuning.rack, null,
     )
 
+    /** 用户点了开始变声，会话还没登记上。 */
+    var starting = false
+
+    /** 结果比原来少几个采样点。 */
+    var short = 0
+    override fun busy(): PhoneBusy? = PhoneBusy.now() ?: PhoneBusy.STARTING.takeIf { starting }
+
     /** 和真的一样占着会话租约，被取消就停；「变声」就是音量减半。 */
     override fun convert(order: PhoneOrder, clip: File, into: File, cancel: AtomicBoolean, progress: (stage: String, done: Float) -> Unit): PhoneTake {
         val lease = PreviewSession.acquireExclusiveLease(PreviewSession.AI_HOLDER) ?: throw checkNotNull(busy()).refuse()
@@ -178,7 +185,7 @@ internal class FakePhone : McpPhone {
             while (hold && !cancel.get()) Thread.sleep(2)
             if (cancel.get()) throw McpStudio.stopped()
             val facts = WavFacts.of(clip)
-            val half = facts.mono(clip).also { x -> for (i in x.indices) x[i] *= 0.5f }
+            val half = facts.mono(clip).let { it.copyOf(it.size - short) }.also { x -> for (i in x.indices) x[i] *= 0.5f }
             PhoneTake(File(into, "made-${orders.size}.wav").apply { writeBytes(SoundKit.wav(half, facts.rate)) }, 0)
         }
     }

@@ -44,8 +44,8 @@ internal class WavFacts private constructor(val rate: Int, val channels: Int, pr
         /** 扩展写法里表示「普通 PCM」的那 16 个字节。 */
         private val PCM = byteArrayOf(1, 0, 0, 0, 0, 0, 0x10, 0, 0x80.toByte(), 0, 0, 0xAA.toByte(), 0, 0x38, 0x9B.toByte(), 0x71)
 
-        /** 声音后面多出来的东西不看也不算错：有的录音软件会在末尾添自己的一段。 */
-        fun of(file: File): WavFacts = RandomAccessFile(file, "r").use { from ->
+        /** 声音后面多出来的东西不看也不算错：有的录音软件会在末尾添自己的一段。[slack] 是长短放宽几秒，量自己转出来的结果时用。 */
+        fun of(file: File, slack: Double = 0.0): WavFacts = RandomAccessFile(file, "r").use { from ->
             val length = from.length()
             if (length == 0L) throw no("文件是空的")
             if (length < 44) throw no("不是完整的 WAV")
@@ -86,8 +86,8 @@ internal class WavFacts private constructor(val rate: Int, val channels: Int, pr
                         if (channels == 0) throw no("WAV 文件头不对")
                         if (size == 0L || size % (channels * 2) != 0L || body + size > end) throw no("WAV 里的声音不完整")
                         val found = WavFacts(rate, channels, body, size / (channels * 2))
-                        if (found.seconds > LONGEST_SECONDS + 0.05) throw no("太长了，最多 $LONGEST_SECONDS 秒")
-                        if (found.seconds < SHORTEST_SECONDS) throw no("太短了，至少半秒")
+                        if (found.seconds > LONGEST_SECONDS + 0.05 + slack) throw no("太长了，最多 $LONGEST_SECONDS 秒")
+                        if (found.seconds < SHORTEST_SECONDS - slack) throw no("太短了，至少半秒")
                         return found
                     }
                 }

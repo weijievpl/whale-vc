@@ -167,8 +167,9 @@ internal object McpStudio {
             "机架总开关关着，这一遍没有经过机架".takeIf { !now.rack.masterEnabled },
         )
         return room.bench.start(voice.name) { job ->
-            // 刚才到现在之间急停过、断开过的，也不开始。
+            // 刚才到现在之间急停过、断开过、用户自己点了开始的，也不开始。
             call.still()
+            call.desk.aside { it.busy() }?.let { throw it.refuse() }
             val take = call.desk.aside { phone ->
                 phone.convert(picked.order, room.sandbox.clipFile(clip.id), room.sandbox.workDir(), job.cancel) { stage, done ->
                     job.stage = stage
@@ -177,7 +178,8 @@ internal object McpStudio {
             }
             try {
                 job.stage = "正在量"
-                val facts = WavFacts.of(take.file)
+                // 换过采样率，正好半秒的可能少了一个点：已经收下的录音，不因为这个又不要了。
+                val facts = WavFacts.of(take.file, slack = 0.2)
                 val metrics = VoiceMetrics.of(facts.mono(take.file), facts.rate)
                 if (job.cancel.get()) throw stopped()
                 val made = room.sandbox.keep(take.file)

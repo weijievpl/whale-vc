@@ -64,6 +64,25 @@ class McpTrialTest {
         assertTrue(what, ready())
     }
 
+    /** 问的时候还空着，轮到它时用户刚点了开始变声：让给用户，一点都不做。 */
+    @Test fun aStartPressedInBetweenGoesFirst() {
+        val clip = upload()
+        desk.before = { phone.starting = true }
+        val no = refused("wv_offline_convert", """{"clipId":"$clip"}""")
+        assertEquals(McpNo.BUSY, no.code)
+        assertEquals(PhoneBusy.LIVE, no.more["holder"])
+        assertEquals(0, phone.orders.size)
+        desk.before = {}
+        phone.starting = false
+        assertEquals("用户停了以后照常", "done", convert(clip = clip)["state"])
+    }
+
+    /** 最短的那一种换过采样率会少一个点，不能转完了又嫌它短。 */
+    @Test fun theShortestClipSurvivesResampling() {
+        phone.short = 1
+        assertEquals("done", convert(clip = upload(SoundKit.wav(SoundKit.hum(220.0, 0.5, 16_000), 16_000)))["state"])
+    }
+
     @Test fun aTrialIsMeasuredAndThePhoneStaysAsItWas() {
         val was = phone.tuning
         val clip = upload()

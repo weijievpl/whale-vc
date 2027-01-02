@@ -47,13 +47,19 @@ internal class McpBench(private val random: SecureRandom = SecureRandom(), priva
                 while (jobs.size > KEPT) jobs.remove(jobs.keys.first())
             }
         }
-        spawn(
-            Runnable {
-                val result = runCatching { work(job) }
-                synchronized(this) { running = null }
-                job.end(result)
-            },
-        )
+        try {
+            spawn(
+                Runnable {
+                    val result = runCatching { work(job) }
+                    synchronized(this) { running = null }
+                    job.end(result)
+                },
+            )
+        } catch (no: Throwable) {
+            // 线程没开起来：位子让出来，不然以后一直说上一次还没完。
+            synchronized(this) { running = null }
+            throw no
+        }
         return job
     }
 
@@ -81,6 +87,9 @@ internal data class PhoneBusy(val holder: String, val say: String) {
     companion object {
         const val LIVE = "live"
         const val TRIAL = "trial"
+
+        /** 用户点了开始，会话还没登记上的那一小会儿。 */
+        val STARTING = PhoneBusy(LIVE, "用户正在开始变声，两样不能同时进行。等用户停了再试")
 
         /** 照会话租约说话：实时变声、自检、转换文件这些，同一时刻只有一个。空着返回 null。 */
         fun now(): PhoneBusy? = if (PreviewSession.ownerSession != 0) {
