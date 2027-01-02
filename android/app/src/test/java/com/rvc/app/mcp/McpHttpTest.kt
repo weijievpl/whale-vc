@@ -106,6 +106,6 @@ class McpHttpTest {
         assertTrue(lines.containsAll(listOf("Content-Length: 11", "Content-Type: application/json", "Cache-Control: no-store", "Connection: close", "WWW-Authenticate: Bearer")))
         val empty = ByteArrayOutputStream().also { HttpWriter.write(it, HttpAnswer(202)) }.toString("US-ASCII")
         assertTrue(empty.startsWith("HTTP/1.1 202 Accepted\r\n") && empty.contains("Content-Length: 0\r\n"))
-        assertFalse("没有正文就不说是什么类型", empty.contains("Content-Type"))
+        assertFalse("没有正文就不说是什么类型", empty.contains("\r\nContent-Type:"))
     }
 }
