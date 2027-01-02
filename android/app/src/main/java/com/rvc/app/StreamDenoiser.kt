@@ -120,15 +120,17 @@ internal class StreamDenoiser(
         settle(DenoiseLevel.entries[used.ordinal - 1])
     }
 
-    /** 从 [from] 开始往下找，用第一个开得起来的。 */
+    /** 从 [from] 开始往下找，用第一个开得起来的；都不行就不降噪了。 */
     private fun settle(from: DenoiseLevel) {
         fed = 0
-        for (level in DenoiseLevel.entries.take(from.ordinal + 1).reversed()) {
-            used = level
-            val got = runCatching { opener(level) }.getOrNull() ?: continue
-            net = got
-            skip = got.latency
-            return
+        used = from
+        while (used != DenoiseLevel.OFF) {
+            net = runCatching { opener(used) }.getOrNull()
+            net?.let {
+                skip = it.latency
+                return
+            }
+            used = DenoiseLevel.entries[used.ordinal - 1]
         }
     }
 
