@@ -38,6 +38,7 @@ import com.rvc.app.nativeengine.AudioTimelineTelemetry
 import com.rvc.app.nativeengine.F0Choice
 import com.rvc.app.nativeengine.F0Core
 import com.rvc.app.nativeengine.StreamEarMode
+import com.rvc.app.nativeengine.WarmShelf
 import com.rvc.app.ownvoice.KeystoreSeal
 import com.rvc.app.rack.RackPreset
 import com.rvc.app.voiceDisplayName
@@ -69,6 +70,7 @@ internal object McpLink {
     /** 人要用声音这一路了：AI 的试变声停下。没在试就什么也不做。 */
     fun yieldTrial() {
         made?.desk?.room?.bench?.drop()
+        WarmShelf.trial.drop()
     }
 
     /** 等它把引擎放干净；刚才那一瞬又起来的也请它停。不在主线程上叫。 */
@@ -246,9 +248,9 @@ internal class McpPhoneOfApp(private val vm: RvcViewModel) : McpPhone {
     override fun convert(order: PhoneOrder, clip: File, into: File, cancel: AtomicBoolean, progress: (stage: String, done: Float) -> Unit): PhoneTake = try {
         val made = OfflineAudioConverter.convert(
             context = home, core = vm.core, sourceUri = Uri.fromFile(clip), roleDir = order.dir, roleName = order.name, voice = order.voice, rack = order.rack,
-            cancelFlag = cancel, onProgress = { progress(it.stage, it.fraction) }, outDir = into, roleRange = order.range, holder = PreviewSession.AI_HOLDER,
+            cancelFlag = cancel, onProgress = { progress(it.stage, it.fraction) }, outDir = into, roleRange = order.range, holder = PreviewSession.AI_HOLDER, warm = WarmShelf.trial,
         )
-        PhoneTake(made.outputFile, made.failedBlocks)
+        PhoneTake(made.outputFile, made.failedBlocks, made.reused, made.elapsedMs)
     } catch (_: OfflineAudioConverter.Cancelled) {
         throw McpStudio.stopped()
     } catch (no: OfflineAudioConverter.Busy) {

@@ -202,6 +202,8 @@ class RvcApplication : Application() {
             RoleCovers.clear()
             AuthorFaces.clear()
         }
+        // 光是切到别的应用不算：用户多半就在那边跟 AI 说话。真的缺内存才把试变声留着的模型放掉。
+        if (level != android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) com.rvc.app.nativeengine.WarmShelf.trial.drop()
         super.onTrimMemory(level)
     }
 }

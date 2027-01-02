@@ -160,7 +160,7 @@ class RouteBundleTest {
         assertTrue(engine.contains(slotHead))
         val slotWrite = engine.substringAfter(slotHead).substringBefore("if (Log.isLoggable(TAG, Log.DEBUG))")
         assertFalse("合成线程写槽零分配", slotWrite.contains("FloatArray(") || slotWrite.contains("listOf(") || slotWrite.contains("\"$"))
-        val closeIdle = engine.substringAfter("fun closeWhenIdle() {").substringBefore("\n        }\n    }")
+        val closeIdle = engine.substringAfter("fun closeWhenIdle(").substringBefore("\n        }\n    }")
         assertTrue("基础租约清零后候选只关一次", closeIdle.contains("runCatching { candidate.retire(0L) }"))
     }
 

@@ -93,6 +93,12 @@ internal class McpSandbox(private val root: () -> File, private val clock: () ->
         return id
     }
 
+    /** 变了几段，中途没做成：已经放进来的也不留。 */
+    @Synchronized
+    fun toss(id: String) {
+        find(outputs, id)?.delete()
+    }
+
     /** 清掉过期的结果和没传完的，每次存东西时都来一遍。[just] 是刚放进来的：手机时间往回拨过也不会把它当旧的清掉。 */
     @Synchronized
     fun tidy(just: File? = null) {

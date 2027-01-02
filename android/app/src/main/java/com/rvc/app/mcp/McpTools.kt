@@ -16,6 +16,7 @@ import com.rvc.app.audio.Prosody
 import com.rvc.app.audio.Tuning
 import com.rvc.app.audio.VoicePro
 import com.rvc.app.nativeengine.PitchBy
+import com.rvc.app.nativeengine.WarmShelf
 import com.rvc.app.mcp.McpSchema.flag
 import com.rvc.app.mcp.McpSchema.given
 import com.rvc.app.mcp.McpSchema.list
@@ -398,6 +399,7 @@ internal object McpTools {
         // 先作废排着队的，再停：不然刚停下，排在后面的「开始变声」又把它打开了。
         call.cut()
         call.desk.room.bench.drop()
+        WarmShelf.trial.drop()
         val now = call.desk.halt()
         McpDone(
             linkedMapOf("silent" to now.silent, "sending" to now.sending, "earback" to now.earback, "note" to haltNote(now)),

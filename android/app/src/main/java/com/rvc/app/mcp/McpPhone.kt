@@ -73,8 +73,8 @@ internal data class PhoneRole(
 /** 试变声要的东西，一次备齐；之后手机上怎么动都不影响它。 */
 internal class PhoneOrder(val name: String, val dir: File, val voice: LiveVoiceParams, val rack: EchidnaRack.Params, val range: RoleRange?)
 
-/** 变好了。[failedBlocks] 是没算出来、补成静音的段数。 */
-internal class PhoneTake(val file: File, val failedBlocks: Int)
+/** 变好了。[failedBlocks] 是没算出来、补成静音的段数；[reused] 是说接着用了上一次的模型，没有重新加载。 */
+internal class PhoneTake(val file: File, val failedBlocks: Int, val reused: Boolean = false, val tookMs: Long = 0L)
 
 /**
  * 鲸变这一头（纯接口，单测里换成假的）。读写都走界面在用的同一份状态，没有第二份。

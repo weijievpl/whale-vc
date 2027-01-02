@@ -5,6 +5,7 @@
 package com.rvc.app.mcp
 
 import android.content.SharedPreferences
+import com.rvc.app.nativeengine.WarmShelf
 import java.io.IOException
 import java.security.SecureRandom
 import java.util.Base64
@@ -82,6 +83,7 @@ internal class McpHost(private val prefs: SharedPreferences, private val vault: 
     fun shut() {
         pass?.shut()
         desk.room.bench.drop()
+        WarmShelf.trial.drop()
     }
 
     @Synchronized

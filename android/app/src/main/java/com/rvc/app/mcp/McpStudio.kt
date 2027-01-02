@@ -52,6 +52,12 @@ internal object McpStudio {
     private const val ROLE_CHARS = 200
     private const val MOST_SHOTS = 40
     private const val MOST_ROLES = 400
+
+    /** 一次最多试几段。 */
+    const val MOST_AT_ONCE = 6
+
+    /** 上一段的引擎收尾最多等这么久，平时几十毫秒。 */
+    private const val LEAVING_NS = 10_000_000_000L
     private const val WORDS = 200
 
     // ---- 录音
@@ -112,20 +118,24 @@ internal object McpStudio {
     private val convert = McpTool(
         "wv_offline_convert", "离线试变声",
         "拿一段存好的录音，用手机上真正的引擎和机架变一遍，返回结果的编号和声学指标，不改用户现在的设置。默认照现在的音色和参数；" +
-            "recipeCode、tuningOverride、rackOverride 只在这一次试听里生效，按这个次序叠上去。通常十几秒；没做完会先给 jobId，过一会儿带着 jobId 再问。变声开着的时候不能用。指标只说得出响不响、哪一段多、音高在哪，说不出像不像、好不好听，要请用户听",
+            "recipeCode、tuningOverride、rackOverride 只在这一次试听里生效，按这个次序叠上去。clipIds 一次试几段，逐段给指标，再给平均。通常十几秒，一分钟内接着用同一个音色会快一些；没做完会先给 jobId，过一会儿带着 jobId 再问。变声开着的时候不能用。指标只说得出响不响、哪一段多、音高在哪，说不出像不像、好不好听，要请用户听",
         setOf(McpScope.OFFLINE), reads = false, again = false,
         output = given(
             "state" to word(listOf("done", "running"), "做完了没有"), "jobId" to plain("string", "这一次的编号"), "progress" to plain("number", "做到哪了，0 到 1"),
             "outputId" to plain("string", "结果的编号"), "download" to plain("string", "取结果的地址，GET，带同一个配对码，最多留一天"),
             "seconds" to plain("number", "多长"), "sampleRate" to plain("integer", "采样率"),
             "metrics" to plain("object", "结果的指标：rmsDbfs、peakDbfs、crestFactorDb、clippingSamples、voicedRatio、f0MedianHz、f0P10Hz、f0P90Hz、f0IqrSemitones、bandsDb"),
-            "source" to plain("object", "原来那段录音的同一组指标"), "used" to plain("object", "这一次用的 voice、tuning、rackName、rack"),
+            "source" to plain("object", "原来那段录音的同一组指标"),
+            "engineReused" to plain("boolean", "接着用了上一次的模型，没有重新加载"), "tookMs" to plain("integer", "手机上变这一段用了多久"),
+            "clips" to list(plain("object", "clipId、name、outputId、download、seconds、sampleRate、metrics、source、engineReused、tookMs；failedBlocks 大于 0 就是有几小段成了静音"), "写了 clipIds 才有：一段一份，和写的次序一样"),
+            "mean" to plain("object", "写了 clipIds 才有：metrics 和 source 各段的平均，每段一样重"), "used" to plain("object", "这一次用的 voice、tuning、rackName、rack"),
             "adjusted" to list(plain("object", "field、asked、used"), "超出范围、被收回来的参数"), "notes" to list(plain("string", "一句话"), "要留意的事"),
             need = listOf("state", "jobId"),
         ),
         input = {
             table(
-                "clipId" to text(ID_CHARS, "wv_clip 给的编号"), "roleId" to text(ROLE_CHARS, "用哪个音色，不写就是现在这个"),
+                "clipId" to text(ID_CHARS, "wv_clip 给的编号"),
+                "clipIds" to list(text(ID_CHARS, "wv_clip 给的编号"), "一次试几段，用同一套参数挨个变，最多 $MOST_AT_ONCE 段", MOST_AT_ONCE), "roleId" to text(ROLE_CHARS, "用哪个音色，不写就是现在这个"),
                 "recipeCode" to text(RecipeCode.MOST_CHARS, "先套上这份配方码"),
                 "tuningOverride" to table(*McpFaces.tuningFields, about = "这一次另外改哪几样人声参数"),
                 "rackOverride" to table(*rackFields, about = "这一次另外改哪几样机架"),
@@ -134,7 +144,7 @@ internal object McpStudio {
         },
     ) { call ->
         call.need(McpScope.OFFLINE)
-        val args = call.args.only("clipId", "roleId", "recipeCode", "tuningOverride", "rackOverride", "jobId", "cancel")
+        val args = call.args.only("clipId", "clipIds", "roleId", "recipeCode", "tuningOverride", "rackOverride", "jobId", "cancel")
         val bench = call.desk.room.bench
         val again = args.text("jobId", ID_CHARS)
         val patience = call.desk.room.patienceMs
@@ -149,13 +159,17 @@ internal object McpStudio {
 
     private fun begin(call: McpCall, args: McpArgs): TrialJob {
         val room = call.desk.room
-        val id = args.text("clipId", ID_CHARS) ?: throw args.bad("要写 clipId，先用 wv_clip 存一段录音")
+        val several = args.texts("clipIds", ID_CHARS, MOST_AT_ONCE)
+        val ids = (listOfNotNull(args.text("clipId", ID_CHARS)) + several.orEmpty()).distinct()
+        if (ids.isEmpty()) throw args.bad("要写 clipId，先用 wv_clip 存一段录音")
+        if (ids.size > MOST_AT_ONCE) throw args.bad("一次最多试 $MOST_AT_ONCE 段")
         val roleId = args.text("roleId", ROLE_CHARS)
         val dish = args.text("recipeCode", RecipeCode.MOST_CHARS)?.let { recipe(it) }
         val tuning = args.table("tuningOverride")?.only(*McpFaces.tuningFields.map { it.first }.toTypedArray())?.let { TuningAsk.of(it) }
         val rack = args.table("rackOverride")?.only(*rackFields.map { it.first }.toTypedArray())?.let { RackAsk.of(it) }
-        val clip = room.sandbox.clip(id)
-        call.desk.aside { it.busy() }?.let { throw it.refuse() }
+        val clips = ids.map { room.sandbox.clip(it) }
+        // 上一次试变声还没完的，由试音台回答，带着它的编号；只是引擎还在收尾的，轮到时等它一下。
+        call.desk.aside { it.busy() }?.takeIf { it.holder != PhoneBusy.TRIAL }?.let { throw it.refuse() }
         val picked = call.write(McpScope.OFFLINE) { phone ->
             val role = phone.role(roleId) ?: throw McpNo(McpNo.MISSING, if (roleId == null) "还没选音色，写上 roleId，或者先用 wv_voice_select 选一个" else "没有这个音色，先用 wv_catalog 看看装了哪些")
             role.trouble?.let { throw McpNo(McpNo.CANNOT, it) }
@@ -179,35 +193,73 @@ internal object McpStudio {
             rack?.unheard(now.rack),
         )
         return room.bench.start(voice.name) { job ->
-            // 刚才到现在之间急停过、断开过、用户自己点了开始的，也不开始。
-            call.still()
-            call.desk.aside { it.busy() }?.let { throw it.refuse() }
-            val take = try {
-                call.desk.aside { phone ->
-                    phone.convert(picked.order, room.sandbox.clipFile(clip.id), room.sandbox.workDir(), job.cancel) { stage, done ->
-                        job.stage = stage
-                        job.progress = done * 0.95f
-                    }
+            val kept = ArrayList<String>()
+            val told = try {
+                clips.mapIndexed { i, clip ->
+                    val take = one(call, job, picked.order, clip, i, clips.size)
+                    if (i == clips.lastIndex) job.quiet = true
+                    measured(room.sandbox, job, clip, take, kept)
                 }
+            } catch (no: Throwable) {
+                kept.forEach(room.sandbox::toss)
+                throw no
             } finally {
                 job.quiet = true
             }
-            try {
-                job.stage = "正在量"
-                // 换过采样率，正好半秒的可能少了一个点：已经收下的录音，不因为这个又不要了。
-                val facts = WavFacts.of(take.file, slack = 0.2)
-                val metrics = VoiceMetrics.of(facts.mono(take.file), facts.rate)
-                if (job.cancel.get()) throw stopped()
-                val made = room.sandbox.keep(take.file)
-                linkedMapOf(
-                    "outputId" to made, "download" to McpFiles.OUTPUTS + made, "seconds" to Math.round(facts.seconds * 100) / 100.0, "sampleRate" to facts.rate,
-                    "metrics" to metrics, "source" to clip.metrics, "used" to face, "adjusted" to args.adjusted,
-                    "notes" to notes + listOfNotNull("有 ${take.failedBlocks} 小段没算出来，成了静音，这次的指标不作数".takeIf { take.failedBlocks > 0 }),
-                )
-            } finally {
-                take.file.delete()
+            val lost = told.sumOf { it[LOST] as Int }
+            val rest = linkedMapOf(
+                "used" to face, "adjusted" to args.adjusted,
+                "notes" to notes + listOfNotNull("有 $lost 小段没算出来，成了静音，这次的指标不作数".takeIf { lost > 0 }),
+            )
+            if (several == null) told.single() - listOf("clipId", "name", LOST) + rest
+            else linkedMapOf("clips" to told, "mean" to linkedMapOf("metrics" to mean(told, "metrics"), "source" to mean(told, "source"))) + rest
+        }
+    }
+
+    private const val LOST = "failedBlocks"
+
+    @Suppress("UNCHECKED_CAST")
+    private fun mean(told: List<Map<String, Any?>>, name: String) = VoiceMetrics.mean(told.map { it[name] as Map<String, Any?> })
+
+    /** 变第 [at] 段，一共 [all] 段。 */
+    private fun one(call: McpCall, job: TrialJob, order: PhoneOrder, clip: McpClip, at: Int, all: Int): PhoneTake {
+        ourTurn(call, job)
+        // 刚才到现在之间急停过、断开过、用户自己点了开始的，也不开始。
+        call.still()
+        val room = call.desk.room
+        return call.desk.aside { phone ->
+            phone.convert(order, room.sandbox.clipFile(clip.id), room.sandbox.workDir(), job.cancel) { stage, done ->
+                job.stage = if (all > 1) "第 ${at + 1} 段，共 $all 段，$stage" else stage
+                job.progress = (at + done) / all * 0.95f
             }
         }
+    }
+
+    /** 上一段的引擎还在收尾就等它；声音这一路被别人占了就不做了。 */
+    private fun ourTurn(call: McpCall, job: TrialJob) {
+        val end = System.nanoTime() + LEAVING_NS
+        while (true) {
+            if (job.cancel.get()) throw stopped()
+            val busy = call.desk.aside { it.busy() } ?: return
+            if (busy.holder != PhoneBusy.TRIAL || System.nanoTime() > end) throw busy.refuse()
+            Thread.sleep(10)
+        }
+    }
+
+    /** 量一量，搬进沙箱。[kept] 记下搬进去的编号。 */
+    private fun measured(sandbox: McpSandbox, job: TrialJob, clip: McpClip, take: PhoneTake, kept: MutableList<String>): Map<String, Any?> = try {
+        if (job.quiet) job.stage = "正在量"
+        // 换过采样率，正好半秒的可能少了一个点：已经收下的录音，不因为这个又不要了。
+        val facts = WavFacts.of(take.file, slack = 0.2)
+        val metrics = VoiceMetrics.of(facts.mono(take.file), facts.rate)
+        if (job.cancel.get()) throw stopped()
+        val made = sandbox.keep(take.file).also { kept += it }
+        linkedMapOf(
+            "clipId" to clip.id, "name" to clip.name, "outputId" to made, "download" to McpFiles.OUTPUTS + made, "seconds" to Math.round(facts.seconds * 100) / 100.0,
+            "sampleRate" to facts.rate, "metrics" to metrics, "source" to clip.metrics, "engineReused" to take.reused, "tookMs" to take.tookMs, LOST to take.failedBlocks,
+        )
+    } finally {
+        take.file.delete()
     }
 
     fun stopped() = McpNo(McpNo.CLOSED, "这一次试变声停下了，没有留结果")
