@@ -106,6 +106,13 @@
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="volume_key_control" />
         </service>
+        <!-- 「AI 连接」：用户自己打开才有，开着时常驻一条通知，关掉就停 -->
+        <service
+            android:name=".mcp.McpService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="local_ai_control" />
+        </service>
 
         <!-- Optional, user-enabled; onNotificationPosted is intentionally empty. -->
         <service

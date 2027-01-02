@@ -72,7 +72,7 @@ class MaterialConsistencyGuardTest {
             assertEquals("$token 只由分段控件使用", setOf("GlassPalette.kt", control), usersOf(token))
         }
         assertEquals(setOf("AudioExperiencePanel.kt", "GlassVmicScreen.kt", control), usersOf(".whaleSegmentTrack("))
-        assertEquals(setOf("AudioExperiencePanel.kt", "CalibrationRecorderSheet.kt", "GlassRackScreen.kt", "GlassRealModelScreen.kt", "GlassSettingsScreen.kt", control), usersOf("WhaleSegmentedControl("))
+        assertEquals(setOf("AudioExperiencePanel.kt", "CalibrationRecorderSheet.kt", "GlassRackScreen.kt", "GlassRealModelScreen.kt", "GlassSettingsScreen.kt", "McpSheet.kt", control), usersOf("WhaleSegmentedControl("))
     }
 
     /** 120Hz：滑块位置只在绘制阶段读，切换时不逐帧重组；选中的索引无效时不假装选中了某一格。 */

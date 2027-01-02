@@ -296,7 +296,11 @@ fun GlassAppShell(
         val backend = WhaleCommandCoordinator.ViewModelBackend(vm)
         WhaleCommandCoordinator.attachPrimary(backend)
         WhaleCommandCoordinator.installBus()
+        // 本地服务只通过它读写；界面没了就摘掉，不留住界面。
+        val phone = com.rvc.app.mcp.McpPhoneOfApp(vm)
+        com.rvc.app.mcp.McpLink.attach(phone)
         onDispose {
+            com.rvc.app.mcp.McpLink.detach(phone)
             vm.stopInjectStats()
             WhaleCommandCoordinator.detachPrimary(backend)
         }
@@ -664,6 +668,8 @@ fun GlassAppShell(
         if (listening) FittingRoomSheet(vm, onElsewhere = vm::openOtherAppsGuide, onDismiss = vm::closeListening)
         val otherApps by vm.otherAppsGuide.collectAsStateWithLifecycle()
         if (otherApps) OtherAppsSheet(vm, onDismiss = vm::closeOtherAppsGuide)
+        val mcpPage by vm.mcpPage.collectAsStateWithLifecycle()
+        if (mcpPage) McpSheet(onDismiss = vm::closeMcpPage)
         MissingModelDialog(vm)
         UpdatePromptHost(vm)
         ImportCardHost(vm) { words ->
