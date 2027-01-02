@@ -101,7 +101,7 @@ class RoleAtomicApplyTest {
         assertTrue("快照标明所属角色与声纹", range.contains("currentRoleDir(), zone.config, ref, profile?.encode(), profile?.f0P50, known.digest.takeIf { known.fits(weights) },"))
         assertTrue("参考 / 声纹变了即时换驱动", range.contains("AppAudioPreview.updateNativeRoleRange(range)"))
         for (entry in listOf("AppAudioPreview.kt" to "roleRange = com.rvc.app.audio.PitchRangeSession.forRole(selectedRoleDir),",
-            "OfflineAudioConverter.kt" to "roleRange = com.rvc.app.audio.PitchRangeSession.forRole(roleDir),")) {
+            "OfflineAudioConverter.kt" to "roleRange: com.rvc.app.audio.RoleRange? = com.rvc.app.audio.PitchRangeSession.forRole(roleDir),")) {
             assertTrue("${entry.first} 启动时冻结本角色快照", src(entry.first).contains(entry.second))
         }
     }

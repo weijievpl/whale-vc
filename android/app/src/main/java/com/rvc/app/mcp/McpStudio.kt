@@ -101,7 +101,7 @@ internal object McpStudio {
     private val convert = McpTool(
         "wv_offline_convert", "离线试变声",
         "拿一段存好的录音，用手机上真正的引擎和机架变一遍，返回结果的编号和声学指标，不改用户现在的设置。默认照现在的音色和参数；" +
-            "recipeCode、tuningOverride、rackOverride 只在这一次试听里生效，按这个次序叠上去。通常十几秒；没做完会先给 jobId，过一会儿带着 jobId 再问。变声开着的时候不能用",
+            "recipeCode、tuningOverride、rackOverride 只在这一次试听里生效，按这个次序叠上去。通常十几秒；没做完会先给 jobId，过一会儿带着 jobId 再问。变声开着的时候不能用。指标只说得出响不响、哪一段多、音高在哪，说不出像不像、好不好听，要请用户听",
         setOf(McpScope.OFFLINE), reads = false, again = false,
         output = given(
             "state" to word(listOf("done", "running"), "做完了没有"), "jobId" to plain("string", "这一次的编号"), "progress" to plain("number", "做到哪了，0 到 1"),
