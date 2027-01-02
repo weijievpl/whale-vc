@@ -264,6 +264,7 @@ fun GlassSettingsScreen(
                     onClick = onGoRack,
                     onClickLabel = "打开机架",
                 )
+                McpRow(vm)
                 if (OfflineConvertFeature.ENTRY_VISIBLE) WorkshopRow(vm, onGoWorkshop)
                 RomKeepAliveRow(settingsContext)
             }

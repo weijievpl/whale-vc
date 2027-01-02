@@ -951,7 +951,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 角色清单里的训练采样率（stream-qdq 角色才有）；读不到返回 null。 */
-    private fun manifestTrainingRate(dir: File): Int? {
+    internal fun manifestTrainingRate(dir: File): Int? {
         if (!RoleManager.isStreamQdqRole(dir)) return null
         val file = File(dir, "manifest.json")
         if (!file.isFile || file.length() > com.rvc.app.nativeengine.StreamQdqRole.MAX_MANIFEST_BYTES) return null
@@ -1180,6 +1180,18 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeOtherAppsGuide() {
         _otherAppsGuide.value = false
+    }
+
+    private val _mcpPage = MutableStateFlow(false)
+    /** 「AI 连接」那一页开着没有。 */
+    val mcpPage: StateFlow<Boolean> = _mcpPage.asStateFlow()
+
+    fun openMcpPage() {
+        _mcpPage.value = true
+    }
+
+    fun closeMcpPage() {
+        _mcpPage.value = false
     }
 
     /** 用到别的应用之前差什么。会问系统和 Shizuku，不在界面线程上调用。 */
@@ -2388,6 +2400,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val live = voiceStartJob?.isActive == true || AppAudioPreview.isRunning()
         SamplePlayer.toggle(getApplication(), card, if (live) "正在变声，停下来以后再试听" else null)
     }
+
+    /** true = 正在开始，false = 正在停，null = 都不是。 */
+    internal val turning: Boolean? get() = when {
+        voiceStartJob?.isActive == true -> true
+        voiceStopJob?.isActive == true -> false
+        else -> null
+    }
+
+    internal fun streamEarReady(): Boolean = _baseModelStatus.value.earReady
 
     /** 先启动本机变声，再按当前模式和授权状态自动建立注入。 */
     fun setHalActive(active: Boolean, forceStop: Boolean = false) {
@@ -4154,12 +4175,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** T-219：「分享调音 / 粘贴配方」。和上面三档共用一本账、同一条换整套的路。 */
     internal val recipes = com.rvc.app.audio.RecipeDesk(ledger, tuningBody, object : com.rvc.app.audio.RecipeDesk.Phone {
-        override val reach get() = _roles.value.firstOrNull { it.modelId == _currentRoleId.value }.let { role ->
-            com.rvc.app.audio.RecipeReach(
-                pitched = role?.pitched != false, indexed = role?.indexed != false, profiled = _voiceProfile.value != null,
-                autoFormant = autoFormant,
-            )
-        }
+        override val reach get() = recipeReach()
 
         override var picked: Boolean
             get() = _currentRoleId.value?.let { this@RvcViewModel.picked(it) } == true
@@ -4180,6 +4196,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    /** 现在这个音色用得上哪几样。 */
+    internal fun recipeReach(): com.rvc.app.audio.RecipeReach = _roles.value.firstOrNull { it.modelId == _currentRoleId.value }.let { role ->
+        com.rvc.app.audio.RecipeReach(
+            pitched = role?.pitched != false, indexed = role?.indexed != false, profiled = _voiceProfile.value != null,
+            autoFormant = autoFormant,
+        )
     }
 
     private fun moveRack(move: com.rvc.app.audio.RackMove) = when (move) {
@@ -4307,6 +4331,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         persistParams()
         onVoiceParamsChanged()
         rack.edit { t.rack }
+    }
+
+    /** T-234：只换人声那几项，机架不动。[pitchPicked] = 音调是点了名要的，往后算亲手定的。 */
+    internal fun tune(t: com.rvc.app.audio.Tuning, pitchPicked: Boolean) {
+        _vitalityPlain.value = false
+        show(t)
+        if (pitchPicked) _currentRoleId.value?.let(::markPicked)
+        persistParams()
+        onVoiceParamsChanged()
     }
 
     /** 换掉各项的值，还没存也没交给引擎。没变的一项不重写，免得把更细的旧值抹成两位小数。 */

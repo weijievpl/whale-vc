@@ -200,6 +200,7 @@ fun GlassBusScreen(
             GlassEntrance(0) {
                 WhalePageHeader(title = "鲸变") { GlobalChannelPill(vm, onClick = onGoVmic) }
             }
+            McpHomeCard(vm)
 
             // ===== 自适应主驾驶舱：竖屏单列 / 横屏与平板双栏 =====
             com.rvc.app.ui.design.WhaleAdaptiveTwoPane(
