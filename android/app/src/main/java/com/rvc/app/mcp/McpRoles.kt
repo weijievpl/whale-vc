@@ -4,6 +4,7 @@
  */
 package com.rvc.app.mcp
 
+import com.rvc.app.VoiceMakeover
 import com.rvc.app.mcp.McpSchema.given
 import com.rvc.app.mcp.McpSchema.plain
 import com.rvc.app.mcp.McpSchema.table
@@ -101,7 +102,7 @@ internal object McpRoles {
             else -> {
                 val role = role(call, id)
                 call.still()
-                val gone = call.desk.aside { it.undress(id) }
+                val gone = call.desk.aside { it.undress(id) } ?: throw McpNo(McpNo.CANNOT, VoiceMakeover.ELSEWHERE)
                 McpDone(face(id, role.voice.name) + ("customAvatar" to false), if (gone) "去掉了「${role.voice.name}」的头像" else "「${role.voice.name}」本来就没有放头像")
             }
         }

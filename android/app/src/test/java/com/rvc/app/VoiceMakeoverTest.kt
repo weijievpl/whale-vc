@@ -13,7 +13,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** T-237：改名字、换头像，都在真的音色目录上做一遍。只有解码那一步是假的：单测里没有系统的图片解码器。 */
@@ -64,6 +63,25 @@ class VoiceMakeoverTest {
         assertEquals("新名字里像是写着音调，也不照它变", 0, PresetStore.resolve(files, "plain", "平常_p-4").key)
     }
 
+    /** 存预设的文件名把中文都换成了下划线，「甲」和「乙」是同一个；钉住的音调不能串过去。 */
+    @Test fun aKeptPitchBelongsToOneVoiceOnly() {
+        voice("甲", "甲_p+12")
+        voice("乙", "乙")
+        assertNull(makeover.rename("甲", "甲_p+12", "甲"))
+        assertEquals(listOf(12, 0), listOf("甲", "乙").map { PresetStore.resolve(files, it, it).key })
+        assertEquals("名字里已经没写了，不能再提示「按音色名里写的移调」", "builtin", PresetStore.resolve(files, "甲", "甲").source)
+        PresetStore.unpin(files, "甲")
+        assertEquals("删掉以后再装一个同名的，从头来", 0, PresetStore.resolve(files, "甲", "甲").key)
+    }
+
+    @Test fun aPitchThatCannotBeKeptStopsTheRename() {
+        val dir = voice("hutao", "胡桃_p+12")
+        File(files, "presets").writeText("存预设的地方被占了")
+        assertNotNull(makeover.rename("hutao", "胡桃_p+12", "小胡桃"))
+        assertEquals("名字没改，声音也就没变", "胡桃_p+12", manifest(dir).getString("name"))
+        assertNull("音调不受影响的名字照样能改", makeover.rename("hutao", "胡桃_p+12", "小胡桃_p+12"))
+    }
+
     @Test fun anOrdinaryNameLeavesNoPresetBehind() {
         voice("mira", "Mira")
         assertNull(makeover.rename("mira", "Mira", "小鲸"))
@@ -76,7 +94,7 @@ class VoiceMakeoverTest {
         for (id in listOf("disk:hutao", "nobody", "../onnx/hutao", "", ".", "..")) {
             assertEquals(id, VoiceMakeover.ELSEWHERE, makeover.rename(id, "外面的", "新名字"))
             assertEquals(id, VoiceMakeover.ELSEWHERE, makeover.wear(id, byteArrayOf(1)))
-            assertFalse(id, makeover.bare(id))
+            assertNull(id, makeover.bare(id))
         }
         assertEquals("外面的", manifest(outside).getString("name"))
         assertEquals(setOf("manifest.json"), left(outside))
@@ -93,10 +111,10 @@ class VoiceMakeoverTest {
         assertEquals("小图:乙", cover(dir).readText())
         assertEquals(2L, covers.value)
         assertEquals("页面找得到的就是这一张", cover(dir), RoleAvatar.find(dir))
-        assertTrue(makeover.bare("mira"))
+        assertEquals(true, makeover.bare("mira"))
         assertEquals(3L, covers.value)
         assertNull(RoleAvatar.find(dir))
-        assertFalse("本来就没有", makeover.bare("mira"))
+        assertEquals("本来就没有", false, makeover.bare("mira"))
         assertEquals(3L, covers.value)
         assertEquals("旁边不留半成品", setOf("manifest.json", "mira.onnx"), left(dir))
     }

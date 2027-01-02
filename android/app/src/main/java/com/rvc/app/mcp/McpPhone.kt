@@ -124,8 +124,8 @@ internal interface McpPhone {
     /** 换头像，[picture] 是一整张图片；裁方、压缩、让页面跟着换都在这一步。返回没换成的原因。要解码，不在主线程上叫。 */
     fun dress(id: String, picture: ByteArray): String?
 
-    /** 去掉头像，本来就没有返回 false。不在主线程上叫。 */
-    fun undress(id: String): Boolean
+    /** 去掉头像，本来就没有返回 false，动不了的返回 null。不在主线程上叫。 */
+    fun undress(id: String): Boolean?
 
     /** 手机上录过的音高统计，只有几个数；没录过是 null。 */
     fun baseline(): Map<String, Any?>?

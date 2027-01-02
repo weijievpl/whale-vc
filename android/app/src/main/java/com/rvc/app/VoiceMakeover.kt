@@ -18,7 +18,7 @@ internal class VoiceMakeover(private val home: () -> File, private val covers: M
     /** 只改清单里的名字，编号、目录、调音都不动。返回没改成的原因。 */
     fun rename(id: String, old: String, next: String): String? {
         RoleManager.ownDir(home(), id) ?: return ELSEWHERE
-        PresetStore.keepPitch(home(), id, old, next)
+        if (!PresetStore.keepPitch(home(), id, old, next)) return "没能记住原来的音调，名字先不改。看看手机还有没有空间"
         return if (RoleManager.renameRole(home(), id, next)) null else "没能改名，过一会儿再试"
     }
 
@@ -44,9 +44,9 @@ internal class VoiceMakeover(private val home: () -> File, private val covers: M
         }
     }
 
-    /** 去掉放上去的那张，回到声纹记号。本来就没有返回 false。 */
-    fun bare(id: String): Boolean {
-        val dir = RoleManager.ownDir(home(), id) ?: return false
+    /** 去掉放上去的那张，回到声纹记号。本来就没有返回 false；不归这里管的（见 [ELSEWHERE]）返回 null。 */
+    fun bare(id: String): Boolean? {
+        val dir = RoleManager.ownDir(home(), id) ?: return null
         val gone = File(dir, CustomCoverPolicy.FILE_NAME).let { it.isFile && it.delete() }
         if (gone) covers.update { it + 1 }
         return gone

@@ -103,6 +103,7 @@ class McpRolesTest {
         assertEquals(McpNo.MISSING, refused("""{"action":"rename","roleId":"没有","newName":"甲"}""").code)
         phone.makeoverRefusal = "不在鲸变自己的目录里"
         assertEquals(McpNo.CANNOT, refused("""{"action":"rename","roleId":"a","newName":"甲"}""").code)
+        assertEquals("动不了就说动不了，不说成本来就没有头像", McpNo.CANNOT, refused("""{"action":"clear_avatar","roleId":"a"}""").code)
         assertEquals(emptyList<String>(), phone.did)
     }
 

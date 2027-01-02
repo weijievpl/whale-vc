@@ -498,6 +498,7 @@ object RoleManager {
         if (ok && currentRoleId(prefs) == modelId) {
             setCurrentRole(prefs, null)
         }
+        if (ok) PresetStore.unpin(filesDir, modelId)
         // T-107 F1：同摘要的基础图可能被其它角色共用，按引用回收附图，在用的绝不删。
         if (ok) runCatching {
             liveGeneratorDigests(filesDir)?.let { live ->

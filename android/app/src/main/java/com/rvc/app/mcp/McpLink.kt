@@ -235,7 +235,7 @@ internal class McpPhoneOfApp(private val vm: RvcViewModel) : McpPhone {
     override fun wearOn(id: String, next: Tuning): String? = vm.wearOn(id, next)
     override fun rename(id: String, name: String): String? = vm.renameQuietly(id, name)
     override fun dress(id: String, picture: ByteArray): String? = vm.makeover.wear(id, picture)
-    override fun undress(id: String): Boolean = vm.makeover.bare(id)
+    override fun undress(id: String): Boolean? = vm.makeover.bare(id)
 
     override fun baseline(): Map<String, Any?>? = vm.voiceProfile.value?.let {
         linkedMapOf(

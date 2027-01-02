@@ -191,7 +191,7 @@ internal class FakePhone : McpPhone {
         return null
     }
 
-    override fun undress(id: String): Boolean = faces.remove(id) != null
+    override fun undress(id: String): Boolean? = if (makeoverRefusal != null) null else faces.remove(id) != null
     override fun baseline(): Map<String, Any?>? = facts
     override fun order(id: String, tuning: Tuning) = PhoneOrder(
         id, File("role-$id"), LiveVoiceParams.clamped(tuning.tone, tuning.index, tuning.rms, tuning.protect, tuning.formant, tuning.vitality ?: 0, tuning.formantExact, tuning.pro.prosody, tuning.pro.pitchBy), tuning.rack, null,
