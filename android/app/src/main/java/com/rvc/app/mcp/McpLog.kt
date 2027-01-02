@@ -62,7 +62,7 @@ internal class McpLog(private val clock: () -> Long = System::currentTimeMillis)
         const val UNNAMED = "没报名字的程序"
 
         /** 名字是对方随便写的：去掉换行和看不见的字，太长就截短。 */
-        fun tidy(name: String): String? = ReportScrub.clean(name).filter { it == ' ' || !it.isISOControl() && !it.isWhitespace() && Character.getType(it) != Character.FORMAT.toInt() && !it.isSurrogate() }
-            .trim().take(MOST_NAME).ifEmpty { null }
+        fun tidy(name: String, most: Int = MOST_NAME): String? = ReportScrub.clean(name).filter { it == ' ' || !it.isISOControl() && !it.isWhitespace() && Character.getType(it) != Character.FORMAT.toInt() && !it.isSurrogate() }
+            .trim().take(most).ifEmpty { null }
     }
 }
