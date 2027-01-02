@@ -116,6 +116,27 @@ class ProRackTest {
         assertEquals("均衡关着就只剩补偿", 0f, RackHeadroom.reservedDb(p.copy(eqOn = false)), 0f)
     }
 
+    /** Q 大的搁架，最响的地方在它标的频率旁边：16 kHz 的在 18.09 kHz，300 Hz 的在 212 Hz。余量照真正最响的地方让，两台出来都正好 6 dB。 */
+    @Test fun aSteepShelfIsMeasuredWhereItReallyPeaks() {
+        for ((shape, hz, peak) in listOf(Triple(BandShape.HIGH_SHELF, 16_000f, 18_092.0), Triple(BandShape.LOW_SHELF, 300f, 212.0))) {
+            val two = off.copy(eqOn = true, pro = ProRack(List(2) { Band(hz, 12f, 10f, shape) }))
+            assertEquals("$shape", 59.074f, RackHeadroom.boostDb(two), 0.01f)
+            for ((where, rack) in both) assertEquals("$where $shape", 6.0, level(rack(two, tone(peak, 0.02)), peak) - 20 * log10(0.02), 0.05)
+        }
+    }
+
+    /** 拖到挨着邻居的地方，存下来的频率末一位会差一点：不能因为这个就说页面上摆不下。 */
+    @Test fun bandsDraggedAgainstTheirNeighboursAreStillFive() {
+        for (edge in 4_500..5_600 step 10) {
+            val p = EqLimits.set(off.copy(eqHz = off.eqHz.dropLast(1) + edge.toFloat()), 3, hz = 99_999f)
+            assertNull("第四段顶着 $edge Hz，停在 ${p.eqHz[3]}", p.withBands(p.bands().mapIndexed { i, it -> if (i == 0) it.copy(gainDb = 1f) else it }).pro)
+        }
+        for (edge in 180..220) {
+            val p = EqLimits.set(off.copy(eqHz = listOf(edge.toFloat()) + off.eqHz.drop(1)), 1, hz = 0f)
+            assertNull("第二段顶着 $edge Hz，停在 ${p.eqHz[1]}", p.withBands(p.bands().mapIndexed { i, it -> if (i == 0) it.copy(gainDb = 1f) else it }).pro)
+        }
+    }
+
     /** 页面上五个点摆得下的就是五段，手上照样拖得动；摆不下的才另记，原来那五段留着。 */
     @Test fun onlyWhatThePageCannotDrawIsKeptApart() {
         val five = RackPreset.NEAR.on(off).bands()

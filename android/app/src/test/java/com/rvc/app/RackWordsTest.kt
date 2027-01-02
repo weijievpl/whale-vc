@@ -4,6 +4,8 @@
  */
 package com.rvc.app
 
+import com.rvc.app.rack.Band
+import com.rvc.app.rack.BandShape
 import com.rvc.app.rack.RackPreset
 import com.rvc.app.rack.RackView
 import org.junit.Assert.assertEquals
@@ -43,5 +45,14 @@ class RackWordsTest {
         assertEquals("第 1 段，120 赫兹，0 分贝，Q 0.90", EqWords.spoken(0, p))
         assertEquals("四舍五入到 0 就说 0，不说正 0", "第 3 段，1000 赫兹，0 分贝，Q 0.90", EqWords.spoken(2, p))
         assertEquals("第 5 段　12000 Hz　+4.0 dB　Q 0.90", EqWords.reading(4, p))
+    }
+
+    /** AI 换上的那几段没有圆点可选，读屏也要听得到每一段是什么。 */
+    @Test fun replacedBandsAreReadOutTogether() {
+        val bands = listOf(Band(80f, 2f, 0.7f, BandShape.LOW_SHELF), Band(900f, -3.5f, 4f), Band(9_000f, 0f, 0.7f, BandShape.HIGH_SHELF))
+        assertEquals(
+            "AI 调的 3 段，只能看。第 1 段，80 赫兹以下整片，正 2.0 分贝，Q 0.70；第 2 段，900 赫兹，负 3.5 分贝，Q 4.00；第 3 段，9000 赫兹以上整片，0 分贝，Q 0.70",
+            EqWords.spoken(bands),
+        )
     }
 }

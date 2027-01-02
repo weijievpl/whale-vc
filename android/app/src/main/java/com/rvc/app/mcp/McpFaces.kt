@@ -157,7 +157,7 @@ internal object McpFaces {
                     "q" to McpSchema.number(ProLimits.Q, "窄度 Q，新的一段不写是 0.9。搁架超过 0.7 拐弯处会鼓起来"),
                     "type" to McpSchema.word(shapes.keys, "peak 峰，lowshelf 低处整片，highshelf 高处整片。新的一段不写是 peak"),
                 ),
-                "每段都写 band 是只改那几段；都不写 band 是整套换成这几段", ProLimits.BANDS,
+                "每段都写 band 是只改那几段；都不写 band 是整套换成这几段", ProLimits.BANDS, least = 1,
             ),
             about = "变声后的均衡，平时五段，最多十段。抬得太多会自动让出余量。手机页面上只拖得动五段、±6 dB 以内的，超出的在那里只能看",
         ),

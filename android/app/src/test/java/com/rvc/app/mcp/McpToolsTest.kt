@@ -4,11 +4,13 @@
  */
 package com.rvc.app.mcp
 
+import com.rvc.app.EchidnaRack
 import com.rvc.app.EngineMode
 import com.rvc.app.nativeengine.F0Core
 import com.rvc.app.nativeengine.StreamEarMode
 import com.rvc.app.rack.Band
 import com.rvc.app.rack.BandShape
+import com.rvc.app.rack.EqLimits
 import com.rvc.app.rack.Exciter
 import com.rvc.app.rack.RackPreset
 import com.rvc.app.rack.bands
@@ -103,7 +105,7 @@ class McpToolsTest {
         for (bad in listOf("""{"pitch":12,"formnt":1}""", """{"pitch":"12"}""", """{"pitch":12,"vitality":{"preset":"loud"}}""", """{"pitch":12,"vitality":{}}""", """{"pitch":true}""", "{}", """{"pitch":null}""")) {
             assertEquals(bad, McpNo.ARGUMENT, refused("wv_tuning_set", bad).code)
         }
-        for (bad in listOf("""{"preset":"clear","scene":"m2f"}""", """{"eq":{"bands":[{"gainDb":3}]}}""", """{"eq":{"bands":[{"band":1,"gainDb":3},{"band":1,"gainDb":2}]}}""",
+        for (bad in listOf("""{"preset":"clear","scene":"m2f"}""", """{"eq":{"bands":[{"gainDb":3}]}}""", """{"eq":{"on":true,"bands":[]}}""", """{"eq":{"bands":[{"band":1,"gainDb":3},{"band":1,"gainDb":2}]}}""",
             """{"master":true,"eq":{"bands":[{"band":1,"gainDb":3},{"hz":900}]}}""", """{"master":true,"eq":{"bands":[{"band":7,"hz":9000}]}}""", """{"preset":"near","eq":{"bands":[{"band":6,"gainDb":2}]}}""",
             """{"eq":{"bands":[{"hz":900,"type":"notch"}]}}""", """{"eq":{"bands":[${List(11) { """{"hz":900}""" }.joinToString(",")}]}}""", """{"exciter":{}}""", """{"exciter":{"wet":5}}""", """{"reverb":5}""", """{"reverb":{}}""", """{"preset":"loud"}""")) {
             assertEquals(bad, McpNo.ARGUMENT, refused("wv_rack_apply", bad).code)
@@ -151,6 +153,26 @@ class McpToolsTest {
         val after = call("wv_rack_apply", McpJson.write(said))
         assertEquals(emptyList<Any?>(), after["adjusted"])
         assertEquals(was, phone.tuning.rack.split())
+    }
+
+    /** 手上拖到挨着邻居的地方，频率会带小数：看一眼再交回来，还是那个数，五个点也还拖得动。 */
+    @Test fun aBandDraggedAgainstItsNeighbourSurvivesTheRoundTrip() {
+        val dragged = EqLimits.set(EqLimits.set(phone.tuning.rack, 0, hz = 220f, gainDb = 2.5f), 1, hz = 180f)
+        assertEquals(246.4f, dragged.eqHz[1], 1e-3f)
+        phone.tuning = phone.tuning.copy(rack = dragged)
+        val back = call("wv_rack_apply", """{"eq":${McpJson.write(call("wv_status").at("rack", "eq"))}}""")
+        assertEquals(emptyList<Any?>(), back["adjusted"])
+        assertEquals(dragged.split(), phone.tuning.rack.split())
+        call("wv_rack_apply", """{"eq":{"bands":[{"band":5,"gainDb":-1.25}]}}""")
+        assertNull(phone.tuning.rack.pro)
+        assertEquals(dragged.eqHz to -1.25f, phone.tuning.rack.eqHz to phone.tuning.rack.eqGains[4])
+    }
+
+    /** 激励混 0% 等于没开：别的也都关着，就还是「不加工」。 */
+    @Test fun anExciterThatMixesNothingIsNotProcessing() {
+        phone.tuning = phone.tuning.copy(rack = EchidnaRack.Params(masterEnabled = true, highpassOn = false))
+        assertEquals("不加工", call("wv_rack_apply", """{"exciter":{"on":true,"mix":0}}""")["rackName"])
+        assertEquals("自定义", call("wv_rack_apply", """{"exciter":{"mix":5}}""")["rackName"])
     }
 
     @Test fun fourBandsCanMovePastWhereTheirNeighboursWere() {

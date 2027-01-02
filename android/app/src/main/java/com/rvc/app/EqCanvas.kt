@@ -56,6 +56,8 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.rvc.app.rack.Band
+import com.rvc.app.rack.BandShape
 import com.rvc.app.rack.EqAxis
 import com.rvc.app.rack.EqLimits
 import com.rvc.app.rack.EqResponse
@@ -72,11 +74,22 @@ internal object EqWords {
     /** 选中的那一段：「第 2 段　400 Hz　-2.5 dB　Q 0.90」。 */
     fun reading(band: Int, p: EchidnaRack.Params): String = "第 ${band + 1} 段　${p.eqHz[band].roundToInt()} Hz　${gain(p.eqGains[band])} dB　Q ${q(p.eqQ[band])}"
 
-    fun spoken(band: Int, p: EchidnaRack.Params): String {
-        val db = p.eqGains[band]
-        val level = "%.1f".format(java.util.Locale.US, kotlin.math.abs(db))
-        val said = if (level == "0.0") "0 分贝" else if (db < 0f) "负 $level 分贝" else "正 $level 分贝"
-        return "第 ${band + 1} 段，${p.eqHz[band].roundToInt()} 赫兹，$said，Q ${q(p.eqQ[band])}"
+    fun spoken(band: Int, p: EchidnaRack.Params): String =
+        "第 ${band + 1} 段，${p.eqHz[band].roundToInt()} 赫兹，${level(p.eqGains[band])}，Q ${q(p.eqQ[band])}"
+
+    /** AI 换上的那几段：没有圆点可以一个个选，一口气念完。 */
+    fun spoken(bands: List<Band>): String = bands.withIndex().joinToString("；", "AI 调的 ${bands.size} 段，只能看。") { (i, b) ->
+        val shape = when (b.shape) {
+            BandShape.PEAK -> ""
+            BandShape.LOW_SHELF -> "以下整片"
+            BandShape.HIGH_SHELF -> "以上整片"
+        }
+        "第 ${i + 1} 段，${b.hz.roundToInt()} 赫兹$shape，${level(b.gainDb)}，Q ${q(b.q)}"
+    }
+
+    private fun level(db: Float): String {
+        val size = "%.1f".format(java.util.Locale.US, kotlin.math.abs(db))
+        return if (size == "0.0") "0 分贝" else if (db < 0f) "负 $size 分贝" else "正 $size 分贝"
     }
 
     private fun gain(db: Float): String = RackSliderMath.format(db, 1, "", showPlus = true)
@@ -285,8 +298,10 @@ internal fun EqCanvas(view: State<RackView>, settled: State<EchidnaRack.Params>,
                 )
                 val width = constraints.maxWidth.toFloat()
                 val height = constraints.maxHeight.toFloat()
-                val mine by remember(settled) { derivedStateOf { settled.value.proBands == null } }
-                if (mine) for (band in EchidnaRack.EQ_HZ.indices) EqPoint(band, settled, hand, band == selected, width, height) { choose(band) }
+                val drawn by remember(settled) { derivedStateOf { settled.value.proBands } }
+                val fixed = drawn
+                if (fixed != null) Box(Modifier.fillMaxSize().semantics { contentDescription = EqWords.spoken(fixed) })
+                else for (band in EchidnaRack.EQ_HZ.indices) EqPoint(band, settled, hand, band == selected, width, height) { choose(band) }
             }
             val row = EqMarks(GlassPalette.Ink2, remember(measurer, density) { EqAxis.MARKS_HZ.map { measurer.measure(EqAxis.mark(it), micro) } })
             Spacer(Modifier.fillMaxWidth().height(with(density) { (WhaleType.Micro.toPx() * 1.6f).toDp() }).drawCached(row, EqMarksDraw))

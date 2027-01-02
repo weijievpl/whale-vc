@@ -6,6 +6,8 @@ package com.rvc.app.rack
 
 import com.rvc.app.EchidnaRack
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.ln
@@ -44,6 +46,9 @@ internal object EqLimits {
 
     /** 相邻两段的频率至少差这么多倍：点不会叠在一起，也不会换了次序。 */
     const val APART = 1.12f
+
+    /** 离得够不够开。先除再乘，小数会差最末一位，不能因为这个就说挨着了。 */
+    fun apart(low: Float, high: Float): Boolean = high >= low * APART * (1f - 1e-5f)
 
     /** 第 [band] 段想去 [wanted]，实际能去哪里。 */
     fun hzFor(p: EchidnaRack.Params, band: Int, wanted: Float): Float {
@@ -139,19 +144,35 @@ private class Section {
         return 20 * log10(maxOf(above / below, 1e-6))
     }
 
+    /** 这一节自己最响的角频率（极点的角度）；不会鼓起来的没有。 */
+    fun ring(): Double? = (-a1 / (2 * sqrt(a0 * a2))).takeIf { abs(it) < 1 }?.let { acos(it) }
+
     companion object {
         const val RATE = 48_000.0
     }
 }
 
-/** 这几段合起来最多把哪里抬高多少 dB，一处也没抬就是 0。画布的 256 个点之外，每一段自己的频率也看：窄峰不会从两点之间漏过去。 */
+/**
+ * 这几段合起来最多把哪里抬高多少 dB，一处也没抬就是 0。画布的 256 个点里鼓起来的地方，再往两点之间细找；
+ * 每一段自己最响的频率另外看一眼，窄的不会漏过去。和 C++ 的 highestBoostDb 是同一种找法。
+ */
 internal fun highestBoostDb(bands: List<Band>): Float {
     val sections = bands.map { Section().band(it.shape, it.hz.toDouble(), it.gainDb.toDouble(), it.q.toDouble()) }
-    val spots = List(EqResponse.POINTS) { EqResponse.hzAt(it) } + bands.map { it.hz }
-    return spots.maxOf { hz ->
-        val w = 2 * PI * hz / Section.RATE
-        sections.sumOf { it.db(cos(w), sin(w), cos(2 * w), sin(2 * w)) }
-    }.coerceAtLeast(0.0).toFloat()
+    fun at(w: Double) = sections.sumOf { it.db(cos(w), sin(w), cos(2 * w), sin(2 * w)) }
+    val w = DoubleArray(EqResponse.POINTS) { 2 * PI * EqResponse.hzAt(it) / Section.RATE }
+    val db = DoubleArray(w.size) { at(w[it]) }
+    var highest = maxOf(0.0, db.max())
+    for (one in sections) one.ring()?.let { highest = maxOf(highest, at(it)) }
+    for (i in 1 until w.lastIndex) if (db[i] >= db[i - 1] && db[i] >= db[i + 1]) {
+        var low = w[i - 1]
+        var high = w[i + 1]
+        repeat(24) {
+            val third = (high - low) / 3
+            if (at(low + third) < at(high - third)) low += third else high -= third
+        }
+        highest = maxOf(highest, at((low + high) / 2))
+    }
+    return highest.toFloat()
 }
 
 /**

@@ -77,7 +77,7 @@ internal fun EchidnaRack.Params.withBands(bands: List<Band>): EchidnaRack.Params
     val was = if (proBands == null) bands() else null
     val five = bands.size == EqLimits.HZ.size &&
         bands.indices.all { EqLimits.holds(it, bands[it]) || bands[it] == was?.get(it) } &&
-        bands.zipWithNext().all { (low, high) -> high.hz >= low.hz * EqLimits.APART }
+        bands.zipWithNext().all { (low, high) -> EqLimits.apart(low.hz, high.hz) }
     if (!five) return withPro { it.copy(bands = bands) }
     return fiveBands().copy(eqHz = bands.map { it.hz }, eqGains = bands.map { it.gainDb }, eqQ = bands.map { it.q })
 }

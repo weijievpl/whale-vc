@@ -176,16 +176,14 @@ inline bool design(const float* v, std::size_t count, Program* out) {
     if (v[kHighpassOn] != 0.0f) p.sections[0] = highpass(static_cast<double>(v[kHighpassHz]));
     if (v[kEqualizerOn] != 0.0f) {
         const std::size_t pro = static_cast<std::size_t>(v[kProCount]);
-        std::array<double, kMaxProBands> spots{};
         for (std::size_t band = 0; band < (pro > 0 ? pro : kEqBands); ++band) {
             const float* const b = pro > 0 ? v + kProBands + 4 * band : v + kBands + 3 * band;
-            spots[band] = static_cast<double>(b[0]);
             if (b[1] == 0.0f) continue;
             p.sections[1 + band] = equalizer(pro > 0 ? static_cast<BandShape>(static_cast<std::uint8_t>(b[3])) : BandShape::kPeak, b[0], b[1], b[2]);
             boostDb += std::max(0.0, static_cast<double>(b[1]));
         }
         // 五段照旧把正增益加起来算。十段常常叠在一处，也可能一抬一压抵消掉：看真正抬得最高的地方。
-        if (pro > 0) boostDb = detail::highestBoostDb(&p.sections[1], spots.data(), pro, static_cast<double>(kSampleRate));
+        if (pro > 0) boostDb = detail::highestBoostDb(&p.sections[1], pro, static_cast<double>(kSampleRate));
         p.wide = pro > kEqBands;
     }
     p.sections[kDetect] = highpass(static_cast<double>(v[kDeesserHz]));

@@ -542,7 +542,8 @@ internal class RackAsk private constructor(
             }
             args.table("eq")?.only("on", "bands")?.run {
                 flag("on")?.let { on -> then { it.copy(eqOn = on) } }
-                tables("bands", ProLimits.BANDS)?.takeIf { it.isNotEmpty() }?.let {
+                tables("bands", ProLimits.BANDS)?.let {
+                    if (it.isEmpty()) throw bad("「eq.bands」至少写一段；只想开关均衡就只写 eq.on")
                     then(bands(it))
                     shaped = true
                 }
@@ -599,9 +600,9 @@ internal class RackAsk private constructor(
 
         private class BandAsk(each: McpArgs) {
             val band = each.only("band", "hz", "gainDb", "q", "type").whole("band", 1..ProLimits.BANDS)
-            private val hz = each.number("hz", ProLimits.HZ, 1f)
-            private val gainDb = each.number("gainDb", ProLimits.GAIN_DB, 0.1f)
-            private val q = each.number("q", ProLimits.Q, 0.01f)
+            private val hz = each.exact("hz", ProLimits.HZ)
+            private val gainDb = each.exact("gainDb", ProLimits.GAIN_DB)
+            private val q = each.exact("q", ProLimits.Q)
             private val shape = each.word("type", McpFaces.shapes.keys)?.let(McpFaces.shapes::get)
 
             fun over(was: Band): Band = Band(hz ?: was.hz, gainDb ?: was.gainDb, q ?: was.q, shape ?: was.shape)

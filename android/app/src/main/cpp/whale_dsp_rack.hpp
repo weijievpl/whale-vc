@@ -330,35 +330,65 @@ inline double headroomTrim(double boostDb) {
     return boostDb > kHeadroomDb ? std::pow(10.0, (kHeadroomDb - boostDb) / 20.0) : 1.0;
 }
 
+/** 一串滤波器合起来，在角频率 [w] 处把功率抬高多少倍。 */
+inline double powerAt(const BiquadCoefficients* sections, std::size_t count, double w) {
+    const double c1 = std::cos(w);
+    const double s1 = std::sin(w);
+    const double c2 = std::cos(2.0 * w);
+    const double s2 = std::sin(2.0 * w);
+    double power = 1.0;
+    for (std::size_t k = 0; k < count; ++k) {
+        const double b0 = static_cast<double>(sections[k].b0);
+        const double b1 = static_cast<double>(sections[k].b1);
+        const double b2 = static_cast<double>(sections[k].b2);
+        const double a1 = static_cast<double>(sections[k].a1);
+        const double a2 = static_cast<double>(sections[k].a2);
+        const double topReal = b0 + b1 * c1 + b2 * c2;
+        const double topImaginary = b1 * s1 + b2 * s2;
+        const double bottomReal = 1.0 + a1 * c1 + a2 * c2;
+        const double bottomImaginary = a1 * s1 + a2 * s2;
+        power *= (topReal * topReal + topImaginary * topImaginary) /
+                 (bottomReal * bottomReal + bottomImaginary * bottomImaginary);
+    }
+    return power;
+}
+
 /**
- * 一串滤波器合起来最多把哪里抬高多少 dB，一处也没抬就是 0。
- * 20 Hz 到 20 kHz 对数取 256 点，再加上每一段自己的频率 [spots]：窄峰不会从两点之间漏过去。控制线程用。
+ * 一串滤波器合起来最多把哪里抬高多少 dB，一处也没抬就是 0。控制线程用。
+ * 20 Hz 到 20 kHz 对数取 256 点，鼓起来的地方再往两点之间细找；每一节自己最响的频率（极点的角度）另外看一眼，
+ * 窄的不会从两点之间漏过去。搁架 Q 大的时候，最响的地方并不在它标的频率上。
  */
-inline double highestBoostDb(const BiquadCoefficients* sections, const double* spots, std::size_t count, double rate) {
+inline double highestBoostDb(const BiquadCoefficients* sections, std::size_t count, double rate) {
     constexpr std::size_t kGrid = 256;
+    const auto angle = [rate](std::size_t i) {
+        const double hz = 20.0 * std::pow(1000.0, static_cast<double>(i) / static_cast<double>(kGrid - 1));
+        return 2.0 * kPi * std::min(hz, 0.49 * rate) / rate;
+    };
     double highest = 1.0;
-    for (std::size_t i = 0; i < kGrid + count; ++i) {
-        const double hz = i < kGrid ? 20.0 * std::pow(1000.0, static_cast<double>(i) / static_cast<double>(kGrid - 1)) : spots[i - kGrid];
-        const double w = 2.0 * kPi * std::min(hz, 0.49 * rate) / rate;
-        const double c1 = std::cos(w);
-        const double s1 = std::sin(w);
-        const double c2 = std::cos(2.0 * w);
-        const double s2 = std::sin(2.0 * w);
-        double power = 1.0;
-        for (std::size_t k = 0; k < count; ++k) {
-            const double b0 = static_cast<double>(sections[k].b0);
-            const double b1 = static_cast<double>(sections[k].b1);
-            const double b2 = static_cast<double>(sections[k].b2);
-            const double a1 = static_cast<double>(sections[k].a1);
-            const double a2 = static_cast<double>(sections[k].a2);
-            const double topReal = b0 + b1 * c1 + b2 * c2;
-            const double topImaginary = b1 * s1 + b2 * s2;
-            const double bottomReal = 1.0 + a1 * c1 + a2 * c2;
-            const double bottomImaginary = a1 * s1 + a2 * s2;
-            power *= (topReal * topReal + topImaginary * topImaginary) /
-                     (bottomReal * bottomReal + bottomImaginary * bottomImaginary);
+    for (std::size_t k = 0; k < count; ++k) {
+        const double a1 = static_cast<double>(sections[k].a1);
+        const double a2 = static_cast<double>(sections[k].a2);
+        if (!(a2 > 0.0)) continue;
+        const double cosine = -a1 / (2.0 * std::sqrt(a2));
+        if (std::fabs(cosine) < 1.0) highest = std::max(highest, powerAt(sections, count, std::acos(cosine)));
+    }
+    double before = 0.0;
+    double middle = 0.0;
+    for (std::size_t i = 0; i < kGrid; ++i) {
+        const double now = powerAt(sections, count, angle(i));
+        highest = std::max(highest, now);
+        if (i >= 2 && middle >= before && middle >= now) {
+            double low = angle(i - 2);
+            double high = angle(i);
+            for (int step = 0; step < 24; ++step) {
+                const double third = (high - low) / 3.0;
+                if (powerAt(sections, count, low + third) < powerAt(sections, count, high - third)) low += third;
+                else high -= third;
+            }
+            highest = std::max(highest, powerAt(sections, count, 0.5 * (low + high)));
         }
-        highest = std::max(highest, power);
+        before = middle;
+        middle = now;
     }
     return 10.0 * std::log10(highest);
 }
@@ -753,19 +783,18 @@ private:
     void designPro(double rate) {
         const std::size_t count = std::min(config_.proCount, kMaxProBands);
         eqSections_ = kMaxProBands;
-        std::array<double, kMaxProBands> spots{};
         for (std::size_t i = 0; i < kMaxProBands; ++i) {
             filters_[1 + i] = detail::BiquadCoefficients{};
             if (i >= count) continue;
             const ProBand& band = config_.proBands[i];
             const float gain = detail::clampFinite(band.gainDb, -24.0f, 24.0f, 0.0f);
-            spots[i] = static_cast<double>(detail::clampFinite(band.frequencyHz, 10.0f, 0.45f * sampleRate_, 1000.0f));
             if (gain == 0.0f) continue;
-            filters_[1 + i] = detail::designBand(band.shape, spots[i], static_cast<double>(gain),
+            const double hz = static_cast<double>(detail::clampFinite(band.frequencyHz, 10.0f, 0.45f * sampleRate_, 1000.0f));
+            filters_[1 + i] = detail::designBand(band.shape, hz, static_cast<double>(gain),
                                                  static_cast<double>(detail::clampFinite(band.q, 0.1f, 10.0f, 1.0f)), rate);
         }
         const double makeup = config_.compressorEnabled ? std::max(0.0, static_cast<double>(config_.compressorMakeupDb)) : 0.0;
-        const float trim = static_cast<float>(detail::headroomTrim(detail::highestBoostDb(&filters_[1], spots.data(), count, rate) + makeup));
+        const float trim = static_cast<float>(detail::headroomTrim(detail::highestBoostDb(&filters_[1], count, rate) + makeup));
         filters_[1].b0 *= trim;
         filters_[1].b1 *= trim;
         filters_[1].b2 *= trim;

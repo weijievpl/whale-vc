@@ -686,6 +686,10 @@ void checkTrueHeadroom() {
     requireNear(trim({{{100.0f, 8.0f, 2.0f, 0.0f}}, {{10000.0f, 8.0f, 2.0f, 0.0f}}}), -2.0, 0.02, "two far apart do not");
     requireNear(trim({{{1234.5f, 12.0f, 10.0f, 0.0f}}}), -6.0, 0.01, "a narrow peak between two grid points is not missed");
     requireNear(trim({{{1000.0f, 5.0f, 1.0f, 0.0f}}}, 4.0f), -3.0, 0.01, "make-up gain counts too");
+    // Q 大的搁架，最响的地方不在它标的频率上：16 kHz 那一段最高 29.54 dB，在 18.09 kHz。
+    const ProBand steep{{16000.0f, 12.0f, 10.0f, 2.0f}};
+    for (const std::size_t count : {1u, 2u, 10u})
+        requireNear(trim(std::vector<ProBand>(count, steep)), 6.0 - 29.5369 * static_cast<double>(count), 0.01, "a shelf rings beside its own frequency");
 }
 
 void checkKnee() {
