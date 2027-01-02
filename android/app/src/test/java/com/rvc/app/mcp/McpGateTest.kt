@@ -81,11 +81,11 @@ class McpGateTest {
         assertFalse("时钟往回走也不白送", pace.take())
     }
 
-    @Test fun turningOnTheMicrophoneIsNotGivenAway() {
-        assertFalse(McpScope.ENGINE in McpScope.FIRST)
-        assertEquals(McpScope.entries.size - 1, McpScope.FIRST.size)
+    @Test fun whatCanHurtIsNotGivenAway() {
+        assertEquals("开麦克风、收录音、动档案，都要用户自己打开", setOf(McpScope.ENGINE, McpScope.OFFLINE, McpScope.PROFILE_READ, McpScope.PROFILE_WRITE), McpScope.entries.toSet() - McpScope.FIRST)
+        assertEquals("读写档案在手机上是一个开关", 9, McpScope.ROWS.size)
         assertEquals(setOf(McpScope.STATUS, McpScope.RACK), McpScope.of(listOf("rack.write", "status.read", "以后才有的")))
-        assertEquals(listOf("status.read", "catalog.read", "voice.write", "rack.write", "recipe.read", "recipe.write", "engine.control"), McpScope.entries.map { it.key })
+        assertEquals(listOf("status.read", "catalog.read", "voice.write", "rack.write", "recipe.read", "recipe.write", "engine.control", "offline.convert", "profile.read", "profile.write"), McpScope.entries.map { it.key })
         assertNotEquals(McpReach.LAN, McpReach.of("读坏了"))
     }
 }

@@ -12,6 +12,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.Semaphore
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadFactory
@@ -23,7 +24,7 @@ import java.util.concurrent.TimeUnit
  * 前一关没过，后一关什么都不透露。
  */
 internal class McpServer(
-    private val reach: McpReach, private val key: McpKey, private val protocol: McpProtocol, private val log: McpLog,
+    private val reach: McpReach, private val key: McpKey, private val protocol: McpProtocol, private val files: McpFiles, private val log: McpLog,
     /** 一份回答最多发这么久。 */
     private val sendMs: Long = SEND_MS,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
@@ -36,6 +37,9 @@ internal class McpServer(
     private val timer = ScheduledThreadPoolExecutor(1, ThreadFactory { work -> thread("whale-mcp-timer", work) }).apply { removeOnCancelPolicy = true }
 
     private val keeper = thread("whale-mcp-door", Runnable { welcome() })
+
+    /** 大的正文一次只收一份，免得几份一起占内存。 */
+    private val roomy = Semaphore(1)
 
     @Volatile private var closed = false
     val port: Int get() = door.localPort
@@ -102,7 +106,8 @@ internal class McpServer(
             } catch (no: HttpTrouble) {
                 plain(no.status, no.message.orEmpty())
             }
-            val bell = timer.schedule(Runnable { runCatching { guest.close() } }, sendMs, TimeUnit.MILLISECONDS)
+            // 发录音的时候，按大小多给一些。
+            val bell = timer.schedule(Runnable { runCatching { guest.close() } }, sendMs + (answer.file?.length() ?: 0L) / SLOWEST_PER_MS, TimeUnit.MILLISECONDS)
             try {
                 HttpWriter.write(out, answer)
             } finally {
@@ -125,12 +130,22 @@ internal class McpServer(
             log.turnedAway()
             return plain(401, "配对码不对", listOf("WWW-Authenticate" to "Bearer realm=\"WhaleVC\""))
         }
+        if (files.knows(head.path)) return files.answer(head, from, goOn)
         if (head.path != PATH) return plain(404, "没有这个地址")
         if (head.method != "POST") return plain(405, "只收 POST", listOf("Allow" to "POST"))
         if (head.one("Content-Type")?.substringBefore(';')?.trim()?.equals(HttpAnswer.JSON, ignoreCase = true) != true) return plain(415, "正文要是 application/json")
         head.one("Content-Encoding")?.let { if (!it.equals("identity", ignoreCase = true)) return plain(415, "不收压缩过的正文") }
         head.all("Accept")?.lowercase()?.let { if ("application/json" !in it && "application/*" !in it && "*/*" !in it) return plain(406, "这里只回 application/json") }
-        return protocol.answer(head, from.body(head, MOST_BODY, goOn))
+        val length = head.one("Content-Length")?.toLongOrNull()
+        if (length != null && length <= MOST_BODY || !protocol.takesMore()) return protocol.answer(head, from.body(head, MOST_BODY, goOn))
+        if (!roomy.tryAcquire(READ_MS.toLong(), TimeUnit.MILLISECONDS)) return plain(503, "前一份还没传完，过一会儿再来")
+        val body = try {
+            from.patient(MORE_MS)
+            from.body(head, MORE_BODY, goOn)
+        } finally {
+            roomy.release()
+        }
+        return protocol.answer(head, body)
     }
 
     /** 从哪张网卡进来的。只在局域网模式下问，本机的用不着。 */
@@ -166,9 +181,14 @@ internal class McpServer(
         const val PATH = "/mcp"
         const val MOST_AT_ONCE = 8
         const val MOST_BODY = 64 * 1024
+
+        /** 允许传录音、改档案时，一个请求最多这么大：3 MB 的 WAV 写成 Base64 再加上外面那层。 */
+        const val MORE_BODY = 4 * 1024 * 1024 + MOST_BODY
+        private const val MORE_MS = 30_000L
         private const val BACKLOG = 16
         private const val READ_MS = 5_000
         private const val SEND_MS = 10_000L
+        private const val SLOWEST_PER_MS = 256L
         private const val WHOLE_MS = 10_000L
         private const val LINGER_MS = 500
         private const val CLOSE_MS = 1_000L

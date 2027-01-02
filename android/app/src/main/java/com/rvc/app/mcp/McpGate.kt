@@ -13,6 +13,8 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 
+private const val PROFILE = "看和改备注、各音色的调音，能导入导出；改之前留着退路"
+
 /** 让对方能做什么。一项一项给，[key] 写进设置和接口说明，只能加，不能改。 */
 internal enum class McpScope(val key: String, val title: String, val note: String, val atFirst: Boolean = true) {
     STATUS("status.read", "看状态", "版本、开关、参数和诊断报告"),
@@ -24,10 +26,19 @@ internal enum class McpScope(val key: String, val title: String, val note: Strin
 
     /** 能打开麦克风，所以头一次打开服务时不给，要用户自己勾。 */
     ENGINE("engine.control", "开关变声和耳返", "能打开麦克风，要你自己勾上", atFirst = false),
+
+    /** T-235：能把录音拿进来、把变声结果拿走，也要用户自己勾。 */
+    OFFLINE("offline.convert", "离线试变声", "存几段试音录音，用你的音色变一遍，把结果拿走对比", atFirst = false),
+
+    /** 读和写在手机上是同一个开关，名字一样就一起开、一起关。 */
+    PROFILE_READ("profile.read", "个人档案读写", PROFILE, atFirst = false),
+    PROFILE_WRITE("profile.write", "个人档案读写", PROFILE, atFirst = false),
     ;
 
     companion object {
         val FIRST: Set<McpScope> = entries.filterTo(LinkedHashSet()) { it.atFirst }
+        /** 手机上一行一个开关。 */
+        val ROWS: List<McpScope> = entries.distinctBy { it.title }
         fun byKey(key: String): McpScope? = entries.firstOrNull { it.key == key }
         fun of(keys: Collection<String>): Set<McpScope> = entries.filterTo(LinkedHashSet()) { it.key in keys }
     }

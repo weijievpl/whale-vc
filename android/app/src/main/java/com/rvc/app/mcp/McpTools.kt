@@ -12,6 +12,7 @@ import com.rvc.app.audio.Recipe
 import com.rvc.app.audio.RecipeCode
 import com.rvc.app.audio.RecipeFit
 import com.rvc.app.audio.RecipeRow
+import com.rvc.app.audio.Tuning
 import com.rvc.app.mcp.McpSchema.flag
 import com.rvc.app.mcp.McpSchema.given
 import com.rvc.app.mcp.McpSchema.list
@@ -76,6 +77,25 @@ internal class McpCall(val desk: McpDesk, val args: McpArgs, private val first: 
         return now.epoch
     }
 
+    /** 动现在这个音色的调音：先把它原来的样子存进档案，再动手。没做成、或者做完什么都没变，就不留那一笔。 */
+    fun <T> retune(scope: McpScope, say: String, work: (McpPhone) -> T): T {
+        need(scope)
+        val was = now()
+        val voice = was.voice ?: return write(scope, work)
+        val book = desk.room.book
+        val past = book.touch(say, still(), PastTuning(voice.id, voice.name, was.tuning))
+        var after: Tuning? = was.tuning
+        try {
+            return write(scope) { phone ->
+                // 动到一半出了错，就当变过了：宁可多留一笔退路。
+                after = null
+                work(phone).also { after = phone.now().takeIf { it.voice?.id == voice.id }?.tuning }
+            }
+        } finally {
+            book.settle(voice.id, after, past)
+        }
+    }
+
     /** 这一刻的权限和编号；做完一件事以后再看一眼用。 */
     fun grantNow(): McpGrant = grant()
 
@@ -104,6 +124,10 @@ internal class McpTool(
     /** 有其中一样就看得到它；空的 = 连上就能用。 */
     val scopes: Set<McpScope>,
     val reads: Boolean,
+    /** 同样的话说两遍，和说一遍一样。 */
+    private val again: Boolean = true,
+    /** 会删东西，或者整份换掉。 */
+    private val destroys: Boolean = false,
     private val output: Map<String, Any?>,
     private val input: (Set<McpScope>) -> Map<String, Any?>,
     val run: (McpCall) -> McpDone,
@@ -112,11 +136,11 @@ internal class McpTool(
 
     fun card(granted: Set<McpScope>): Map<String, Any?> = linkedMapOf(
         "name" to name, "title" to title, "description" to about, "inputSchema" to input(granted), "outputSchema" to output,
-        "annotations" to linkedMapOf("readOnlyHint" to reads, "destructiveHint" to false, "idempotentHint" to true, "openWorldHint" to false),
+        "annotations" to linkedMapOf("readOnlyHint" to reads, "destructiveHint" to destroys, "idempotentHint" to again, "openWorldHint" to false),
     )
 }
 
-/** T-234：九个工具。参数先全部看懂、收进范围，再一次换上；看不懂的整个不做。 */
+/** T-234：九个工具，T-235 又加三个（[McpStudio]）。参数先全部看懂、收进范围，再一次换上；看不懂的整个不做。 */
 internal object McpTools {
     const val STOP = "wv_emergency_stop"
     private const val ROLE_CHARS = 200
@@ -268,7 +292,7 @@ internal object McpTools {
         val args = call.args.only(*McpFaces.tuningFields.map { it.first }.toTypedArray())
         val change = TuningAsk.of(args)
         if (change.movesRack) call.need(McpScope.RACK)
-        val (before, after) = call.write(McpScope.VOICE) { phone ->
+        val (before, after) = call.retune(McpScope.VOICE, "调人声参数") { phone ->
             val was = phone.now()
             if (was.voice == null) throw McpNo(McpNo.MISSING, "还没选音色，先用 wv_voice_select 选一个")
             change.on(phone)
@@ -292,7 +316,7 @@ internal object McpTools {
         val args = call.args.only(*McpFaces.rackFields.map { it.first }.toTypedArray())
         val change = RackAsk.of(args)
         if (change.scene?.voice != null) call.need(McpScope.VOICE)
-        val after = call.write(McpScope.RACK) { phone ->
+        val after = call.retune(McpScope.RACK, "调机架") { phone ->
             change.on(phone)
             phone.now()
         }
@@ -332,7 +356,7 @@ internal object McpTools {
             if (action == "preview") {
                 val now = voiced(call.now())
                 McpDone(face(RecipeFit.of(read, now.tuning, now.reach)), "看了一份配方")
-            } else call.write(McpScope.RECIPE_WRITE) { phone ->
+            } else call.retune(McpScope.RECIPE_WRITE, "用配方") { phone ->
                 val now = voiced(phone.now())
                 val fit = RecipeFit.of(read, now.tuning, now.reach)
                 if (fit.partial && !some) throw McpNo(McpNo.CANNOT, "有几样在这个音色上用不了。只用能用的那几样，就再来一次，写上 allowPartial: true", face(fit))
@@ -343,13 +367,14 @@ internal object McpTools {
     }
 
     private val stop = McpTool(
-        STOP, "全部停下", "马上停止变声、关掉耳返和送往别的应用的声音。什么时候都能用，不用另外的权限",
+        STOP, "全部停下", "马上停止变声、关掉耳返和送往别的应用的声音，正在跑的试变声也停。什么时候都能用，不用另外的权限",
         emptySet(), reads = false,
         output = given("silent" to plain("boolean", "声音已经停了"), "sending" to plain("boolean", "还在送往别的应用"), "earback" to plain("boolean", "耳返还开着"), need = listOf("silent", "sending", "earback")),
         input = { table() },
     ) { call ->
         // 先作废排着队的，再停：不然刚停下，排在后面的「开始变声」又把它打开了。
         call.cut()
+        call.desk.room.bench.drop()
         val now = call.desk.halt()
         McpDone(
             linkedMapOf("silent" to now.silent, "sending" to now.sending, "earback" to now.earback, "note" to haltNote(now)),
@@ -363,7 +388,7 @@ internal object McpTools {
         else -> "都停了"
     }
 
-    val all: List<McpTool> = listOf(status, telemetry, catalog, voice, engine, tuning, rack, recipe, stop)
+    val all: List<McpTool> = listOf(status, telemetry, catalog, voice, engine, tuning, rack, recipe) + McpStudio.all + stop
     fun named(name: String?): McpTool? = all.firstOrNull { it.name == name }
 
     private fun actions(granted: Set<McpScope>): List<String> = listOfNotNull(
@@ -404,14 +429,22 @@ internal class TuningAsk private constructor(
         if (look != null) phone.vitality(McpFaces.vitalities[look])
         if (strength != null) phone.vitality(strength)
         if (pitch == null && formant == null && index == null && protect == null && rms == null) return
-        val now = phone.now().tuning
-        phone.tune(
-            now.copy(
-                pitch = pitch ?: now.pitch, index = index ?: now.index, protect = protect ?: now.protect, rms = rms ?: now.rms,
-                formant = formant ?: now.formant, formantExact = now.formantExact || formant != null,
-            ),
-            pitchPicked = pitch != null,
-        )
+        phone.tune(named(phone.now().tuning), pitchPicked = pitch != null)
+    }
+
+    private fun named(now: Tuning): Tuning = now.copy(
+        pitch = pitch ?: now.pitch, index = index ?: now.index, protect = protect ?: now.protect, rms = rms ?: now.rms,
+        formant = formant ?: now.formant, formantExact = now.formantExact || formant != null,
+    )
+
+    /** 只算，不动手机；次序和 [on] 一样。[bare] 是 [now] 关掉免夹嗓以后的样子，换档都从那里出发。 */
+    fun over(now: Tuning, bare: Tuning): Tuning {
+        val worn = when (look) {
+            null -> now
+            McpFaces.OFF -> bare
+            else -> McpFaces.vitalities.getValue(look).let { bare.copy(formant = it.formant, formantExact = true, vitality = it.strength, rack = it.rack(bare.rack)) }
+        }
+        return named(if (strength == null) worn else if (strength == 0) bare else worn.copy(vitality = strength))
     }
 
     fun notes(now: PhoneNow): List<String> = listOfNotNull(
@@ -455,10 +488,14 @@ internal class RackAsk private constructor(
     fun on(phone: McpPhone) {
         scene?.let { phone.scene(it) }
         preset?.let { phone.rack(it) }
-        if (steps.isNotEmpty() || master != null) phone.rack { live ->
-            steps.fold(live) { now, step -> step(now) }.let { if (master == null) it else it.copy(masterEnabled = master) }
-        }
+        if (steps.isNotEmpty() || master != null) phone.rack(::turned)
     }
+
+    private fun turned(live: EchidnaRack.Params): EchidnaRack.Params =
+        steps.fold(live) { now, step -> step(now) }.let { if (master == null) it else it.copy(masterEnabled = master) }
+
+    /** 只算，不动手机。场景会连人声一起改，不在这里算。 */
+    fun over(live: EchidnaRack.Params): EchidnaRack.Params = turned(preset?.on(live) ?: live)
 
     /** 相邻两段不能挨得太近，最后停在哪可能和要的不一样。 */
     fun squeezed(after: EchidnaRack.Params, args: McpArgs) = hz.forEach { (band, to) ->

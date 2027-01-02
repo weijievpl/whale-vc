@@ -9,12 +9,16 @@ import com.rvc.app.EchidnaRack
 import com.rvc.app.EchidnaRackPresets
 import com.rvc.app.EngineMode
 import com.rvc.app.audio.RecipeReach
+import com.rvc.app.audio.RoleRange
 import com.rvc.app.audio.Tuning
 import com.rvc.app.audio.VitalityLook
 import com.rvc.app.audio.VitalityPreset
 import com.rvc.app.nativeengine.F0Core
+import com.rvc.app.nativeengine.LiveVoiceParams
 import com.rvc.app.nativeengine.StreamEarMode
 import com.rvc.app.rack.RackPreset
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** 现在选着的音色。 */
 internal data class PhoneVoice(val id: String, val name: String, val pitched: Boolean, val indexed: Boolean)
@@ -55,6 +59,23 @@ internal data class PhoneShelfItem(
     val trouble: String?,
 )
 
+/** 某个音色的一整套，用不用着都读得到。 */
+internal data class PhoneRole(
+    val voice: PhoneVoice,
+    val tuning: Tuning,
+    /** 关掉免夹嗓以后的样子。 */
+    val bare: Tuning,
+    val reach: RecipeReach,
+    /** 为什么用不了；null = 能用。 */
+    val trouble: String?,
+)
+
+/** 试变声要的东西，一次备齐；之后手机上怎么动都不影响它。 */
+internal class PhoneOrder(val name: String, val dir: File, val voice: LiveVoiceParams, val rack: EchidnaRack.Params, val range: RoleRange?)
+
+/** 变好了。[failedBlocks] 是没算出来、补成静音的段数。 */
+internal class PhoneTake(val file: File, val failedBlocks: Int)
+
 /**
  * 鲸变这一头（纯接口，单测里换成假的）。读写都走界面在用的同一份状态，没有第二份。
  * 除了标着「不在主线程上叫」的，都只在主线程上叫。返回字符串的，是没照办的原因；null = 照办了。
@@ -90,6 +111,22 @@ internal interface McpPhone {
 
     /** 报告里最常看的几个数。不在主线程上叫。 */
     fun gist(): Map<String, Any?>
+
+    /** null = 现在选着的。没有这个音色返回 null。 */
+    fun role(id: String?): PhoneRole?
+
+    /** 把 [id] 整套换成 [next]，不用切过去。 */
+    fun wearOn(id: String, next: Tuning): String?
+
+    /** 手机上录过的音高统计，只有几个数；没录过是 null。 */
+    fun baseline(): Map<String, Any?>?
+    fun order(id: String, tuning: Tuning): PhoneOrder
+
+    /** 声音这一路正被谁占着。哪条线程都能叫。 */
+    fun busy(): PhoneBusy? = PhoneBusy.now()
+
+    /** 真的变一遍，结果放进 [into]。被别的事占着、中途取消、没做成都抛 [McpNo]。要跑模型，不在主线程上叫。 */
+    fun convert(order: PhoneOrder, clip: File, into: File, cancel: AtomicBoolean, progress: (stage: String, done: Float) -> Unit): PhoneTake
 }
 
 /** 急停以后的样子。 */
@@ -99,6 +136,7 @@ internal data class PhoneHalt(val silent: Boolean, val sending: Boolean, val ear
 internal interface McpDesk {
     val version: String
     val build: Int
+    val room: McpRoom
 
     /** 轮到主线程时做 [work]，做完才回来。界面不在、或者太久没轮到，抛 [McpNo]；没轮到的就作废，不会晚些时候又冒出来。 */
     fun <T> onMain(work: (McpPhone) -> T): T

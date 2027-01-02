@@ -40,12 +40,15 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rvc.app.mcp.BookPast
 import com.rvc.app.mcp.McpCard
+import com.rvc.app.mcp.McpClip
 import com.rvc.app.mcp.McpDoor
 import com.rvc.app.mcp.McpEntry
 import com.rvc.app.mcp.McpHost
 import com.rvc.app.mcp.McpLink
 import com.rvc.app.mcp.McpLook
+import com.rvc.app.mcp.McpNo
 import com.rvc.app.mcp.McpOutcome
 import com.rvc.app.mcp.McpPort
 import com.rvc.app.mcp.McpReach
@@ -88,6 +91,10 @@ internal object McpCopy {
         },
         "${entry.times} 次".takeIf { entry.times > 1 },
     ).joinToString(" · ")
+
+    /** 能退回的那一次是什么。 */
+    fun past(it: BookPast, clock: (Long) -> String): String =
+        "${clock(it.at)} ${it.say}" + it.tunings.takeIf { all -> all.isNotEmpty() }?.joinToString("、", "：") { past -> past.roleName }.orEmpty()
 
     fun cable(port: Int) = "adb forward tcp:$port tcp:$port"
 }
@@ -169,6 +176,7 @@ internal fun McpSheet(onDismiss: () -> Unit) {
         Reach(look) { said = it }
         Pairing(host, look) { said = it }
         Allowed(look)
+        Studio(host, seen) { said = it }
         Recent(seen, host)
     }
 }
@@ -287,14 +295,67 @@ private fun Pairing(host: McpHost, look: McpLook, onSaid: (String?) -> Unit) {
 private fun Allowed(look: McpLook) {
     val context = LocalContext.current
     WhaleGroup(header = "允许它做什么", footer = "没给的，它看不到也做不了。改了马上算数。") {
-        McpScope.entries.forEach { scope ->
+        McpScope.ROWS.forEach { scope ->
             WhaleSwitchRow(
                 scope.title, checked = scope in look.scopes, onCheckedChange = { on -> McpService.change(context) { it.allow(scope, on) } },
-                note = scope.note, last = scope == McpScope.entries.last(),
+                note = scope.note, last = scope == McpScope.ROWS.last(),
             )
         }
     }
 }
+
+/** AI 存下的录音和它动过的调音：看得见，删得掉，退得回。两样都没有就不占地方。 */
+@Composable
+private fun Studio(host: McpHost, seen: McpSeen, onSaid: (String?) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val room = host.desk.room
+    val past by room.book.last.collectAsStateWithLifecycle()
+    var clips by remember { mutableStateOf(emptyList<McpClip>()) }
+    var asking by remember { mutableStateOf<StudioAsk?>(null) }
+    LaunchedEffect(seen.lastAt, seen.entries) {
+        clips = withContext(Dispatchers.IO) {
+            room.book.depth()
+            room.sandbox.clips()
+        }
+    }
+    val last = past
+    if (last == null && clips.isEmpty()) return
+    WhaleGroup(header = "试音和回滚", footer = "录音只存在这台手机里，不会跟着系统备份走。") {
+        if (last != null) WhaleRow(
+            "回滚上次 AI 调音", note = McpCopy.past(last, ::clock), onClick = { asking = StudioAsk.BACK }, onClickLabel = "回滚上次 AI 调音", last = clips.isEmpty(),
+        )
+        if (clips.isNotEmpty()) WhaleRow(
+            "试音录音", value = "${clips.size} 段", note = clips.joinToString("、") { it.name }, onClick = { asking = StudioAsk.CLEAR }, onClickLabel = "清空试音录音", last = true,
+        )
+    }
+    when (asking) {
+        null -> Unit
+        StudioAsk.BACK -> WhaleDialog(
+            title = "回滚上次 AI 调音？", message = last?.let { McpCopy.past(it, ::clock) }.orEmpty() + "。调音和档案都回到那之前的样子。", onDismissRequest = { asking = null },
+            primary = WhaleDialogAction("回滚") {
+                asking = null
+                scope.launch { onSaid(withContext(Dispatchers.IO) { runCatching { McpLink.rollback(context) }.exceptionOrNull()?.let { (it as? McpNo)?.say ?: "没能回滚，再试一次" } }) }
+            },
+            secondary = WhaleDialogAction("取消") { asking = null },
+        )
+        StudioAsk.CLEAR -> WhaleDialog(
+            title = "清空试音录音？", message = "${clips.size} 段都会删掉，找不回来。", onDismissRequest = { asking = null },
+            primary = WhaleDialogAction("清空") {
+                asking = null
+                scope.launch {
+                    clips = withContext(Dispatchers.IO) {
+                        clips.forEach { clip -> runCatching { room.sandbox.drop(clip.id) } }
+                        room.sandbox.clips()
+                    }
+                }
+            },
+            secondary = WhaleDialogAction("取消") { asking = null },
+        )
+    }
+}
+
+private enum class StudioAsk { BACK, CLEAR }
 
 /** 它刚才做了什么。 */
 @Composable

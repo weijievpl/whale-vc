@@ -34,9 +34,9 @@ class McpToolsTest {
     private fun refused(name: String, args: String = "{}"): McpNo = assertThrows(McpNo::class.java) { call(name, args) }
     private fun Map<*, *>.at(vararg path: Any): Any? = path.fold(this as Any?) { now, step -> if (step is Int) (now as List<*>)[step] else (now as Map<*, *>)[step] }
 
-    @Test fun thereAreNineToolsAndTheirTablesAreWellFormed() {
+    @Test fun everyToolHasAWellFormedTable() {
         assertEquals(
-            listOf("wv_status", "wv_telemetry", "wv_catalog", "wv_voice_select", "wv_engine_control", "wv_tuning_set", "wv_rack_apply", "wv_recipe", "wv_emergency_stop"),
+            listOf("wv_status", "wv_telemetry", "wv_catalog", "wv_voice_select", "wv_engine_control", "wv_tuning_set", "wv_rack_apply", "wv_recipe", "wv_clip", "wv_offline_convert", "wv_profile", "wv_emergency_stop"),
             McpTools.all.map { it.name },
         )
         fun walk(schema: Map<*, *>, at: String) {

@@ -122,6 +122,18 @@ internal class RackDesk(
     /** [v] 该用哪一份。只算，不换。 */
     fun rackOf(v: RackVoice?): EchidnaRack.Params = (noteOf(v)?.rack ?: plainOf(v)).withMicOf(settled)
 
+    /** T-235：[id] 现在让不让记。 */
+    fun lasting(id: String): Boolean = id !in passing
+
+    /** T-235：给没在用的音色 [v] 换一份，现在听到的不变。麦克风那一头是共用的，不跟着换。 */
+    fun leave(v: RackVoice, next: EchidnaRack.Params) {
+        val note = RackNote(v.weights ?: return, next.withMicOf(settled))
+        if (v.id in passing) trials[v.id] = note else {
+            notes[v.id] = note
+            keep()
+        }
+    }
+
     /** 音色删掉了，它的那份也不留。 */
     fun forget(id: String) {
         trials.remove(id)

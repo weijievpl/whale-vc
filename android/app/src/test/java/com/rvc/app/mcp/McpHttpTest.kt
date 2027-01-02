@@ -104,6 +104,36 @@ class McpHttpTest {
         assertEquals(417, status("POST / HTTP/1.1\r\nExpect: coffee\r\nContent-Length: 2\r\n\r\nok"))
     }
 
+    /** 大的正文边收边写，时限从开始收正文那一刻重新算。 */
+    @Test fun aLongBodyIsPouredAndGetsMoreTime() {
+        var now = 0L
+        val sent = ByteArray(200_000) { it.toByte() }
+        val line = "POST / HTTP/1.1\r\nContent-Length: ${sent.size}\r\n\r\n".toByteArray()
+        fun from() = HttpReader(ByteArrayInputStream(line + sent), 1_000) { now }
+        val out = ByteArrayOutputStream()
+        from().run {
+            val head = head()
+            now = 900
+            patient(5_000)
+            now = 4_000
+            pour(head, sent.size, out)
+        }
+        assertTrue(sent.contentEquals(out.toByteArray()))
+        now = 0
+        val late = assertThrows(HttpTrouble::class.java) { from().run { head().also { now = 2_000 }.let { pour(it, sent.size, ByteArrayOutputStream()) } } }
+        assertEquals(408, late.status)
+    }
+
+    @Test fun aFileIsSentWithItsOwnLength() {
+        val file = java.io.File.createTempFile("whale", ".wav").apply { writeBytes(ByteArray(100_000) { 7 }) }
+        val out = ByteArrayOutputStream()
+        HttpWriter.write(out, HttpAnswer(200, type = "audio/wav", file = file))
+        file.delete()
+        val text = out.toString("ISO-8859-1")
+        assertTrue(text.contains("Content-Type: audio/wav\r\n") && text.contains("Content-Length: 100000\r\n"))
+        assertEquals(100_000, text.substringAfter("\r\n\r\n").length)
+    }
+
     @Test fun answersCarryTheirLengthAndAreNeverCached() {
         val out = ByteArrayOutputStream()
         HttpWriter.write(out, HttpAnswer.json(401, mapOf("a" to "鲸"), listOf("WWW-Authenticate" to "Bearer")))

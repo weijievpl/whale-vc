@@ -68,6 +68,9 @@ object OfflineAudioConverter {
             get() = if (inputDurationSec > 0.05) (elapsedMs / 1000.0) / inputDurationSec else 0.0
     }
 
+    /** 声音这一路正被别的事占着，没有开始。 */
+    class Busy(message: String) : IllegalStateException(message)
+
     /** 用户取消（不是错误：界面回到待选文件状态，不弹红色报错）。 */
     class Cancelled : RuntimeException("已取消转换，未生成文件")
 
@@ -105,12 +108,18 @@ object OfflineAudioConverter {
         onProgress: (Progress) -> Unit,
         /** T-107 F3：已验收的离线混合 FP16 附图；null = 只用基础 QDQ（默认）。 */
         variant: com.rvc.app.pthimport.GeneratorAsset? = null,
+        /** T-235：结果放哪个目录；做成以后，那里别的 WAV 会清掉。 */
+        outDir: File = outputDir(context),
+        /** T-235：音域快照。默认取界面上选着的那个音色的；用别的音色时由调用方算好。 */
+        roleRange: com.rvc.app.audio.RoleRange? = com.rvc.app.audio.PitchRangeSession.forRole(roleDir),
+        /** T-235：占着租约时，别处的提示里怎么称呼它。 */
+        holder: String = PreviewSession.OFFLINE_HOLDER,
     ): Result {
         val startedAt = SystemClock.elapsedRealtime()
         // 复审 #6：与实时变声共用原子会话租约（覆盖启动 → 运行 → 引擎工作线程退出）；实时在册时拿不到，
         // 持有期间实时启动一律被拒绝。租约只在最后一轮引擎工作线程真实退出后归还（T-110：等得再久也不提前放，见 [LeaseRelease]）。
-        val lease = PreviewSession.acquireExclusiveLease(PreviewSession.OFFLINE_HOLDER)
-            ?: throw IllegalStateException(
+        val lease = PreviewSession.acquireExclusiveLease(holder)
+            ?: throw Busy(
                 if (AppAudioPreview.isRunning() || PreviewSession.exclusiveHolder() == null) {
                     "请先停止变声，再转换文件"
                 } else {
@@ -135,7 +144,7 @@ object OfflineAudioConverter {
                 lastExit = exited
                 runAttempt(
                     context, core, sourceUri, roleDir, roleName, voice, rack, cancelFlag, onProgress,
-                    startedAt, precision, variant.takeIf { precision != com.rvc.app.pthimport.Precision.QDQ }, exited,
+                    startedAt, precision, variant.takeIf { precision != com.rvc.app.pthimport.Precision.QDQ }, exited, outDir, roleRange,
                 )
             }
             return outcome.value.copy(precisionUsed = outcome.precision, fallbackReason = outcome.fallbackReason)
@@ -161,6 +170,8 @@ object OfflineAudioConverter {
         precision: com.rvc.app.pthimport.Precision,
         variant: com.rvc.app.pthimport.GeneratorAsset?,
         exited: java.util.concurrent.CountDownLatch,
+        outDir: File,
+        roleRange: com.rvc.app.audio.RoleRange?,
     ): Result {
         val mixed = precision != com.rvc.app.pthimport.Precision.QDQ
         var engine: NativeRvcEngine? = null
@@ -170,7 +181,7 @@ object OfflineAudioConverter {
         var writer: WavPcm16Writer? = null
         var partFile: File? = null
         try {
-            val dir = outputDir(context).apply { mkdirs() }
+            val dir = outDir.apply { mkdirs() }
             if (dir.usableSpace < OfflineRenderPlan.MIN_FREE_BYTES) {
                 throw OfflinePrecisionPolicy.AttemptFailed(OfflinePrecisionPolicy.FailureKind.NO_SPACE, "手机存储空间不够，至少需要 64 MB")
             }
@@ -192,7 +203,7 @@ object OfflineAudioConverter {
                 precision = precision,
                 variant = variant,
                 // T-116 P2-A1：音域映射在开始时冻结，转换途中界面换角色不影响这次转换。
-                roleRange = com.rvc.app.audio.PitchRangeSession.forRole(roleDir),
+                roleRange = roleRange,
             ).with(voice).withPitch(com.rvc.app.nativeengine.F0Choice.plan(prefs, context.filesDir))
             val sourceName = displayName(context, sourceUri)
             val stamp = System.currentTimeMillis()

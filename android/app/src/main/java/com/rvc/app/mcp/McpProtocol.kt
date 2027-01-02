@@ -17,6 +17,9 @@ internal class McpProtocol(
 ) {
     private class Refuse(val status: Int, val code: Int, message: String, val data: Any? = null) : Exception(message)
 
+    /** 手上有能收大东西的权限。没有的话，大的请求一个字节都不多收。 */
+    fun takesMore(): Boolean = grant().scopes.let { McpScope.OFFLINE in it || McpScope.PROFILE_WRITE in it }
+
     fun answer(head: HttpHead, body: ByteArray): HttpAnswer {
         var id: Any? = null
         return try {
@@ -153,7 +156,7 @@ internal class McpProtocol(
         /** 工具表跟着手机上的权限走，随时会变，不让对方留着旧的。 */
         private val FRESH = linkedMapOf<String, Any?>("ttlMs" to 0, "cacheScope" to "private")
         private const val GUIDE = "鲸变是手机上的实时变声器。先用 wv_status 看现在的样子，再用 wv_catalog 找音色；改一样听一样，每次只改写出来的参数。" +
-            "你听不到声音，请问用户听着怎么样。用户要停就用 wv_emergency_stop。没有允许的事，请用户在手机的 设置 → AI 连接 里打开。"
+            "你听不到声音，请问用户听着怎么样。要自己对比，就用 wv_clip 存一段干声，再用 wv_offline_convert 试，看指标、取结果，满意了才改到手机上。用户要停就用 wv_emergency_stop。没有允许的事，请用户在手机的 设置 → AI 连接 里打开。"
 
         fun refused(status: Int, code: Int, message: String, id: Any? = null, data: Any? = null, extra: List<Pair<String, String>> = emptyList()): HttpAnswer {
             val body = linkedMapOf<String, Any?>("jsonrpc" to "2.0")

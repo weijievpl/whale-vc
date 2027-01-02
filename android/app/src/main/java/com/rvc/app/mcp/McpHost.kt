@@ -32,7 +32,7 @@ internal data class McpLook(
  * 「AI 连接」的开和关、给什么权限、配对码（不碰界面，偏好和钥匙库都从外面给）。除了 [shut] 都会等锁、读写文件，别在主线程上叫。
  * 开着没有从不记下来：关掉应用再打开，它是关着的。
  */
-internal class McpHost(private val prefs: SharedPreferences, private val vault: McpVault, private val desk: McpDesk, val log: McpLog = McpLog(), private val random: SecureRandom = SecureRandom()) {
+internal class McpHost(private val prefs: SharedPreferences, private val vault: McpVault, val desk: McpDesk, val log: McpLog = McpLog(), private val random: SecureRandom = SecureRandom()) {
     private val state = MutableStateFlow(
         McpLook(
             reach = McpReach.of(prefs.getString(KEY_REACH, null)), port = McpPort.usable(prefs.getInt(KEY_PORT, McpPort.DEFAULT)),
@@ -53,7 +53,8 @@ internal class McpHost(private val prefs: SharedPreferences, private val vault: 
         val now = state.value
         val lock = key()
         val mine = McpPass(now.scopes) { stamp() }
-        val next = McpServer(now.reach, lock, McpProtocol(desk, mine::grant, McpPace(BURST, PER_SECOND) { System.nanoTime() / 1_000_000 }, log, mine::cut), log)
+        val pace = McpPace(BURST, PER_SECOND) { System.nanoTime() / 1_000_000 }
+        val next = McpServer(now.reach, lock, McpProtocol(desk, mine::grant, pace, log, mine::cut), McpFiles(desk, mine::grant, pace, log), log)
         pass = mine
         return try {
             next.open(now.port)
@@ -77,9 +78,10 @@ internal class McpHost(private val prefs: SharedPreferences, private val vault: 
         state.value = state.value.copy(on = false)
     }
 
-    /** 当场什么都不再答应，门随后再关。不等锁，主线程也能叫。 */
+    /** 当场什么都不再答应，正在跑的试变声也停；门随后再关。不等锁，主线程也能叫。 */
     fun shut() {
         pass?.shut()
+        desk.room.bench.drop()
     }
 
     @Synchronized
@@ -105,10 +107,11 @@ internal class McpHost(private val prefs: SharedPreferences, private val vault: 
     /** 改权限马上算数；之前排着队的一并作废，免得收回了还做一件。 */
     @Synchronized
     fun allow(scope: McpScope, on: Boolean) {
-        val next = McpScope.entries.filterTo(LinkedHashSet()) { if (it == scope) on else it in state.value.scopes }
+        val next = McpScope.entries.filterTo(LinkedHashSet()) { if (it.title == scope.title) on else it in state.value.scopes }
         prefs.edit().putString(KEY_SCOPES, next.joinToString(",") { it.key }).apply()
         state.value = state.value.copy(scopes = next)
         pass?.allow(next)
+        desk.room.bench.drop()
     }
 
     /** 换一个新的配对码，旧的当场作废。 */
