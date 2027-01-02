@@ -66,9 +66,6 @@ class RmsEnvelopeAlignTest {
         // 审查 B07：取法不变，只是写进跨线程包络缓冲环（envelopeInto + envelopePool）。
         assertTrue(feature.contains("else if (acoustic.rmsAlign) RmsEnvelopeMix.envelopeInto(\n                    win48, RmsEnvelopeMix.emittedInputOffset(T, config.tier.block, XF_FR + config.tier.ahead, UPP), config.tier.blockSamples,"))
         assertTrue("开关关闭时保留旧取法作对照", feature.contains("else RmsEnvelopeMix.envelopeInto(win48, win48.size - adv, adv, envelopePool.next())"))
-        assertTrue(engine.contains("prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RMS_ALIGN, true)"))
-        val settings = File("src/main/java/com/rvc/app/GlassSettingsScreen.kt").readText()
-        assertTrue(settings.contains("AcousticTuning.KEY_RMS_ALIGN, on"))
         val line = AcousticTuning.engineSummary(AcousticTuning.EngineSwitches(rmsAlign = false), 0, 0, 0, 0)
         assertTrue(line, line.contains("| A4 包络对齐=关（对照）"))
     }

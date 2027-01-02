@@ -15,7 +15,6 @@ import com.rvc.app.RvcCore
 import com.rvc.app.SamplePlayer
 import com.rvc.app.TakeDenoiser
 import com.rvc.app.VoiceCalibrationCapture
-import com.rvc.app.audio.AcousticTuning
 import com.rvc.app.audio.TailGate
 import com.rvc.app.nativeengine.LiveVoiceParams
 import com.rvc.app.nativeengine.NativeModelStore
@@ -75,8 +74,7 @@ internal class FittingDevice(
         val clean = TakeDenoiser.clean(level, model, raw).let { if (it === raw) raw.copyOf() else it }
         if (core.tailGateEnabled()) TailGate().process(clean, clean.size)
         val rack = EchidnaRack.fromPreferences(core.prefs)
-        val split = core.prefs.getBoolean(AcousticTuning.KEY_POST_RACK, true)
-        EchidnaRack.createDetached(FittingPolicy.RATE, if (split) rack.toPreJson() else rack.unsplit().toJson(), RACK_FRAMES)?.use { throughRack(it, clean) }
+        EchidnaRack.createDetached(FittingPolicy.RATE, rack.toPreJson(), RACK_FRAMES)?.use { throughRack(it, clean) }
         return FittingPolicy.trim(raw, clean)
     }
 

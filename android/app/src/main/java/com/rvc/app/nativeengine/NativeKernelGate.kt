@@ -19,12 +19,12 @@ internal class NativeKernelGate {
     private val handledCount = AtomicLong()
     private val rejectedCount = AtomicLong()
 
-    /** 开发者对照：false = 自检通过也走 Kotlin，下一块生效。 */
+    /** 只有单测会关：false = 自检通过也走 Kotlin，下一块生效。 */
     @Volatile var enabled = true
 
     val active: Boolean get() = ready && enabled
 
-    /** 试过但上不了岗（库、自检或调用出错）；开关界面据此如实显示。 */
+    /** 试过但上不了岗（库、自检或调用出错）。 */
     @Volatile var unavailable = false
         private set
 

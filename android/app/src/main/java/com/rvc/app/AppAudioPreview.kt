@@ -860,8 +860,6 @@ object AppAudioPreview {
                 if (denoise != DenoiseLevel.OFF) onStatus(if (denoise == DenoiseLevel.AI) "AI 降噪已启用" else "轻度降噪已启用")
                 val rnnOut = FloatArray(INPUT_BLOCK + 480)
                 // WhaleVC 自研 DSP 机架：开启时建引擎，麦克风先过机架再进 RVC
-                // 【声学 B1】本次会话是否前后级拆分：先定下来，前级配置与后级引擎都按它来。
-                EchidnaRack.splitStages = core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, true)
                 val rackJson = core.rackJsonSafe()
                 var rack: EchidnaRack? = null
                 AudioTimelineTelemetry.shared.updateRackSummary { "没建起来，这一次不加工" }
@@ -874,8 +872,6 @@ object AppAudioPreview {
                         // T-205：能在播放线程上跑就在那边跑，一段声音只在一处加工；建不起来或上次跟不上就用旧位置。
                         val stage = when (
                             com.rvc.app.rack.RackPlacement.choose(
-                                split = EchidnaRack.splitStages,
-                                wanted = core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RACK_PLAYBACK, true),
                                 overloaded = core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RACK_OVERLOADED, false),
                             )
                         ) {
@@ -885,7 +881,7 @@ object AppAudioPreview {
                         if (stage != null) {
                             EchidnaRack.clearPostEngine()
                             tripleSession.rack = stage
-                        } else if (EchidnaRack.splitStages && !EchidnaRack.ensurePostEngine(OUTPUT_RATE, core.rackPostJsonSafe())) {
+                        } else if (!EchidnaRack.ensurePostEngine(OUTPUT_RATE, core.rackPostJsonSafe())) {
                             core.logNative("[rack] 后级机架创建失败，本次后级直通")
                         }
                         // 只动了变声后的那一级，麦克风那一头就不用再收一遍。
@@ -896,15 +892,10 @@ object AppAudioPreview {
                                 val mic = EchidnaRack.captureJson(it)
                                 if (mic != micSent) tripleSession.rackConfig.offer(mic)
                                 micSent = mic
-                                if (stage == null && EchidnaRack.splitStages) EchidnaRack.requestPostConfiguration(it.toPostJson())
+                                if (stage == null) EchidnaRack.requestPostConfiguration(it.toPostJson())
                             },
                         ) { EchidnaRack.fromPreferences(core.prefs) }
-                        val where = when {
-                            stage != null -> null
-                            EchidnaRack.splitStages -> "跟着合成走，一次一整段"
-                            else -> "不分级，全部在变声前"
-                        }
-                        AudioTimelineTelemetry.shared.updateRackSummary { where ?: stage?.describe().orEmpty() }
+                        AudioTimelineTelemetry.shared.updateRackSummary { stage?.describe() ?: "跟着合成走，一次一整段" }
                         onStatus("实时机架就绪（参数可无缝更新）")
                     } else {
                         onStatus("机架引擎创建失败，本次不启用机架")

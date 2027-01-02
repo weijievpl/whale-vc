@@ -8,7 +8,6 @@ import android.content.Context
 import com.rvc.app.EchidnaRack
 import com.rvc.app.OfflineRenderPlan
 import com.rvc.app.RvcCore
-import com.rvc.app.audio.AcousticTuning
 import com.rvc.app.audio.RoleRange
 import com.rvc.app.nativeengine.F0Choice
 import com.rvc.app.nativeengine.GeneratorPurpose
@@ -56,9 +55,7 @@ internal class FittingEngine(context: Context, core: RvcCore, outfit: Outfit, pa
         roleRange = outfit.range,
     ).with(params).withPitch(F0Choice.plan(prefs, context.filesDir))
 
-    private val postRack = if (prefs.getBoolean(AcousticTuning.KEY_POST_RACK, true)) {
-        EchidnaRack.createDetached(FittingPolicy.RATE, outfit.rack.toPostJson(), EchidnaRack.POST_MAX_FRAMES)
-    } else null
+    private val postRack = EchidnaRack.createDetached(FittingPolicy.RATE, outfit.rack.toPostJson(), EchidnaRack.POST_MAX_FRAMES)
 
     private val engine = NativeRvcEngine(
         config = config,

@@ -201,16 +201,9 @@ object OfflineAudioConverter {
             val tmp = File(dir, "whale_$stamp.wav.part")
             partFile = tmp
 
-            // 机架：与实时会话同一份参数（前后级拆分开关也一致），但用本次转换自有的原生句柄。
-            val splitStages = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, true)
-            preRack = EchidnaRack.createDetached(
-                OfflineRenderPlan.OUTPUT_RATE,
-                if (splitStages) rack.toPreJson() else rack.unsplit().toJson(),
-                PRE_RACK_MAX_FRAMES,
-            )
-            val post = if (splitStages) {
-                EchidnaRack.createDetached(OfflineRenderPlan.OUTPUT_RATE, rack.toPostJson(), EchidnaRack.POST_MAX_FRAMES)
-            } else null
+            // 机架：与实时会话同一份参数，同样分前后级，但用本次转换自有的原生句柄。
+            preRack = EchidnaRack.createDetached(OfflineRenderPlan.OUTPUT_RATE, rack.toPreJson(), PRE_RACK_MAX_FRAMES)
+            val post = EchidnaRack.createDetached(OfflineRenderPlan.OUTPUT_RATE, rack.toPostJson(), EchidnaRack.POST_MAX_FRAMES)
             postRack = post
 
             // 复审 #5：输出队列显式有界；名额在转换线程取走输出块后才归还，「在途 + 待写」恒 ≤ MAX_IN_FLIGHT - 1。

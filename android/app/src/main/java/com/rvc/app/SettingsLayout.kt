@@ -67,14 +67,13 @@ object SettingsGeometry {
 }
 
 /**
- * 开发者选项展开以后的四组。展开只决定摆不摆出来，不改任何开关；关掉「开发者选项」再打开，又是四行收着的。
+ * 开发者选项展开以后的三组。展开只决定摆不摆出来，不改任何开关；关掉「开发者选项」再打开，又是三行收着的。
  */
 object DeveloperGroups {
     enum class Group(val title: String) {
-        WATCH("观察与测速"),
+        WATCH("性能与排查"),
         ENGINE("算法与资源"),
-        SCHEDULE("性能与调度"),
-        SOUND("声学对照"),
+        SOUND("声学实验"),
     }
 
     val NONE_OPEN: Set<Group> = emptySet()

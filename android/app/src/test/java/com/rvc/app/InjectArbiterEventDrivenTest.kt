@@ -128,7 +128,6 @@ class InjectArbiterEventDrivenTest {
     fun viewModelLoopIsEventDrivenWithFallbackAndIgnoresScreenState() {
         val vm = src("RvcViewModel.kt")
         val loop = vm.substringAfter("    private fun startArbiter() {").substringBefore("    private fun stopArbiter() {")
-        assertTrue(loop.contains("core.prefs.getBoolean(InjectArbiterPacer.KEY_EVENT_DRIVEN, true)"))
         assertTrue(loop.contains("RecordingActivityWatcher.register(getApplication<Application>()) { wakeups.trySend(Unit) }"))
         assertTrue(loop.contains("InjectArbiterPacer.waitMs(pacer, android.os.SystemClock.elapsedRealtime())"))
         assertTrue(loop.contains("kotlinx.coroutines.withTimeoutOrNull(wait) { wakeups.receive() }"))
@@ -142,8 +141,7 @@ class InjectArbiterEventDrivenTest {
         assertTrue(tick.contains("return@withContext null"))
         assertTrue(tick.contains("InjectArbiterPacer.lastActiveAfterRead("))
         assertTrue("冷却补读只针对仲裁器自己开的注入", tick.contains("targets.isEmpty() && VirtualMicEngine.isRunning() && arbiterOwnsInjection"))
-        val settings = src("GlassSettingsScreen.kt").substringAfter("private fun InferenceScheduleSwitches()")
-        assertTrue("开发者开关可 A/B 回退", settings.contains("prefs.edit().putBoolean(InjectArbiterPacer.KEY_EVENT_DRIVEN, on)"))
+        assertTrue("录音回调注册不上才每秒读一次", loop.contains("pacer = pacer.copy(eventDriven = watcher != null)"))
     }
 
     @Test

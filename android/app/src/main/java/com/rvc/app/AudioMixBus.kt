@@ -25,7 +25,7 @@ object AudioMixBus {
     val soundboard = SoundboardMixer()
     val vad = SileroVadGate()
     val ambient = AmbientResidualSync()
-    /** 【声学 A1】播放端拐点限幅（rvc-playback 唯一调用者）；开关关闭时回到旧的全程 tanh 软削。 */
+    /** 【声学 A1】播放端拐点限幅（rvc-playback 唯一调用者）；旧的全程 tanh 软削只留给单测对照。 */
     val playbackLimiter = com.rvc.app.audio.PlaybackKneeLimiter()
     /** 【T-130】尾音收口：降噪之后、机架之前（rvc-capture 唯一调用者）。 */
     val tailGate = com.rvc.app.audio.TailGate()
@@ -235,7 +235,7 @@ object AudioMixBus {
         voiceGain?.treat(buffer, length, voiced)
         soundboard.mixInPlace(buffer, length)
         vinyl?.mixInPlace(buffer, length)
-        // 【声学 A1】−3dBFS 以下逐位透明的拐点限幅；开发者开关关闭时保留旧的全程 tanh 作对照。
+        // 【声学 A1】−3dBFS 以下逐位透明的拐点限幅；旧的全程 tanh 只留给单测对照。
         if (playbackLimiter.enabled) playbackLimiter.process(buffer, length) else BgmSoftLimiter.limitInPlace(buffer, length)
         // T-205：对照用的旧软削能到 -0.4 dBFS，交出去之前同样收在 -1 dBFS；上面那种本来就不会超。
         if (!playbackLimiter.enabled) com.rvc.app.audio.OutputGuard.capInPlace(buffer, length)

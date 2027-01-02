@@ -5,32 +5,16 @@
 package com.rvc.app.audio
 
 /**
- * 声学专项（A 批起）的开发者 A/B 开关键（纯 JVM）。默认值即推荐值；开关只在开发者选项里出现。
+ * 声学处理的开关（纯 JVM）。还在试的几样能在开发者选项里拨，见下面的 KEY_…，默认值即推荐值。
+ *
+ * T-231：已经定下来的不再给开关，一律是 [EngineSwitches] 里的默认值。手机里可能还存着以前关掉时记下的值，
+ * 没有代码再读它，旧版里关过的升级后照样开着。关着时的算法仍留着，单测拿它对照。
  */
 object AcousticTuning {
-    /** A1：播放端拐点限幅（关 = 旧的全程 tanh 软削）。 */
-    const val KEY_PLAYBACK_KNEE_LIMITER = "acoustic_playback_knee_limiter"
-    /** A2：F0 后处理（八度纠错 / 清浊滞回 / 孤立跳变 / 中值 / 跨块连续）。 */
-    const val KEY_F0_REFINE = "acoustic_f0_refine"
     /** A2：FCPE 严格清浊判定（关 = RVC 实时原值 0.006，气声易被判浊音）。 */
     const val KEY_FCPE_STRICT = "acoustic_fcpe_strict"
 
-    /** A3：块间淡化按相关度自适应（关 = 纯等增益，旧行为）。 */
-    const val KEY_ADAPTIVE_CROSSFADE = "acoustic_adaptive_crossfade"
-
-    /** A4：rmsMix 输入包络与输出块时间对齐（关 = 旧取法，晚约 70ms）。 */
-    const val KEY_RMS_ALIGN = "acoustic_rms_align"
-
-    /** A5：按帧检索 / 保护（低能量帧降检索，清音且低能量的帧保护拉满）。 */
-    const val KEY_FRAME_WEIGHTS = "acoustic_frame_weights"
-
-    /** B1：机架拆成前级（高通 + 门）与后级（EQ / 压缩 / 混响，作用在变声后）。 */
-    const val KEY_POST_RACK = "acoustic_post_rack"
-
-    /** T-205：后级在播放线程上跑，一次 20 毫秒（关 = 旧位置：合成线程，一次一整段）。 */
-    const val KEY_RACK_PLAYBACK = "acoustic_rack_playback"
-
-    /** T-205：上次在播放线程上跟不上，自动记下的；下次开启变声用旧位置，拨一下上面的开关就清掉。 */
+    /** T-205：后级上次在播放线程上跟不上，自动记下的；下次开启变声用旧位置（合成线程，一次一整段），在机架页点重试就清掉。 */
     const val KEY_RACK_OVERLOADED = "acoustic_rack_overloaded"
 
     /** C2：对数域音域软映射（角色模型锁舒适区）。 */
@@ -45,46 +29,35 @@ object AcousticTuning {
     /** D1：按帧驱动 AdaptiveVocalTracker（默认关）。 */
     const val KEY_TRACKER = "acoustic_tracker"
 
-    /** D2：语气与气声保留（句尾慢滑音不平滑、耳语 / 气声保护拉满、气泡音判清音）。 */
-    const val KEY_PROSODY = "acoustic_prosody"
-
-    /** D3：爆破音 / 清辅音瞬态保护。 */
-    const val KEY_TRANSIENT = "acoustic_transient"
-
     /** T-107 A2：包络增益改为 dB 域平滑（压低 30 ms / 抬高 180 ms、每 10 ms ≤ 0.5 dB、−6…+3 dB；默认关）。 */
     const val KEY_ENVELOPE_SMOOTH = "acoustic_envelope_smooth"
-
-    /** E05：输出重采样（40k / 32k → 48k）用 4 点三次插值（关 = 旧的 2 点线性插值），即时生效。 */
-    const val KEY_CUBIC_RESAMPLE = "acoustic_cubic_resample"
-
-    /** T-122：重采样 / 拼接 / 音量包络的逐样本计算整块交给 C++（关 = Kotlin 参考实现，对照耗时与听感），即时生效。 */
-    const val KEY_NATIVE_HOTPATH = "acoustic_native_hotpath"
 
     /** T-134 ①：清辅音与呼吸的高频换成说话人自己的（实验，默认关），下一块生效。 */
     const val KEY_UVB = "acoustic_uvb"
 
-    /** T-140 #13：停顿里只剩平稳底噪时不跑模型（关 = 只有安静到几乎没声音才停）。 */
-    const val KEY_ROOM_GATE = "acoustic_room_gate"
-
-    /** T-140 #6：音高突然差一个八度时听原声裁决（关 = 按邻帧多数票折）。 */
-    const val KEY_OCTAVE_EAR = "acoustic_octave_ear"
-
     const val FCPE_THRESHOLD_STRICT = 0.02f
     const val FCPE_THRESHOLD_LEGACY = 0.006f
 
-    /** 引擎侧开关：每次开启变声时读一次，运行中不变。 */
+    /** 引擎侧开关：每次开启变声时读一次，运行中不变。能拨的只有 [saved] 里那几样。 */
     data class EngineSwitches(
+        /** A2：F0 后处理（八度纠错 / 清浊滞回 / 孤立跳变 / 中值 / 跨块连续）。 */
         val f0Refine: Boolean = true,
         /** FCPE 严格阈值 0.02（可选 A/B）；默认 0.006，与 RVC-Project / w-okada 一致，不把轻声 / 气声切碎。 */
         val fcpeStrict: Boolean = false,
+        /** A3：块间淡化按相关度自适应（关 = 纯等增益）。 */
         val adaptiveCrossfade: Boolean = true,
+        /** A4：rmsMix 输入包络与输出块时间对齐（关 = 晚约 70ms）。 */
         val rmsAlign: Boolean = true,
+        /** A5：按帧检索 / 保护（低能量帧降检索，清音且低能量的帧保护拉满）。 */
         val frameWeights: Boolean = true,
+        /** B1：机架拆成前级（高通 + 门）与后级（EQ / 压缩 / 混响，作用在变声后）。 */
         val postRack: Boolean = true,
         val rangeMap: Boolean = true,
         val formantShift: Boolean = false,
         val tracker: Boolean = false,
+        /** D2：语气与气声保留（句尾慢滑音不平滑、耳语 / 气声保护拉满、气泡音判清音）。 */
         val prosody: Boolean = true,
+        /** D3：爆破音 / 清辅音瞬态保护。 */
         val transientGuard: Boolean = true,
         /** T-107 A2：dB 域平滑包络增益（默认关；只在 A4 对齐开启时生效）。 */
         val envelopeSmooth: Boolean = false,
@@ -95,6 +68,15 @@ object AcousticTuning {
     ) {
         val fcpeThreshold: Float get() = if (fcpeStrict) FCPE_THRESHOLD_STRICT else FCPE_THRESHOLD_LEGACY
     }
+
+    /** 照手机里存的值定这一次用什么。[read] 收键和默认值；已经定下来的那些不去问它。 */
+    fun saved(read: (key: String, fallback: Boolean) -> Boolean): EngineSwitches = EngineSwitches(
+        fcpeStrict = read(KEY_FCPE_STRICT, false),
+        rangeMap = read(KEY_RANGE_MAP, true),
+        formantShift = read(KEY_FORMANT_SHIFT, false),
+        tracker = read(KEY_TRACKER, false),
+        envelopeSmooth = read(KEY_ENVELOPE_SMOOTH, false),
+    )
 
     /** 遥测报告头「声学处理」一行。 */
     fun engineSummary(

@@ -133,10 +133,9 @@ class F0RefinerTest {
         val quiet = feature.substringAfter("if (decision == NativeSpeechGate.Decision.QUIET || zeroTail) {").substringBefore("return@execute")
         assertTrue("静音跳块后不承接", quiet.contains("f0Refiner.invalidate()"))
         assertTrue(engine.contains("core.run(x16, advance, confidence, acoustic.fcpeThreshold)"))
-        assertTrue(engine.contains("prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_F0_REFINE, true)"))
         val settings = File("src/main/java/com/rvc/app/GlassSettingsScreen.kt").readText().replace("\r\n", "\n")
         val switches = settings.substringAfter("private fun AcousticTuningSwitches()")
-        assertTrue(switches.contains("AcousticTuning.KEY_F0_REFINE, on") && switches.contains("AcousticTuning.KEY_FCPE_STRICT, on"))
+        assertTrue(switches.contains("AcousticTuning.KEY_FCPE_STRICT, on"))
         val telemetry = File("src/main/java/com/rvc/app/nativeengine/AudioTimelineTelemetry.kt").readText()
         assertTrue(telemetry.contains("sb.append(\"- 声学处理: \")"))
     }

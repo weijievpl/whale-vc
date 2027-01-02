@@ -52,17 +52,12 @@ class InferencePriorityTest {
         val create = start.indexOf("startEngine()")
         val restore = start.indexOf("Process.setThreadPriority(callerNice)")
         assertTrue("建会话前降优先级、结束后在 finally 里恢复", lower in 0 until create && create < restore && start.contains("} finally {"))
-        assertTrue(engine.contains("prefs.getBoolean(InferenceSchedulePolicy.KEY_LOW_PRIORITY, true)"))
         assertTrue(engine.contains("featNiceActual = boost()") && engine.contains("synNiceActual = boost()"))
     }
 
     @Test
-    fun realtimeAudioThreadsKeepUrgentAudioAndTheSwitchIsDeveloperOnly() {
+    fun realtimeAudioThreadsKeepUrgentAudio() {
         val preview = source("AppAudioPreview.kt")
         assertEquals("采集 / 播放实时线程仍是 -19", 2, Regex("Process\\.setThreadPriority\\(Process\\.THREAD_PRIORITY_URGENT_AUDIO\\)").findAll(preview).count())
-        val settings = source("GlassSettingsScreen.kt")
-        val dev = settings.substringAfter("if (developerUnlocked)")
-        assertTrue("开关只在开发者选项里", dev.contains("InferenceScheduleSwitches()"))
-        assertTrue(settings.substringAfter("private fun InferenceScheduleSwitches()").contains("InferenceSchedulePolicy.KEY_LOW_PRIORITY, on"))
     }
 }

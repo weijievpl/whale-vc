@@ -8,7 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** T-224：开发者选项展开以后先是四行，各开各的。 */
+/** T-224：开发者选项展开以后先是三行，各开各的。 */
 class DeveloperGroupsTest {
     @Test fun openingOneGroupLeavesTheOthersAlone() {
         val (watch, engine) = DeveloperGroups.Group.entries

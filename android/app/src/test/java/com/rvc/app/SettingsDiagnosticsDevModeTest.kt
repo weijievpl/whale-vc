@@ -55,14 +55,13 @@ class SettingsDiagnosticsDevModeTest {
         assertTrue("没开过就整组不摆，标题也没有", settings.substring(0, label).substringAfterLast("// ===== 7.").contains("if (developerShown) StagedPart(built, 4) {"))
         val dev = settings.substring(fold)
         val opened = dev.indexOf("if (developerUnlocked) {")
-        // 四组按 DeveloperGroups 的次序摆，每样东西都在自己那一组里，点开那一组才渲染。
+        // 三组按 DeveloperGroups 的次序摆，每样东西都在自己那一组里，点开那一组才渲染。
         val groups = DeveloperGroups.Group.entries.map { dev.indexOf("DeveloperFold(DeveloperGroups.Group.${it.name}, ") }
         assertTrue("都在展开之后：$groups", opened >= 0 && groups.first() > opened && groups == groups.sorted())
         val bodies = groups.mapIndexed { i, at -> dev.substring(at, groups.getOrNull(i + 1) ?: dev.indexOf("private fun DeveloperFold(")) }
         val belongs = listOf(
-            listOf("AllFilesRow(settingsContext)", "LatencyRow(latencyMs", "SettingsSection(\"引擎状态\")", "G0BenchBlock(vm)", "onOpenDebug()"),
+            listOf("AllFilesRow(settingsContext)", "LatencyRow(latencyMs", "SettingsSection(\"引擎状态\")", "G0BenchBlock(vm)", "InferenceScheduleSwitches()", "onOpenDebug()"),
             listOf("SettingsSection(\"音高算法\")", "SettingsSection(\"接缝处理\")", "SettingsSection(\"可选资源\")", "SettingsSection(\"NPU 加速\")", "LiveTail19Switch(vm)", "PREF_GITHUB_CATALOG"),
-            listOf("InferenceScheduleSwitches()"),
             listOf("AcousticTuningSwitches()", "ComfortZoneSwitches(vm)"),
         )
         belongs.forEachIndexed { i, parts -> for (part in parts) assertEquals("$part 只在第 ${i + 1} 组", listOf(i), bodies.indices.filter { part in bodies[it] }) }

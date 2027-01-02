@@ -125,7 +125,5 @@ class FrameWeightsTest {
         val profiler = File("src/main/java/com/rvc/app/VoiceProfiler.kt").readText()
         assertFalse("旧离线适配的 protect 不再超过 0.5", Regex("dynamicRangeDb > \\d+f -> 0\\.[5-9]").containsMatchIn(profiler))
         assertTrue(profiler.contains("val key = kotlin.math.round(semis.coerceIn(-12f, 12f)).toInt()"))
-        val settings = File("src/main/java/com/rvc/app/GlassSettingsScreen.kt").readText()
-        assertTrue(settings.contains("AcousticTuning.KEY_FRAME_WEIGHTS, on"))
     }
 }

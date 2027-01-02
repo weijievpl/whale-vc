@@ -90,12 +90,10 @@ class PostRackSplitTest {
         val silence = engine.substringAfter("val output = NativeSola.fadeOutToSilence(").substringBefore("onOutput(output)")
         assertTrue("静音块也过后级，混响尾巴自然收尾", silence.contains("com.rvc.app.EchidnaRack.processPost(output, output.size)"))
         val preview = src("AppAudioPreview.kt")
-        val split = preview.indexOf("EchidnaRack.splitStages = core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, true)")
-        assertTrue("先定拆分再取前级配置", split in 0 until preview.indexOf("val rackJson = core.rackJsonSafe()"))
+        assertTrue("一律分前后级", EchidnaRack.splitStages)
         assertTrue(preview.contains("EchidnaRack.ensurePostEngine(OUTPUT_RATE, core.rackPostJsonSafe())"))
         assertTrue("后级在旧位置时，改参数照样送得到", preview.contains("EchidnaRack.requestPostConfiguration("))
         assertTrue(src("RvcCore.kt").contains("EchidnaRack.captureJson(EchidnaRack.fromPreferences(prefs))"))
-        assertTrue(src("GlassSettingsScreen.kt").contains("AcousticTuning.KEY_POST_RACK, on"))
         assertTrue(AcousticTuning.engineSummary(AcousticTuning.EngineSwitches(), 0, 0, 0, 0).contains("| B1 后级机架=开"))
     }
 }
